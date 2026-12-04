@@ -23,8 +23,8 @@ xcodebuild build -scheme YueduCoreText-Package -destination 'generic/platform=iO
 ```
 
 - CI (`.github/workflows/ci.yml`) runs all three. Before a change is done, the directly related tests pass (`-only-testing:<test target>/<suite>`). A public API change also passes the standalone consumer.
-- `xcodebuild test` can sit idle for minutes after its verdict. Only `** TEST SUCCEEDED **`, `** TEST FAILED **` or `** BUILD FAILED **` ends a run.
-- `Sources/YueduCoreTextTypography/VerticalOrientationTable.swift` is generated: change `scripts/vertical_orientation.py`, never the table. `python3 scripts/vertical_orientation.py --check` proves the committed table matches its manifest. It downloads the Unicode data file unless given `--source`.
+- `xcodebuild test` can sit idle for minutes after its verdict. Only `** TEST SUCCEEDED **`, `** TEST FAILED **` or `** BUILD FAILED **` is a result. An `xcodebuild` that exits without one (a simulator that no longer exists, for example) did not run the tests: report its error.
+- `Sources/YueduCoreTextTypography/VerticalOrientationTable.swift` is generated: change `scripts/vertical_orientation.py`, never the table. `python3 scripts/vertical_orientation.py --check` proves the committed table is what the script generates from the Unicode data file; it does not read the manifest. It downloads the Unicode data file unless given `--source`.
 
 ## Rules
 
