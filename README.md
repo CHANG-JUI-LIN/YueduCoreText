@@ -12,7 +12,7 @@ Use it to build a native document or reading interface when you need control ove
 
 ## Requirements and installation
 
-- iOS 17+ or macOS 14+, Swift tools 6.0+, Xcode 16+. Requires Core Text and Core Graphics, with UIKit on iOS and AppKit on macOS. UIKit and AppKit types appear in the API as `PlatformColor`, `PlatformFont`, `PlatformImage` and their kin (from `YueduCoreTextTypography`): on iOS they are `UIColor`, `UIFont` and `UIImage`.
+- iOS 17+ or macOS 14+, Swift tools 6.0+, Xcode 16+. Requires Core Text and Core Graphics, with UIKit on iOS and AppKit on macOS. UIKit and AppKit types appear in the API as `PlatformColor`, `PlatformFont`, `PlatformImage` and their kin (from `YueduCoreTextTypography`): on iOS they are `UIColor`, `UIFont` and `UIImage`. The helpers that bridge the two, such as `PlatformGraphics` and `PlatformColor.platformRGBA()`, are public, so an app draws through the same ones.
 - The HTML/CSS engine is available from **0.3.0**. Versions through 0.2.1 provide the earlier utilities only.
 - The main product depends on `YueduCoreTextTypography` and **SwiftSoup 2.13.7**.
 

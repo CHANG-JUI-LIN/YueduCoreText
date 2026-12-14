@@ -12,7 +12,7 @@
 
 ## 环境要求与安装
 
-- iOS 17+ 或 macOS 14+、Swift tools 6.0+、Xcode 16+。需要 Core Text 与 Core Graphics，iOS 上用 UIKit、macOS 上用 AppKit。API 中的 UIKit／AppKit 类型写作 `PlatformColor`、`PlatformFont`、`PlatformImage` 等（来自 `YueduCoreTextTypography`）：在 iOS 上就是 `UIColor`、`UIFont`、`UIImage`。
+- iOS 17+ 或 macOS 14+、Swift tools 6.0+、Xcode 16+。需要 Core Text 与 Core Graphics，iOS 上用 UIKit、macOS 上用 AppKit。API 中的 UIKit／AppKit 类型写作 `PlatformColor`、`PlatformFont`、`PlatformImage` 等（来自 `YueduCoreTextTypography`）：在 iOS 上就是 `UIColor`、`UIFont`、`UIImage`。两边之间的转接（如 `PlatformGraphics`、`PlatformColor.platformRGBA()`）也是公开的，App 可以用同一套。
 - HTML/CSS 引擎从 **0.3.0** 开始提供。0.2.1 及更早版本只有原有工具 API。
 - 主产品依赖 `YueduCoreTextTypography` 与 **SwiftSoup 2.13.7**。
 

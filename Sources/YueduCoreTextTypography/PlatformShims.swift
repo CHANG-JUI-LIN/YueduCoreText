@@ -4,8 +4,8 @@
 //
 //  Where UIKit and AppKit spell the same operation differently, the package calls one helper
 //  here. On iOS each helper is the UIKit call the code made before, so iOS behaviour does not
-//  change; on macOS it is the closest AppKit or Core Text equivalent. `package` access keeps
-//  the helpers out of the public API.
+//  change; on macOS it is the closest AppKit or Core Text equivalent. They are public so the
+//  app's own drawing code bridges UIKit and AppKit through the same helpers.
 //
 
 import CoreText
@@ -19,7 +19,7 @@ extension PlatformFont {
     /// A font for `descriptor` at `size`. `UIFont(descriptor:size:)` never fails; on macOS
     /// `NSFont(descriptor:size:)` can, so Core Text resolves the descriptor there the way
     /// UIKit does, falling back to a substitute font instead of nil.
-    package static func resolving(_ descriptor: PlatformFontDescriptor, size: CGFloat) -> PlatformFont {
+    public static func resolving(_ descriptor: PlatformFontDescriptor, size: CGFloat) -> PlatformFont {
         #if canImport(UIKit)
         PlatformFont(descriptor: descriptor, size: size)
         #else
@@ -32,7 +32,7 @@ extension PlatformColor {
     /// The colour's extended-sRGB channels, or nil for a colour that has none (a pattern).
     /// UIKit's `getRed` converts and reports failure; AppKit's raises unless the colour is
     /// converted first.
-    package func platformRGBA() -> (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat)? {
+    public func platformRGBA() -> (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat)? {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         #if canImport(UIKit)
         guard getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
@@ -46,7 +46,7 @@ extension PlatformColor {
 
 extension PlatformFontDescriptor {
     /// The descriptor's PostScript name; UIKit's is never nil, AppKit's can be.
-    package var platformPostscriptName: String {
+    public var platformPostscriptName: String {
         #if canImport(UIKit)
         postscriptName
         #else
@@ -56,7 +56,7 @@ extension PlatformFontDescriptor {
 
     /// The descriptor with `traits`, or nil where UIKit has no font with them. AppKit always
     /// returns a descriptor and leaves the substitution to font resolution.
-    package func withSymbolicTraitsIfAvailable(_ traits: SymbolicTraits) -> PlatformFontDescriptor? {
+    public func withSymbolicTraitsIfAvailable(_ traits: SymbolicTraits) -> PlatformFontDescriptor? {
         withSymbolicTraits(traits)
     }
 }
@@ -64,45 +64,45 @@ extension PlatformFontDescriptor {
 #if !canImport(UIKit) && canImport(AppKit)
 extension NSFontDescriptor.SymbolicTraits {
     /// UIKit's names for the traits the package reads.
-    package static var traitBold: Self { .bold }
-    package static var traitItalic: Self { .italic }
+    public static var traitBold: Self { .bold }
+    public static var traitItalic: Self { .italic }
 }
 
 extension NSFontDescriptor.FeatureKey {
     /// UIKit's names for the feature keys; the strings are the same Core Text keys.
-    package static var type: Self { .typeIdentifier }
-    package static var selector: Self { .selectorIdentifier }
+    public static var type: Self { .typeIdentifier }
+    public static var selector: Self { .selectorIdentifier }
 }
 #endif
 
 #if canImport(UIKit)
-package typealias PlatformRectCorner = UIRectCorner
+public typealias PlatformRectCorner = UIRectCorner
 #elseif canImport(AppKit)
 /// UIKit's `UIRectCorner`, which AppKit lacks: which corners of a rectangle a path rounds.
-package struct PlatformRectCorner: OptionSet, Sendable {
-    package let rawValue: UInt
-    package init(rawValue: UInt) { self.rawValue = rawValue }
-    package static let topLeft = PlatformRectCorner(rawValue: 1 << 0)
-    package static let topRight = PlatformRectCorner(rawValue: 1 << 1)
-    package static let bottomLeft = PlatformRectCorner(rawValue: 1 << 2)
-    package static let bottomRight = PlatformRectCorner(rawValue: 1 << 3)
-    package static let allCorners: PlatformRectCorner = [.topLeft, .topRight, .bottomLeft, .bottomRight]
+public struct PlatformRectCorner: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let topLeft = PlatformRectCorner(rawValue: 1 << 0)
+    public static let topRight = PlatformRectCorner(rawValue: 1 << 1)
+    public static let bottomLeft = PlatformRectCorner(rawValue: 1 << 2)
+    public static let bottomRight = PlatformRectCorner(rawValue: 1 << 3)
+    public static let allCorners: PlatformRectCorner = [.topLeft, .topRight, .bottomLeft, .bottomRight]
 }
 
 extension NSEdgeInsets {
     /// UIKit's `UIEdgeInsets.zero`.
-    package static var zero: NSEdgeInsets { NSEdgeInsetsZero }
+    public static var zero: NSEdgeInsets { NSEdgeInsetsZero }
 }
 
 extension NSBezierPath {
     /// UIKit's `UIBezierPath(roundedRect:cornerRadius:)`.
-    package convenience init(roundedRect rect: CGRect, cornerRadius: CGFloat) {
+    public convenience init(roundedRect rect: CGRect, cornerRadius: CGFloat) {
         self.init(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
     }
 
     /// UIKit's `UIBezierPath(roundedRect:byRoundingCorners:cornerRadii:)`, in the y-down
     /// coordinates the package draws in: `topLeft` is the corner at the smallest x and y.
-    package convenience init(roundedRect rect: CGRect, byRoundingCorners corners: PlatformRectCorner, cornerRadii: CGSize) {
+    public convenience init(roundedRect rect: CGRect, byRoundingCorners corners: PlatformRectCorner, cornerRadii: CGSize) {
         let rx = min(cornerRadii.width, rect.width / 2), ry = min(cornerRadii.height, rect.height / 2)
         func radius(_ corner: PlatformRectCorner) -> CGSize {
             corners.contains(corner) ? CGSize(width: rx, height: ry) : .zero
@@ -131,6 +131,6 @@ extension NSBezierPath {
     }
 
     /// UIKit's `UIBezierPath.addLine(to:)`.
-    package func addLine(to point: CGPoint) { line(to: point) }
+    public func addLine(to point: CGPoint) { line(to: point) }
 }
 #endif

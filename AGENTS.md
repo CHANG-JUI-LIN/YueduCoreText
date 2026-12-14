@@ -29,7 +29,7 @@ xcodebuild build -scheme YueduCoreText-Package -destination 'generic/platform=ma
 
 ## Rules
 
-- Sources build for iOS and macOS. They spell UIKit/AppKit types through the `Platform*` aliases in `Sources/YueduCoreTextTypography/PlatformTypes.swift`; where the two frameworks spell an operation differently, the code calls the helper in `PlatformShims.swift` (package access) or `Rendering/PlatformGraphics.swift`, whose iOS branch is the UIKit call itself.
+- Sources build for iOS and macOS. They spell UIKit/AppKit types through the `Platform*` aliases in `Sources/YueduCoreTextTypography/PlatformTypes.swift`; where the two frameworks spell an operation differently, the code calls the helper in `PlatformShims.swift` or `Rendering/PlatformGraphics.swift`, whose iOS branch is the UIKit call itself. Both are public: the app bridges its own drawing through them.
 - Vertical typography preserves UTF-16 offsets: consumers store reading positions as character offsets.
 - Performance claims need the reproducible before/after measurements `CONTRIBUTING.md` lists. Fixtures, issues and performance metadata never contain book text, book or chapter titles, URLs, personal data or copyrighted books.
 - Internal algorithm tests may use `@testable`. The standalone consumer and the public utility tests use only the public API.

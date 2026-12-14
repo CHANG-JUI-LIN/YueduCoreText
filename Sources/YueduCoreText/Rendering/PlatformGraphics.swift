@@ -15,9 +15,9 @@ import AppKit
 #endif
 import YueduCoreTextTypography
 
-enum PlatformGraphics {
+public enum PlatformGraphics {
     /// Runs `body` with `context`, in top-left, y-down coordinates, as the current context.
-    static func withCurrentContext(_ context: CGContext, _ body: () -> Void) {
+    public static func withCurrentContext(_ context: CGContext, _ body: () -> Void) {
         #if canImport(UIKit)
         UIGraphicsPushContext(context)
         defer { UIGraphicsPopContext() }
@@ -31,8 +31,9 @@ enum PlatformGraphics {
     }
 
     /// An image of `size` points drawn by `draw` in top-left, y-down coordinates. `scale` is
-    /// pixels per point; nil is the screen's, as `UIGraphicsImageRendererFormat()` has it.
-    static func image(size: CGSize, scale: CGFloat? = nil, opaque: Bool = false, draw: () -> Void) -> PlatformImage {
+    /// pixels per point; nil is the screen's on iOS, as `UIGraphicsImageRendererFormat()` has
+    /// it, and 2 on macOS, which has no one screen scale: pass the window's there.
+    public static func image(size: CGSize, scale: CGFloat? = nil, opaque: Bool = false, draw: () -> Void) -> PlatformImage {
         #if canImport(UIKit)
         let format = UIGraphicsImageRendererFormat()
         if let scale { format.scale = scale }
@@ -55,11 +56,14 @@ enum PlatformGraphics {
     }
 
     /// `image` with its pixels standing for `scale` pixels per point, so its size in points
-    /// is its pixel size divided by `scale`.
-    static func image(_ image: PlatformImage, scale: CGFloat) -> PlatformImage {
+    /// is its pixel size divided by `scale`. Its orientation is kept.
+    public static func image(_ image: PlatformImage, scale: CGFloat) -> PlatformImage {
         #if canImport(UIKit)
-        guard let cgImage = image.cgImage else { return image }
-        return PlatformImage(cgImage: cgImage, scale: scale, orientation: .up)
+        if let cgImage = image.cgImage {
+            return PlatformImage(cgImage: cgImage, scale: scale, orientation: image.imageOrientation)
+        }
+        guard let ciImage = image.ciImage else { return image }
+        return PlatformImage(ciImage: ciImage, scale: scale, orientation: image.imageOrientation)
         #else
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return image }
         return NSImage(cgImage: cgImage, size: CGSize(width: CGFloat(cgImage.width) / scale,

@@ -2,6 +2,13 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.32.0] - 2026-12-14
+
+### Added
+
+- The helpers that bridge UIKit and AppKit are public, so an app draws through the same ones as the package: `PlatformFont.resolving(_:size:)`, `PlatformColor.platformRGBA()`, `PlatformFontDescriptor.platformPostscriptName` and `withSymbolicTraitsIfAvailable(_:)`, `PlatformRectCorner`, and `PlatformGraphics.withCurrentContext(_:_:)`, `image(size:scale:opaque:draw:)` and `image(_:scale:)`. On macOS also UIKit's names for AppKit's: `NSEdgeInsets.zero`, `NSBezierPath(roundedRect:cornerRadius:)`, `NSBezierPath(roundedRect:byRoundingCorners:cornerRadii:)`, `NSBezierPath.addLine(to:)`, the `traitBold` and `traitItalic` symbolic traits, and the `type` and `selector` feature keys. On iOS each helper is the UIKit call itself.
+- `PlatformGraphics.image(_:scale:)` keeps an image's orientation and rescales one backed by Core Image too. On macOS, `image(size:scale:opaque:draw:)` with no scale draws at 2 pixels per point: pass the window's.
+
 ## [0.31.0] - 2026-12-14
 
 ### Added
