@@ -1,6 +1,11 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// One chapter laid out as a CONTINUOUS flow — the scroll reader's counterpart
 /// to `PageFragmentation`.
@@ -57,7 +62,7 @@ public struct BrowserScrollDocument {
     static func make(
         pipeline: BrowserLayoutDocument.BrowserLayoutPipelineResult,
         contentWidth: CGFloat,
-        contentInsets: UIEdgeInsets,
+        contentInsets: PlatformEdgeInsets,
         writingMode: ReaderWritingMode = .horizontal
     ) -> BrowserScrollDocument {
         let logicalInsets = LogicalFlow.insets(contentInsets, mode: writingMode)

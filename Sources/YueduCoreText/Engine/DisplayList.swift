@@ -1,7 +1,12 @@
 import CoreGraphics
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// Display items carry PAGE CANVAS-local rects (Phase 2C contract).
 /// The canvas equals the actual page viewport.
@@ -39,8 +44,8 @@ public struct DisplayTextItem {
     /// Physical baseline y in horizontal mode; physical baseline x in vertical-rl.
     /// Kept under its original name for source compatibility.
     public let baselineY: CGFloat
-    public let font: UIFont
-    public let color: UIColor
+    public let font: PlatformFont
+    public let color: PlatformColor
     /// The visible text slice (for rendering and hit-testing).
     public let text: String
     /// The shaped line this run belongs to (untrimmed line range), for
@@ -112,8 +117,8 @@ public struct DisplayTextItem {
         writingMode: ReaderWritingMode,
         rect: PageLocalRect,
         baselineY: CGFloat,
-        font: UIFont,
-        color: UIColor,
+        font: PlatformFont,
+        color: PlatformColor,
         text: String,
         ctLine: CTLine?,
         sourceMapping: TextSourceMapping? = nil,
@@ -139,7 +144,7 @@ public struct DisplayTextItem {
 /// dotted/dashed borders render all four sides, never a lone top line.
 public struct DisplayFillItem {
     public let rect: PageLocalRect
-    public let color: UIColor
+    public let color: PlatformColor
     public let cornerRadius: CGFloat
     public let borderTop: BorderEdge
     public let borderBottom: BorderEdge
@@ -157,7 +162,7 @@ public struct DisplayFillItem {
 
     public init(
         rect: PageLocalRect,
-        color: UIColor,
+        color: PlatformColor,
         cornerRadius: CGFloat,
         borderTop: BorderEdge,
         borderBottom: BorderEdge,
@@ -210,7 +215,7 @@ public struct DisplayFillItem {
 
 public struct DisplayImageItem {
     public let source: String
-    public let image: UIImage?
+    public let image: PlatformImage?
     public let sourceRange: NSRange
     public let nodeID: Int
     public let linkTarget: String?
@@ -227,7 +232,7 @@ public struct DisplayImageItem {
 
     public init(
         source: String,
-        image: UIImage?,
+        image: PlatformImage?,
         sourceRange: NSRange,
         nodeID: Int,
         linkTarget: String?,
@@ -297,7 +302,7 @@ public enum DisplayListBuilder {
 
     /// Builds a display list for one page. `sourceText` supplies the visible
     /// slices for text items (needed by the renderer / hit-testing).
-    public static func build(for page: PageFragments, sourceText: String = "", themeTextColor: UIColor? = nil, oldThemeColor: UIColor? = nil) -> DisplayList {
+    public static func build(for page: PageFragments, sourceText: String = "", themeTextColor: PlatformColor? = nil, oldThemeColor: PlatformColor? = nil) -> DisplayList {
         var items: [DisplayItem] = []
         collect(page.fragments, into: &items, sourceText: sourceText)
         if let themeTextColor, let oldThemeColor {
@@ -324,7 +329,7 @@ public enum DisplayListBuilder {
                 case .fill(let fill) where fill.followsTextColor:
                     // A bullet's ink is its fill, a circle's its border; either
                     // follows the theme on the same condition as text.
-                    func recolor(_ color: UIColor) -> UIColor { color == oldThemeColor ? themeTextColor : color }
+                    func recolor(_ color: PlatformColor) -> PlatformColor { color == oldThemeColor ? themeTextColor : color }
                     func recolor(_ edge: BorderEdge) -> BorderEdge {
                         BorderEdge(width: edge.width, color: recolor(edge.color), style: edge.style)
                     }

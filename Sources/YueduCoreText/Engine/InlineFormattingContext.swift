@@ -1,6 +1,10 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// Used first-line constraints after BlockLayout resolves authored values.
@@ -34,7 +38,7 @@ struct InlineFormattingContext {
     let lineHeight: CGFloat?
     let writingMode: ReaderWritingMode
     let sourceText: String
-    let fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)?
+    let fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?
     let floatContext: FloatContext?
     let blockOffsetY: CGFloat
     /// The container content box's inline origin in FloatContext coordinates;
@@ -54,7 +58,7 @@ struct InlineFormattingContext {
         lineHeight: CGFloat?,
         writingMode: ReaderWritingMode,
         sourceText: String,
-        fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)?,
+        fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?,
         floatContext: FloatContext?,
         blockOffsetY: CGFloat,
         inlineOffsetX: CGFloat = 0,

@@ -1,4 +1,9 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 import CoreText
 
 /// One continuous document's content and estimated/measured geometry. Unlike a
@@ -11,7 +16,7 @@ import CoreText
 public final class BrowserViewportSession {
     let pipeline: BrowserLayoutDocument.BrowserLayoutPipelineResult
     private let config: BrowserLayoutConfig
-    private let imageLoader: (String) -> UIImage?
+    private let imageLoader: (String) -> PlatformImage?
     private let state = BrowserViewportLayoutState()
     public private(set) var geometryPassCount = 0
     public private(set) var retainedViewportReuseCount = 0
@@ -29,8 +34,8 @@ public final class BrowserViewportSession {
         let range: NSRange
         let node: Int
         let text: String
-        let font: UIFont
-        let color: UIColor
+        let font: PlatformFont
+        let color: PlatformColor
         let mappingKind: Int
         let mappingRange: NSRange
 
@@ -75,7 +80,7 @@ public final class BrowserViewportSession {
     public var estimatedBoxCount: Int { state.estimatedBoxCount }
 
     init(pipeline: BrowserLayoutDocument.BrowserLayoutPipelineResult, configuration: BrowserLayoutConfig,
-         imageLoader: @escaping (String) -> UIImage?) {
+         imageLoader: @escaping (String) -> PlatformImage?) {
         self.pipeline = pipeline; config = configuration; self.imageLoader = imageLoader
         facts = BrowserViewportChapterFacts(sourceText: pipeline.sourceText,
             pictureOffsets: BrowserPictureOffsets(pipeline.pictureOffsets), anchorOffsets: pipeline.anchorOffsets,

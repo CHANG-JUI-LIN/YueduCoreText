@@ -1,7 +1,12 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 public enum MediaPlaceholderRenderer {
-    public static func videoImage(maxWidth: CGFloat, intrinsicSize: CGSize?) -> UIImage {
+    public static func videoImage(maxWidth: CGFloat, intrinsicSize: CGSize?) -> PlatformImage {
         let aspect: CGFloat = {
             if let size = intrinsicSize, size.width > 0, size.height > 0 {
                 // Clamp to a sane range so a malformed size can't make a sliver or a tower.
@@ -13,13 +18,10 @@ public enum MediaPlaceholderRenderer {
         let width = max(200, min(cap, intrinsicSize?.width ?? cap))
         let height = max(120, width * aspect)
 
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = false
-
-        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
+        return PlatformGraphics.image(size: CGSize(width: width, height: height), opaque: false) {
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            UIColor(red: 0.11, green: 0.12, blue: 0.14, alpha: 1).setFill()
-            UIBezierPath(roundedRect: bounds, cornerRadius: 10).fill()
+            PlatformColor(red: 0.11, green: 0.12, blue: 0.14, alpha: 1).setFill()
+            PlatformBezierPath(roundedRect: bounds, cornerRadius: 10).fill()
 
             // Play button: a light disc with a dark triangle, optically nudged right.
             let diameter = min(width, height) * 0.30
@@ -29,18 +31,18 @@ public enum MediaPlaceholderRenderer {
                 width: diameter,
                 height: diameter
             )
-            UIColor.white.withAlphaComponent(0.92).setFill()
-            UIBezierPath(ovalIn: disc).fill()
+            PlatformColor.white.withAlphaComponent(0.92).setFill()
+            PlatformBezierPath(ovalIn: disc).fill()
 
             let t = diameter * 0.42
             let cx = disc.midX + t * 0.12
             let cy = disc.midY
-            let triangle = UIBezierPath()
+            let triangle = PlatformBezierPath()
             triangle.move(to: CGPoint(x: cx - t * 0.5, y: cy - t * 0.6))
             triangle.addLine(to: CGPoint(x: cx - t * 0.5, y: cy + t * 0.6))
             triangle.addLine(to: CGPoint(x: cx + t * 0.64, y: cy))
             triangle.close()
-            UIColor(white: 0.1, alpha: 1).setFill()
+            PlatformColor(white: 0.1, alpha: 1).setFill()
             triangle.fill()
         }
     }

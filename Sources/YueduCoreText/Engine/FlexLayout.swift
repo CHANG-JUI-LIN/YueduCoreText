@@ -1,6 +1,10 @@
 import CoreGraphics
 import CoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// Flex layout (CSS Flexbox Level 1), in horizontal text.
@@ -37,7 +41,7 @@ enum FlexLayout {
         let rootFontSize: CGFloat
         let textWritingMode: ReaderWritingMode?
         let sourceText: String
-        let fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)?
+        let fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?
         let cjkTypographyStyle: CJKTypographyStyle?
         let fragmentHeight: CGFloat?
         let viewportHeight: CGFloat?

@@ -1,6 +1,10 @@
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// Accumulates the chapter's collapsed source text. Runs' `sourceRange`s point
@@ -58,7 +62,7 @@ enum BoxTreeBuilder {
         config: BrowserLayoutConfig,
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
-        imageLoader: (String) -> UIImage?
+        imageLoader: (String) -> PlatformImage?
     ) -> BlockBox {
         var boxCount = 0
         let box = buildBlockInternal(
@@ -88,7 +92,7 @@ enum BoxTreeBuilder {
         containerWidth: CGFloat,
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
-        imageLoader: (String) -> UIImage?,
+        imageLoader: (String) -> PlatformImage?,
         boxCount: inout Int
     ) -> BlockBox {
         boxCount += 1
@@ -290,7 +294,7 @@ enum BoxTreeBuilder {
     }
 
     private static func makeBlockImageBox(for node: ComputedStyleNode, sourceText: inout SourceTextBuilder,
-                                          imageLoader: (String) -> UIImage?) -> BlockBox {
+                                          imageLoader: (String) -> PlatformImage?) -> BlockBox {
         let attachment = makeBlockImage(for: node, imageLoader: imageLoader)
         let box = BlockBox(style: node.style, boxType: .block)
         box.imageAttachment = attachment
@@ -364,7 +368,7 @@ enum BoxTreeBuilder {
         containerWidth: CGFloat,
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
-        imageLoader: (String) -> UIImage?,
+        imageLoader: (String) -> PlatformImage?,
         boxCount: inout Int
     ) -> BlockBox {
         if isTable(node) {
@@ -540,7 +544,7 @@ enum BoxTreeBuilder {
         containerWidth: CGFloat,
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
-        imageLoader: (String) -> UIImage?,
+        imageLoader: (String) -> PlatformImage?,
         boxCount: inout Int
     ) -> BlockBox {
         var anchorStack: [String] = []
@@ -613,7 +617,7 @@ enum BoxTreeBuilder {
         containerWidth: CGFloat,
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
-        imageLoader: (String) -> UIImage?,
+        imageLoader: (String) -> PlatformImage?,
         boxCount: inout Int
     ) -> BlockBox {
         var anchorStack: [String] = []
@@ -638,7 +642,7 @@ enum BoxTreeBuilder {
         containerWidth: CGFloat,
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
-        imageLoader: (String) -> UIImage?,
+        imageLoader: (String) -> PlatformImage?,
         boxCount: inout Int
     ) -> BlockBox {
         var anchorStack: [String] = []
@@ -786,7 +790,7 @@ enum BoxTreeBuilder {
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
         anchorStack: inout [String],
-        imageLoader: (String) -> UIImage?,
+        imageLoader: (String) -> PlatformImage?,
         boxCount: inout Int,
         hoist: BlockHoist
     ) {
@@ -1039,7 +1043,7 @@ enum BoxTreeBuilder {
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
         anchorStack: inout [String],
-        imageLoader: (String) -> UIImage?,
+        imageLoader: (String) -> PlatformImage?,
         boxCount: inout Int
     ) {
         // Ids waiting for content, and the box's own (it may hold no text), bind where the box starts.
@@ -1281,7 +1285,7 @@ enum BoxTreeBuilder {
         source: String,
         to runs: inout [InlineRun],
         sourceText: inout SourceTextBuilder,
-        imageLoader: (String) -> UIImage?
+        imageLoader: (String) -> PlatformImage?
     ) {
         let range = sourceText.appendPicture()
         guard let image = imageLoader(source) else { return }
@@ -1301,7 +1305,7 @@ enum BoxTreeBuilder {
     /// A transparent picture of `size` points, held in a handful of pixels:
     /// what an svg with nothing in it draws. Layout reads a picture's size
     /// from the image itself.
-    private static func blankImage(size: CGSize) -> UIImage {
+    private static func blankImage(size: CGSize) -> PlatformImage {
         // A few pixels are enough for nothing, but a bitmap is a whole number
         // of them and the picture's proportions are read back from it: 8 across
         // made a 563×751 viewBox 8×11, a picture 15pt too tall in a 366pt
@@ -1316,12 +1320,8 @@ enum BoxTreeBuilder {
         }
         let across: Int = (1...64).first(where: isWhole) ?? 64
         let pixels = CGSize(width: CGFloat(across), height: max(1, (CGFloat(across) * ratio).rounded()))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = false
-        let bitmap = UIGraphicsImageRenderer(size: pixels, format: format).image { _ in }
-        guard let cgImage = bitmap.cgImage else { return bitmap }
-        return UIImage(cgImage: cgImage, scale: pixels.width / size.width, orientation: .up)
+        let bitmap = PlatformGraphics.image(size: pixels, scale: 1, opaque: false) {}
+        return PlatformGraphics.image(bitmap, scale: pixels.width / size.width)
     }
 
     /// An `<svg>` with nothing to draw (`SVGRenderability.empty`) is the
@@ -1355,7 +1355,7 @@ enum BoxTreeBuilder {
         _ node: ComputedStyleNode,
         to runs: inout [InlineRun],
         sourceText: inout SourceTextBuilder,
-        imageLoader: (String) -> UIImage?
+        imageLoader: (String) -> PlatformImage?
     ) {
         let range = sourceText.pictureRange(for: node)
         let src = node.semanticElement?.attribute("src") ?? ""
@@ -1375,7 +1375,7 @@ enum BoxTreeBuilder {
 
     private static func makeBlockImage(
         for node: ComputedStyleNode,
-        imageLoader: (String) -> UIImage?
+        imageLoader: (String) -> PlatformImage?
     ) -> AtomicInline? {
         let src = node.semanticElement?.attribute("src") ?? ""
         guard let image = imageLoader(src) else { return nil }

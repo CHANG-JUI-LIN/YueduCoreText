@@ -1,6 +1,10 @@
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// One list item's outside marker, built once with the box tree. A marker is
@@ -25,7 +29,7 @@ final class ListMarker {
     /// The list item's, never the anchoring line's: WebKit's `computeMarkerStyle`
     /// inherits the marker from the list item (measured: a 25.5px li around a
     /// 17px p draws a 25.5px marker).
-    let font: UIFont
+    let font: PlatformFont
     /// `font`'s ascent and descent rounded up, as WebKit rounds every inline
     /// box's: the bullet's size and place, and the marker's content area across
     /// a vertical line (design §10).
@@ -34,7 +38,7 @@ final class ListMarker {
     /// The chapter's: a vertical marker is set as the line's text is and placed
     /// by the vertical rules.
     let writingMode: ReaderWritingMode
-    let color: UIColor
+    let color: PlatformColor
     let nodeID: Int
     /// Where the list item's content starts in the chapter's source text: the
     /// marker's zero-length place when it has no line to sit on.
@@ -71,7 +75,7 @@ final class ListMarker {
         return (extent / 2, extent / 2)
     }
 
-    init(content: Content, text: ListMarkerText, font: UIFont, color: UIColor, nodeID: Int,
+    init(content: Content, text: ListMarkerText, font: PlatformFont, color: PlatformColor, nodeID: Int,
          sourceLocation: Int, listItem: BlockBox, writingMode: ReaderWritingMode, above: CGFloat, below: CGFloat) {
         self.content = content; self.text = text; self.font = font; self.color = color
         self.nodeID = nodeID; self.sourceLocation = sourceLocation; self.listItem = listItem
@@ -135,12 +139,12 @@ final class ListMarker {
                           above: box.above, below: box.below)
     }
 
-    private static func tabularFigures(_ font: UIFont) -> UIFont {
+    private static func tabularFigures(_ font: PlatformFont) -> PlatformFont {
         let descriptor = font.fontDescriptor.addingAttributes([.featureSettings: [[
-            UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
-            UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector,
+            PlatformFontDescriptor.FeatureKey.type: kNumberSpacingType,
+            PlatformFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector,
         ]]])
-        return UIFont(descriptor: descriptor, size: font.pointSize)
+        return PlatformFont.resolving(descriptor, size: font.pointSize)
     }
 
     /// Hands `marker` to the line it sits on: the first line of the first

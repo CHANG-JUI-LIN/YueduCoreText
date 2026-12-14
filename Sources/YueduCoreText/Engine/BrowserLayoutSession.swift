@@ -1,5 +1,10 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// Resumable, cancellable layout for ONE chapter.
 ///
@@ -19,7 +24,7 @@ public final class BrowserLayoutSession {
 
     private let input: CSSFrontendInput
     private let config: BrowserLayoutConfig
-    private let imageLoader: (String) -> UIImage?
+    private let imageLoader: (String) -> PlatformImage?
     /// The style tree admission already built for `config`, when the session has one.
     private let preparedFrontend: BrowserLayoutDocument.PreparedFrontend?
     /// Incremented by the CALLER to invalidate in-flight work.
@@ -55,7 +60,7 @@ public final class BrowserLayoutSession {
         html: String,
         cssTexts: [String],
         config: BrowserLayoutConfig,
-        imageLoader: @escaping (String) -> UIImage?,
+        imageLoader: @escaping (String) -> PlatformImage?,
         generation: Int
     ) {
         self.init(input: .currentCompatibility(html: html, cssTexts: cssTexts),
@@ -65,7 +70,7 @@ public final class BrowserLayoutSession {
     public init(
         input: CSSFrontendInput,
         config: BrowserLayoutConfig,
-        imageLoader: @escaping (String) -> UIImage?,
+        imageLoader: @escaping (String) -> PlatformImage?,
         generation: Int
     ) {
         self.input = input
@@ -81,7 +86,7 @@ public final class BrowserLayoutSession {
     public init(
         evaluation: BrowserChapterEvaluation,
         configuration: BrowserLayoutConfig? = nil,
-        imageLoader: @escaping (String) -> UIImage?,
+        imageLoader: @escaping (String) -> PlatformImage?,
         generation: Int
     ) throws {
         let configuration = configuration ?? evaluation.configuration

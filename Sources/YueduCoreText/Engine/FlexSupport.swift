@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// What the engine makes of `display: flex`, before layout (`FlexLayout`).
 ///

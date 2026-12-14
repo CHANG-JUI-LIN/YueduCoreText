@@ -36,6 +36,13 @@ jobs:
             -destination 'generic/platform=iOS' \
             -configuration Release \
             CODE_SIGNING_ALLOWED=NO
+      - name: Build Release for macOS
+        run: |
+          xcodebuild build \
+            -scheme YueduCoreText-Package \
+            -destination 'generic/platform=macOS' \
+            -configuration Release \
+            CODE_SIGNING_ALLOWED=NO
       - name: Test on iOS Simulator
         run: |
           xcodebuild test \

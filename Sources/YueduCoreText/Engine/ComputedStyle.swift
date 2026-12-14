@@ -1,6 +1,10 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 struct EdgeSizes: Equatable {
@@ -420,8 +424,8 @@ struct ComputedStyle: Equatable {
     var fontFamilies: [String]
     var fontWeight: Int
     var isItalic: Bool
-    var color: UIColor?
-    var backgroundColor: UIColor?
+    var color: PlatformColor?
+    var backgroundColor: PlatformColor?
     /// Authored `background-image` source; nil = none.
     var backgroundImageSource: String? = nil
     /// The background layer's size, position, repeat and attachment. Kept
@@ -480,7 +484,7 @@ struct ComputedStyle: Equatable {
     /// and its ancestors set together is `textDecorationsInEffect`.
     var textDecorationLine: TextDecorationLines = []
     /// nil is `currentColor`.
-    var textDecorationColor: UIColor? = nil
+    var textDecorationColor: PlatformColor? = nil
     var textDecorationStyle: TextDecorationStyle = .solid
     var textDecorationThickness: TextDecorationThickness = .auto
     /// `text-underline-offset`, inherited.
@@ -495,7 +499,7 @@ struct ComputedStyle: Equatable {
     /// `text-emphasis-style`, inherited: nil is `none`.
     var textEmphasisStyle: TextEmphasisStyle? = nil
     /// `text-emphasis-color`, inherited: nil is `currentColor`.
-    var textEmphasisColor: UIColor? = nil
+    var textEmphasisColor: PlatformColor? = nil
     /// `text-emphasis-position`, inherited.
     var textEmphasisPosition = TextEmphasisPosition()
     var overflowWrap: String = "normal"
@@ -538,10 +542,10 @@ struct ComputedStyle: Equatable {
     var borderLeftStyle: BorderStyle = .solid
     /// Per-side border colours. nil is `currentColor`, the initial value: the
     /// side paints the element's own `color`.
-    var borderTopColor: UIColor?
-    var borderRightColor: UIColor?
-    var borderBottomColor: UIColor?
-    var borderLeftColor: UIColor?
+    var borderTopColor: PlatformColor?
+    var borderRightColor: PlatformColor?
+    var borderBottomColor: PlatformColor?
+    var borderLeftColor: PlatformColor?
     var borderRadius: CGFloat = 0
     var pendingBorderRadius: CSSLength? = nil
     /// Authored `transform: rotate(<angle>)` in degrees (paint-only; layout is
@@ -558,8 +562,8 @@ struct ComputedStyle: Equatable {
         fontFamilies: [String] = [],
         fontWeight: Int = 400,
         isItalic: Bool = false,
-        color: UIColor? = nil,
-        backgroundColor: UIColor? = nil,
+        color: PlatformColor? = nil,
+        backgroundColor: PlatformColor? = nil,
         textAlign: NSTextAlignment = .natural,
         lineHeight: CGFloat? = nil,
         whiteSpace: WhiteSpaceMode = .normal

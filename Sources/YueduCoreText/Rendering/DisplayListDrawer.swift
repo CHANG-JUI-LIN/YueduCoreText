@@ -1,4 +1,9 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 import CoreText
 
 public enum TextPaintPhase: Sendable, Equatable { case all, decorations, glyphs }
@@ -59,7 +64,7 @@ public enum DisplayListDrawer {
                 } else if let image = i.image {
                     image.draw(in: i.rect.rawValue)
                 } else {
-                    UIColor.lightGray.setFill()
+                    PlatformColor.lightGray.setFill()
                     context.fill(i.rect.rawValue)
                 }
                 context.restoreGState()
@@ -129,7 +134,7 @@ public enum DisplayListDrawer {
         }
         let radius = min(item.cornerRadius, rect.width / 2, rect.height / 2)
 
-        let roundedCorners: UIRectCorner
+        let roundedCorners: PlatformRectCorner
         switch item.fragmentPosition {
         case .single:
             roundedCorners = .allCorners
@@ -140,15 +145,15 @@ public enum DisplayListDrawer {
         case .last:
             roundedCorners = [.bottomLeft, .bottomRight]
         }
-        let borderPath: UIBezierPath
+        let borderPath: PlatformBezierPath
         if radius > 0, !roundedCorners.isEmpty {
-            borderPath = UIBezierPath(
+            borderPath = PlatformBezierPath(
                 roundedRect: rect,
                 byRoundingCorners: roundedCorners,
                 cornerRadii: CGSize(width: radius, height: radius)
             )
         } else {
-            borderPath = UIBezierPath(rect: rect)
+            borderPath = PlatformBezierPath(rect: rect)
         }
         // Background fill (respects alpha — rgba(255,255,255,0.7) shows the
         // authored background through).
@@ -175,7 +180,7 @@ public enum DisplayListDrawer {
         context.saveGState()
         context.setLineCap(.square)
 
-        func strokeEdge(from start: CGPoint, to end: CGPoint, width: CGFloat, style: BorderStyle, color: UIColor) {
+        func strokeEdge(from start: CGPoint, to end: CGPoint, width: CGFloat, style: BorderStyle, color: PlatformColor) {
             guard width > 0, style != .none else { return }
             color.setStroke()
             context.setLineWidth(width)
@@ -202,7 +207,7 @@ public enum DisplayListDrawer {
         /// One `border-radius` corner. Same per-path dash treatment as an edge.
         func strokeArc(
             center: CGPoint, radius: CGFloat, start: CGFloat, end: CGFloat,
-            width: CGFloat, style: BorderStyle, color: UIColor
+            width: CGFloat, style: BorderStyle, color: PlatformColor
         ) {
             guard width > 0, radius > 0, style != .none else { return }
             color.setStroke()
@@ -360,14 +365,14 @@ public enum DisplayListDrawer {
     /// curve, 180 where its 44 top meets its 212 right, the top first.
     private static func fillSolidSide(
         _ side: BoxSide, of item: DisplayFillItem, rect: CGRect, outerRadius: CGFloat,
-        roundedCorners: UIRectCorner, in context: CGContext
+        roundedCorners: PlatformRectCorner, in context: CGContext
     ) {
         func occupied(_ edge: BorderEdge) -> CGFloat { edge.style == .none ? 0 : edge.width }
         let top = occupied(item.borderTop), bottom = occupied(item.borderBottom)
         let left = occupied(item.borderLeft), right = occupied(item.borderRight)
         let inner = CGRect(x: rect.minX + left, y: rect.minY + top,
                            width: max(0, rect.width - left - right), height: max(0, rect.height - top - bottom))
-        func outer(_ corner: UIRectCorner) -> CGFloat { roundedCorners.contains(corner) ? outerRadius : 0 }
+        func outer(_ corner: PlatformRectCorner) -> CGFloat { roundedCorners.contains(corner) ? outerRadius : 0 }
         let outerRadii = CornerRadii(
             topLeft: CGSize(width: outer(.topLeft), height: outer(.topLeft)),
             topRight: CGSize(width: outer(.topRight), height: outer(.topRight)),

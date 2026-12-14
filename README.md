@@ -2,7 +2,7 @@
 
 [English](README.md) · [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md)
 
-**Native HTML/CSS layout and drawing for iOS, powered by Core Text.**
+**Native HTML/CSS layout and drawing for iOS and macOS, powered by Core Text.**
 
 Turn HTML/XHTML, CSS and prepared resources into paginated pages or a continuous document. Draw the result into a `CGContext` and query text, link and selection geometry. You do not need Yuedu Reader source code or a WebView.
 
@@ -12,7 +12,7 @@ Use it to build a native document or reading interface when you need control ove
 
 ## Requirements and installation
 
-- iOS 17+, Swift tools 6.0+, Xcode 16+. Requires Apple UIKit, Core Text and Core Graphics; this is an iOS package.
+- iOS 17+ or macOS 14+, Swift tools 6.0+, Xcode 16+. Requires Core Text and Core Graphics, with UIKit on iOS and AppKit on macOS. UIKit and AppKit types appear in the API as `PlatformColor`, `PlatformFont`, `PlatformImage` and their kin (from `YueduCoreTextTypography`): on iOS they are `UIColor`, `UIFont` and `UIImage`.
 - The HTML/CSS engine is available from **0.3.0**. Versions through 0.2.1 provide the earlier utilities only.
 - The main product depends on `YueduCoreTextTypography` and **SwiftSoup 2.13.7**.
 
@@ -208,7 +208,7 @@ xcodebuild -scheme YueduCoreTextConsumer \
 
 The example is a small library with tests, not a ready-made reader app. It uses the repository's local package; the same public APIs are available in the published 0.17.0 dependency.
 
-CI runs both the package tests and the standalone public-API consumer on iOS Simulator, and retains `.xcresult` artifacts. See [CI runs](https://github.com/CHANG-JUI-LIN/YueduCoreText/actions) for the tested revision, toolchain and outcome. No real-device performance claim is made.
+CI runs both the package tests and the standalone public-API consumer on iOS Simulator, builds the package for macOS, and retains `.xcresult` artifacts. See [CI runs](https://github.com/CHANG-JUI-LIN/YueduCoreText/actions) for the tested revision, toolchain and outcome. No real-device performance claim is made.
 
 For a bug report, [open an issue](https://github.com/CHANG-JUI-LIN/YueduCoreText/issues) with a minimal HTML/CSS sample, configuration, package/Xcode/iOS versions, expected result and screenshot. Supply only resources you have permission to share.
 

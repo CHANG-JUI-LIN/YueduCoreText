@@ -1,6 +1,10 @@
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 struct RubyLinePiece {
@@ -10,7 +14,7 @@ struct RubyLinePiece {
     let shapedRange: NSRange
     let nodeID: Int
     let linkTarget: String?
-    let font: UIFont
+    let font: PlatformFont
     let x: CGFloat
     let width: CGFloat
 }
@@ -80,7 +84,7 @@ enum RubyInlineLayout {
     /// otherwise resolves each piece's font afresh.
     static func measure(
         unit: RubyInlineUnit,
-        fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)?,
+        fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?,
         fonts: InlineFontCache? = nil,
         attributedSource: NSAttributedString? = nil,
         writingMode: ReaderWritingMode = .horizontal,
@@ -238,7 +242,7 @@ enum RubyInlineLayout {
     private static func leadingBox(
         of unit: RubyInlineUnit,
         base: RubyLine,
-        fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)?,
+        fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?,
         writingMode: ReaderWritingMode
     ) -> (above: CGFloat, below: CGFloat) {
         guard let style = unit.base.first?.style else { return (base.ascent, base.descent) }
@@ -254,7 +258,7 @@ enum RubyInlineLayout {
 
     private static func shape(
         _ inputs: [InputPiece],
-        fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)?,
+        fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?,
         fonts cache: InlineFontCache?,
         attributedSource: NSAttributedString? = nil,
         writingMode: ReaderWritingMode = .horizontal,
@@ -262,7 +266,7 @@ enum RubyInlineLayout {
     ) -> RubyLine {
         let attributed = NSMutableAttributedString()
         var starts: [Int] = []
-        var fonts: [UIFont] = []
+        var fonts: [PlatformFont] = []
         for input in inputs {
             starts.append(attributed.length)
             let resolve = { InlineLayout.resolvedFont(for: input.style, resolver: fontResolver) }
@@ -295,7 +299,7 @@ enum RubyInlineLayout {
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
         attributed.enumerateAttribute(.font, in: NSRange(location: 0, length: attributed.length)) { value, _, _ in
-            guard let font = value as? UIFont else { return }
+            guard let font = value as? PlatformFont else { return }
             let content = InlineLayout.roundedContentExtent(font)
             if writingMode == .verticalRTL {
                 ascent = max(ascent, (content.ascent + content.descent) / 2)
@@ -309,8 +313,8 @@ enum RubyInlineLayout {
         var fallbackDescent: CGFloat = 0
         let string = attributed.string as NSString
         attributed.enumerateAttributes(in: NSRange(location: 0, length: attributed.length)) { attributes, range, _ in
-            guard let used = attributes[.font] as? UIFont else { return }
-            let asked = attributes[CJKTypography.replacedFontAttribute] as? UIFont ?? used
+            guard let used = attributes[.font] as? PlatformFont else { return }
+            let asked = attributes[CJKTypography.replacedFontAttribute] as? PlatformFont ?? used
             let language = attributes[kCTLanguageAttributeName as NSAttributedString.Key]
             for fallback in InlineLayout.fallbackFonts(for: asked, text: string.substring(with: range), language: language) {
                 let content = InlineLayout.roundedContentExtent(fallback)

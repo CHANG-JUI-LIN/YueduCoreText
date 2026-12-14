@@ -2,7 +2,7 @@
 
 [English](README.md) · [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md)
 
-**以 Core Text 为核心的 iOS 原生 HTML/CSS 排版与绘制引擎。**
+**以 Core Text 为核心的 iOS 与 macOS 原生 HTML/CSS 排版与绘制引擎。**
 
 将 HTML/XHTML、CSS 与准备好的资源转换成分页结果或连续文档，绘制到 `CGContext`，并查询文字、链接和选区的几何信息。集成时不需要 Yuedu Reader 源代码，也不需要 WebView。
 
@@ -12,7 +12,7 @@
 
 ## 环境要求与安装
 
-- iOS 17+、Swift tools 6.0+、Xcode 16+。需要 UIKit、Core Text 与 Core Graphics；这是 iOS 包。
+- iOS 17+ 或 macOS 14+、Swift tools 6.0+、Xcode 16+。需要 Core Text 与 Core Graphics，iOS 上用 UIKit、macOS 上用 AppKit。API 中的 UIKit／AppKit 类型写作 `PlatformColor`、`PlatformFont`、`PlatformImage` 等（来自 `YueduCoreTextTypography`）：在 iOS 上就是 `UIColor`、`UIFont`、`UIImage`。
 - HTML/CSS 引擎从 **0.3.0** 开始提供。0.2.1 及更早版本只有原有工具 API。
 - 主产品依赖 `YueduCoreTextTypography` 与 **SwiftSoup 2.13.7**。
 
@@ -208,7 +208,7 @@ xcodebuild -scheme YueduCoreTextConsumer \
 
 示例是一个附带测试的小型 library，不是现成阅读器 App。它使用 repo 内的本地包；相同 public API 也可通过已发布的 0.17.0 获取。
 
-CI 在 iOS Simulator 运行包与只使用 public API 的独立 consumer 测试，并保留 `.xcresult` 产物；已验证的版本、工具链与结果请见 [CI 运行记录](https://github.com/CHANG-JUI-LIN/YueduCoreText/actions)。本文档不宣称真机性能。
+CI 在 iOS Simulator 运行包与只使用 public API 的独立 consumer 测试、为 macOS 构建包，并保留 `.xcresult` 产物；已验证的版本、工具链与结果请见 [CI 运行记录](https://github.com/CHANG-JUI-LIN/YueduCoreText/actions)。本文档不宣称真机性能。
 
 报告问题时，请[创建 issue](https://github.com/CHANG-JUI-LIN/YueduCoreText/issues)，提供最小 HTML／CSS、配置、包／Xcode／iOS 版本、预期结果与截图。只附上你有权分享的资源。
 

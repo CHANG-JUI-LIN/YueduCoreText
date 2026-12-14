@@ -1,7 +1,12 @@
 import CoreGraphics
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 public enum TextSourceMapping: Equatable {
     /// Source and shaped UTF-16 coordinates advance together within the line.
@@ -74,8 +79,8 @@ public struct TextFragment {
     /// Document-absolute rect (for cross-page selection mapping).
     public let documentRect: DocumentRect
     public let baselineY: CGFloat
-    public let font: UIFont
-    public let color: UIColor
+    public let font: PlatformFont
+    public let color: PlatformColor
     /// The shaped line this fragment's run belongs to (full, untrimmed line
     /// range), for precise string-index → typographic-offset mapping.
     public let ctLine: CTLine?
@@ -100,8 +105,8 @@ public struct TextFragment {
         rect: PageLocalRect,
         documentRect: DocumentRect,
         baselineY: CGFloat,
-        font: UIFont,
-        color: UIColor,
+        font: PlatformFont,
+        color: PlatformColor,
         ctLine: CTLine?,
         sourceMapping: TextSourceMapping? = nil,
         renderedTextOverride: String? = nil
@@ -134,7 +139,7 @@ public enum BlockDecorationFragmentPosition: Equatable {
 public struct FillFragment {
     public let rect: PageLocalRect
     public let documentRect: DocumentRect
-    public let color: UIColor
+    public let color: PlatformColor
     public let cornerRadius: CGFloat
     /// Full four-edge border (Phase 2C: dotted must render all four sides).
     public let borderTop: BorderEdge
@@ -161,7 +166,7 @@ public struct FillFragment {
     public init(
         rect: PageLocalRect,
         documentRect: DocumentRect,
-        color: UIColor,
+        color: PlatformColor,
         cornerRadius: CGFloat,
         borderTop: BorderEdge,
         borderBottom: BorderEdge,
@@ -195,7 +200,7 @@ public struct FillFragment {
 
 public struct ImageFragment {
     public let source: String
-    public let image: UIImage?
+    public let image: PlatformImage?
     public let sourceRange: NSRange
     public let nodeID: Int
     public let linkTarget: String?
@@ -215,7 +220,7 @@ public struct ImageFragment {
 
     public init(
         source: String,
-        image: UIImage?,
+        image: PlatformImage?,
         sourceRange: NSRange,
         nodeID: Int,
         linkTarget: String?,
@@ -315,8 +320,8 @@ struct PageWalker {
         let writingMode: ReaderWritingMode
         let rect: DocumentRect
         let baselineY: CGFloat
-        let font: UIFont
-        let color: UIColor
+        let font: PlatformFont
+        let color: PlatformColor
         let ctLine: CTLine?
         let sourceMapping: TextSourceMapping
         let renderedTextOverride: String?
@@ -342,7 +347,7 @@ struct PageWalker {
 
     struct StepFill {
         let rect: DocumentRect
-        let color: UIColor
+        let color: PlatformColor
         let cornerRadius: CGFloat
         let borderTop: BorderEdge
         let borderBottom: BorderEdge
@@ -365,7 +370,7 @@ struct PageWalker {
 
     struct StepImage {
         let source: String
-        let image: UIImage?
+        let image: PlatformImage?
         let sourceRange: NSRange
         let nodeID: Int
         let linkTarget: String?
@@ -429,7 +434,7 @@ struct PageWalker {
     /// The page canvas rect (full viewport).
     let pageRect: PageLocalRect
     /// Reader page margins: content sits inside these within the canvas.
-    let contentInsets: UIEdgeInsets
+    let contentInsets: PlatformEdgeInsets
     let writingMode: ReaderWritingMode
     private var stack: [BoxFrame] = []
     private(set) var currentIndex = 0
@@ -536,7 +541,7 @@ struct PageWalker {
         box: BlockBox,
         pageSize: CGSize,
         writingMode: ReaderWritingMode = .horizontal,
-        contentInsets: UIEdgeInsets = .zero,
+        contentInsets: PlatformEdgeInsets = .zero,
         isContinuous: Bool = false,
         bottomJustify: Bool = false,
         keepsLeadingMargin: Bool = true
@@ -1176,8 +1181,8 @@ struct PageWalker {
 
     /// One side as painted: a nil colour is `currentColor`, the element's own
     /// text colour (measured: `border: 2px solid; color: blue` paints blue).
-    private static func edge(_ width: CGFloat, _ style: BorderStyle, _ color: UIColor?,
-                             currentColor: UIColor?) -> BorderEdge {
+    private static func edge(_ width: CGFloat, _ style: BorderStyle, _ color: PlatformColor?,
+                             currentColor: PlatformColor?) -> BorderEdge {
         BorderEdge(width: width, color: color ?? currentColor ?? .black, style: width > 0 ? style : .none)
     }
 
@@ -2075,7 +2080,7 @@ enum PageFragmentation {
         box: BlockBox,
         pageSize: CGSize,
         writingMode: ReaderWritingMode = .horizontal,
-        contentInsets: UIEdgeInsets = .zero,
+        contentInsets: PlatformEdgeInsets = .zero,
         bottomJustify: Bool = false
     ) -> [PageFragments] {
         var walker = PageWalker(

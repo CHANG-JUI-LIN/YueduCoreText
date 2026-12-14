@@ -1,5 +1,9 @@
 import CoreGraphics
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// One-pass block formatting: resolves used widths/margins/paddings and stacks
@@ -30,7 +34,7 @@ enum BlockLayout {
         blockOffsetY: CGFloat = 0,
         inlineOffsetX: CGFloat = 0,
         sourceText: String = "",
-        fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)? = nil,
+        fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)? = nil,
         cjkTypographyStyle: CJKTypographyStyle? = nil,
         fragmentHeight: CGFloat? = nil,
         viewportHeight: CGFloat? = nil,
@@ -760,7 +764,7 @@ enum BlockLayout {
     /// A replaced element's intrinsic size in the layout's axes: inline along the line, block
     /// across it. Its style is already in those axes (`LogicalFlow.styleTree`), and an image
     /// in vertical writing stays upright, so its height runs along the column.
-    private static func intrinsicSize(of image: UIImage, textWritingMode: ReaderWritingMode) -> CGSize {
+    private static func intrinsicSize(of image: PlatformImage, textWritingMode: ReaderWritingMode) -> CGSize {
         LogicalFlow.size(image.size, mode: textWritingMode)
     }
 
@@ -770,7 +774,7 @@ enum BlockLayout {
     /// with a 512 KB stack.
     private static func layOutAbsolutelyPositioned(
         _ child: BlockBox, in box: BlockBox, rootFontSize: CGFloat, textWritingMode: ReaderWritingMode?,
-        sourceText: String, fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)?,
+        sourceText: String, fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?,
         cjkTypographyStyle: CJKTypographyStyle?, fragmentHeight: CGFloat?,
         viewportHeight: CGFloat?, viewportWidth: CGFloat?, viewport: BrowserViewportLayoutState?
     ) {
@@ -933,7 +937,7 @@ extension BlockLayout {
     private static func layOutFlexItems(
         of box: BlockBox, writingMode: ReaderWritingMode, into cursorBlock: inout CGFloat,
         rootFontSize: CGFloat, textWritingMode: ReaderWritingMode?, sourceText: String,
-        fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)?, cjkTypographyStyle: CJKTypographyStyle?,
+        fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?, cjkTypographyStyle: CJKTypographyStyle?,
         fragmentHeight: CGFloat?, viewportHeight: CGFloat?, viewportWidth: CGFloat?,
         viewport: BrowserViewportLayoutState?
     ) {

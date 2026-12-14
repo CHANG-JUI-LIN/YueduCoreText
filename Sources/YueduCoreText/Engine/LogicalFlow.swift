@@ -1,5 +1,9 @@
 import CoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// The existing line/fragment walker stores (inline, block) in CGPoint's (x, y)
@@ -11,8 +15,8 @@ enum LogicalFlow {
         mode == .horizontal ? physical : CGSize(width: physical.height, height: physical.width)
     }
 
-    static func insets(_ physical: UIEdgeInsets, mode: ReaderWritingMode) -> UIEdgeInsets {
-        mode == .horizontal ? physical : UIEdgeInsets(top: physical.right, left: physical.top,
+    static func insets(_ physical: PlatformEdgeInsets, mode: ReaderWritingMode) -> PlatformEdgeInsets {
+        mode == .horizontal ? physical : PlatformEdgeInsets(top: physical.right, left: physical.top,
                                                      bottom: physical.left, right: physical.bottom)
     }
 
@@ -58,7 +62,7 @@ enum LogicalFlow {
     /// (`BrowserLayoutConfig.centersSinglePage`). Only the start grows, and never by more
     /// than the whole chapter, margins and spacing included, leaves to spare, so it stays
     /// on one page.
-    static func pageInsets(_ config: BrowserLayoutConfig, pageSize: CGSize, root: BlockBox) -> UIEdgeInsets {
+    static func pageInsets(_ config: BrowserLayoutConfig, pageSize: CGSize, root: BlockBox) -> PlatformEdgeInsets {
         var result = insets(config.contentInsets, mode: config.writingMode)
         guard config.centersSinglePage, let painted = paintedExtent(root) else { return result }
         let available = pageSize.height - result.top - result.bottom

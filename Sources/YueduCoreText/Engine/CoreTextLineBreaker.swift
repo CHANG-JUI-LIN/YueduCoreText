@@ -1,7 +1,11 @@
 import CoreFoundation
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// The ONLY place the browser engine touches CoreText for text in Phase 1:
 /// shaping + line breaking + typographic metrics. Glyph drawing is explicitly

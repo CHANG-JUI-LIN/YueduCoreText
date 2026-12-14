@@ -1,4 +1,9 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 import CoreText
 
 public enum HTMLLayoutError: Error {
@@ -13,12 +18,12 @@ public enum HTMLLayoutError: Error {
 public final class HTMLLayoutDocument {
     private let input: CSSFrontendInput
     private let configuration: BrowserLayoutConfig
-    private let imageLoader: (String) -> UIImage?
+    private let imageLoader: (String) -> PlatformImage?
     /// The chapter's admission evaluation, when layout starts from its style tree.
     private let evaluation: BrowserChapterEvaluation?
 
     public init(input: CSSFrontendInput, configuration: BrowserLayoutConfig,
-                imageLoader: @escaping (String) -> UIImage? = { _ in nil }) {
+                imageLoader: @escaping (String) -> PlatformImage? = { _ in nil }) {
         self.input = input
         self.configuration = configuration
         self.imageLoader = imageLoader
@@ -31,7 +36,7 @@ public final class HTMLLayoutDocument {
     /// those, and a session must never lay out a stale tree under a changed font size.
     /// Defaults to the evaluation's own configuration.
     public init(evaluation: BrowserChapterEvaluation, configuration: BrowserLayoutConfig? = nil,
-                imageLoader: @escaping (String) -> UIImage? = { _ in nil }) throws {
+                imageLoader: @escaping (String) -> PlatformImage? = { _ in nil }) throws {
         let configuration = configuration ?? evaluation.configuration
         guard evaluation.accepts(configuration) else {
             assertionFailure("layout configuration differs from the evaluation's cascade inputs")
@@ -50,7 +55,7 @@ public final class HTMLLayoutDocument {
 
     public convenience init(html: String, css: [String] = [], baseURL: URL? = nil,
                             configuration: BrowserLayoutConfig = .init(),
-                            images: [String: UIImage] = [:]) {
+                            images: [String: PlatformImage] = [:]) {
         self.init(input: .currentCompatibility(html: html, cssTexts: css), configuration: configuration) { source in
             images[source] ?? baseURL.flatMap { base in
                 URL(string: source, relativeTo: base).flatMap { images[$0.absoluteURL.absoluteString] }
@@ -116,7 +121,7 @@ public final class HTMLLayoutDocument {
 public final class BrowserContinuousLayout {
     private let pipeline: BrowserLayoutDocument.BrowserLayoutPipelineResult
     private let configuration: BrowserLayoutConfig
-    private let imageLoader: (String) -> UIImage?
+    private let imageLoader: (String) -> PlatformImage?
     public var backgroundImageSource: String? { BrowserLayoutDocument.bodyBackground(rootBox: pipeline.rootBox).image?.source }
     public var pageBackground: BrowserPageBackground? {
         BrowserPageBackground(BrowserLayoutDocument.bodyBackground(rootBox: pipeline.rootBox),
@@ -130,7 +135,7 @@ public final class BrowserContinuousLayout {
     public var pictureOffsets: BrowserPictureOffsets { BrowserPictureOffsets(pipeline.pictureOffsets) }
 
     init(pipeline: BrowserLayoutDocument.BrowserLayoutPipelineResult,
-         configuration: BrowserLayoutConfig, imageLoader: @escaping (String) -> UIImage?) {
+         configuration: BrowserLayoutConfig, imageLoader: @escaping (String) -> PlatformImage?) {
         self.pipeline = pipeline; self.configuration = configuration; self.imageLoader = imageLoader
     }
 
@@ -174,11 +179,11 @@ extension DisplayList {
     public func draw(in context: CGContext, skipAuthoredBackgroundPaint: Bool = false,
                      textPaintPhase: TextPaintPhase = .all,
                      textDecoration: ((CTLine, NSAttributedString, CGContext) -> Void)? = nil) {
-        UIGraphicsPushContext(context)
-        defer { UIGraphicsPopContext() }
-        DisplayListDrawer.draw(self, in: context, skipAuthoredBackgroundPaint: skipAuthoredBackgroundPaint,
-                               textPaintPhase: textPaintPhase,
-                               textDecoration: textDecoration)
+        PlatformGraphics.withCurrentContext(context) {
+            DisplayListDrawer.draw(self, in: context, skipAuthoredBackgroundPaint: skipAuthoredBackgroundPaint,
+                                   textPaintPhase: textPaintPhase,
+                                   textDecoration: textDecoration)
+        }
     }
     public func selectionRects(for range: NSRange) -> [CGRect] { BrowserTextGeometry.rects(in: self, range: range) }
     public func sourceRange(at point: CGPoint, sourceText: String) -> NSRange? {

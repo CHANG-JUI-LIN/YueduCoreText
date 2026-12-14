@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// `calc()` is computed for widths, side margins, side paddings and side insets, against the
 /// containing block's width. In vertical text those properties are block-axis ones, whose

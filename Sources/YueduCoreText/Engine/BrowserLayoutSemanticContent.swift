@@ -1,5 +1,10 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// Adds speech/media semantics to the existing resolved tree. DOM parsing and
 /// source-text construction still have exactly one owner each.
@@ -24,12 +29,12 @@ enum BrowserLayoutSemanticContent {
     struct MediaTree {
         let root: ComputedStyleNode
         let attachments: [Int: EPUBMediaAttachment]
-        let images: [String: UIImage]
+        let images: [String: PlatformImage]
     }
 
     static func prepareMedia(in root: ComputedStyleNode, renderWidth: CGFloat) -> MediaTree {
         var attachments: [Int: EPUBMediaAttachment] = [:]
-        var images: [String: UIImage] = [:]
+        var images: [String: PlatformImage] = [:]
         func transform(_ node: ComputedStyleNode) -> ComputedStyleNode {
             guard !node.style.isHidden, node.style.display != .none else { return node }
             if node.tag == "video", let element = node.semanticElement {

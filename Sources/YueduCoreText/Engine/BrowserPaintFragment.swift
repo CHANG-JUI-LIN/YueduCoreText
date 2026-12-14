@@ -1,5 +1,9 @@
 import CoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A content-owned rendering surface. Its identity never includes a scroll
 /// offset, cell index, viewport height, or CTLine allocation address.

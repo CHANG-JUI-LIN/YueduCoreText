@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A chapter's content facts that no layout transaction changes. Taken once
 /// when the viewport session is created, on whichever thread creates it.

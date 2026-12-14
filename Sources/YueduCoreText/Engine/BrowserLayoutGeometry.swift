@@ -1,6 +1,11 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// Phase 2C coordinate contract — five explicit coordinate spaces, each a
 /// distinct type so a rect can NEVER be silently used in the wrong space.
@@ -159,7 +164,7 @@ public enum CoordinateSpace {
 /// One edge of a border box.
 public struct BorderEdge: Equatable, Sendable {
     public var width: CGFloat = 0
-    public var color: UIColor = .black
+    public var color: PlatformColor = .black
     public var style: BorderStyle = .solid
     /// A border of the collapsing table model (CSS 2.1 §17.6.2): it is centred
     /// on its edge of the box, half inside and half outside, where the cell on
@@ -212,12 +217,13 @@ extension BorderEdge {
         case .outset: darkens = !topOrLeft
         case .none, .solid, .dotted, .dashed: return self
         }
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         // A type guard, not a fallback: every CSS-parsed colour is RGB or gray,
         // which `getRed` converts; only a pattern colour has no channels.
-        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else {
+        guard let rgba = color.platformRGBA() else {
             return BorderEdge(width: width, color: color, style: .solid)
         }
+        var (r, g, b) = (rgba.red, rgba.green, rgba.blue)
+        let a = rgba.alpha
         // A CSS colour is 8-bit in WebKit; quantizing keeps rgb(32,32,32)
         // itself on the right side of the threshold it defines.
         func quantized(_ c: CGFloat) -> CGFloat { (min(max(c, 0), 1) * 255).rounded() / 255 }
@@ -237,7 +243,7 @@ extension BorderEdge {
             else { return BorderEdge(width: width, color: color, style: .solid) }
             // WebKit's `lightenedBlack`: black has no hue to scale.
             guard v > 0 else {
-                return BorderEdge(width: width, color: UIColor(white: 84 / 255, alpha: a), style: .solid)
+                return BorderEdge(width: width, color: PlatformColor(white: 84 / 255, alpha: a), style: .solid)
             }
             multiplier = min(1, v + 0.33) / v
         }
@@ -245,7 +251,7 @@ extension BorderEdge {
         func byte(_ c: CGFloat) -> CGFloat { (min(max(c * multiplier, 0), 1) * 255).rounded() / 255 }
         return BorderEdge(
             width: width,
-            color: UIColor(red: byte(r), green: byte(g), blue: byte(b), alpha: a),
+            color: PlatformColor(red: byte(r), green: byte(g), blue: byte(b), alpha: a),
             style: .solid
         )
     }

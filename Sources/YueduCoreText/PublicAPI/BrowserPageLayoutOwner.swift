@@ -1,5 +1,10 @@
 import os
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// Lays out one paged chapter away from the host's main thread.
 ///
@@ -21,7 +26,7 @@ public actor BrowserPageLayoutOwner {
     public init(
         evaluation: sending BrowserChapterEvaluation,
         configuration: sending BrowserLayoutConfig? = nil,
-        imageLoader: @escaping @Sendable (String) -> UIImage?,
+        imageLoader: @escaping @Sendable (String) -> PlatformImage?,
         generation: Int,
         diagnosticSpine: Int = -1
     ) throws {

@@ -1,6 +1,10 @@
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// One unit of inline content. `text` arrives ALREADY whitespace-collapsed by
@@ -115,7 +119,7 @@ enum InlineLayout {
         // Cache the FINAL font, including cascade and synthetic traits. Caching
         // only the publication callback still rebuilt the cascade per line.
         let fonts = context.fontCache ?? InlineFontCache()
-        func resolveFont(_ style: ComputedStyle) -> UIFont {
+        func resolveFont(_ style: ComputedStyle) -> PlatformFont {
             fonts.resolve(style) { resolvedFont(for: style, resolver: fontResolver) }
         }
 
@@ -291,7 +295,7 @@ enum InlineLayout {
         // The one half-leading split (CSS 2.1 §10.8.1) for the strut and every
         // text range. Two algebraically equal copies rounded differently, so a
         // strut with the text's own font and line-height outvoted it by an ULP.
-        func inlineBox(_ font: UIFont, lineHeight: CGFloat?) -> (above: CGFloat, below: CGFloat) {
+        func inlineBox(_ font: PlatformFont, lineHeight: CGFloat?) -> (above: CGFloat, below: CGFloat) {
             halfLeadingBox(font, lineHeight: lineHeight)
         }
         // A text range's inline box, as WebKit sizes it from its primary font
@@ -304,7 +308,7 @@ enum InlineLayout {
         // WKWebView iOS 27.2 (S001h): Han in Georgia, the system font, Helvetica
         // and PingFang keep a 25.5px line at 25.5; at `normal` Georgia's grows
         // to PingFang TC's 19 + 6, the system font's to its cascade's 17 + 5.
-        func textBox(asked: UIFont, requested: CGFloat?, range: NSRange,
+        func textBox(asked: PlatformFont, requested: CGFloat?, range: NSRange,
                      language: Any?) -> (above: CGFloat, below: CGFloat) {
             guard requested == nil else { return inlineBox(asked, lineHeight: requested) }
             var box = inlineBox(asked, lineHeight: nil)
@@ -316,7 +320,7 @@ enum InlineLayout {
         }
         // The fonts Core Text's cascade draws `range` in when `asked` lacks
         // some of its characters.
-        func fallbackFonts(for asked: UIFont, range: NSRange, language: Any?) -> [UIFont] {
+        func fallbackFonts(for asked: PlatformFont, range: NSRange, language: Any?) -> [PlatformFont] {
             Self.fallbackFonts(for: asked, text: (attributed.string as NSString).substring(with: range),
                                language: language)
         }
@@ -326,7 +330,7 @@ enum InlineLayout {
         // about the ideographic baseline). Measured, WKWebView iOS 27.2: a plain
         // 17px PingFang column at `normal` is 25 wide (19 + 6), a 10.625px
         // `sup` at `normal` in it 16 (12 + 4).
-        func normalVerticalExtent(asked: UIFont, range: NSRange, language: Any?) -> CGFloat {
+        func normalVerticalExtent(asked: PlatformFont, range: NSRange, language: Any?) -> CGFloat {
             ([asked] + fallbackFonts(for: asked, range: range, language: language)).map {
                 let content = roundedContentExtent($0)
                 return content.ascent + content.descent
@@ -392,8 +396,8 @@ enum InlineLayout {
                     // also carries `CJKTypography`'s centring offset there.
                     let shift = run.style.verticalAlignOffset
                     attributed.enumerateAttributes(in: part) { attributes, range, _ in
-                        let used = attributes[.font] as? UIFont ?? font
-                        let asked = attributes[CJKTypography.replacedFontAttribute] as? UIFont ?? used
+                        let used = attributes[.font] as? PlatformFont ?? font
+                        let asked = attributes[CJKTypography.replacedFontAttribute] as? PlatformFont ?? used
                         var requested = cssRequested ?? normalVerticalExtent(
                             asked: asked, range: range,
                             language: attributes[kCTLanguageAttributeName as NSAttributedString.Key])
@@ -425,10 +429,10 @@ enum InlineLayout {
                     // also set a line-height, so its enlarged glyphs never
                     // reach into the neighbouring lines.
                     attributed.enumerateAttributes(in: part) { attributes, range, _ in
-                        let used = attributes[.font] as? UIFont ?? font
+                        let used = attributes[.font] as? PlatformFont ?? font
                         // A CJK stand-in draws the run's own text: only a font a rule
                         // chose makes this a range with a font of its own.
-                        let asked = attributes[CJKTypography.replacedFontAttribute] as? UIFont ?? used
+                        let asked = attributes[CJKTypography.replacedFontAttribute] as? PlatformFont ?? used
                         let content = roundedContentExtent(used)
                         let ink = content.ascent + content.descent
                         var requested = cssRequested
@@ -829,7 +833,7 @@ enum InlineLayout {
     }
 
     /// The fonts Core Text's cascade draws `text` in when `asked` lacks some of its characters.
-    static func fallbackFonts(for asked: UIFont, text: String, language: Any?) -> [UIFont] {
+    static func fallbackFonts(for asked: PlatformFont, text: String, language: Any?) -> [PlatformFont] {
         let utf16 = Array(text.utf16)
         var glyphs = [CGGlyph](repeating: 0, count: utf16.count)
         if CTFontGetGlyphsForCharacters(asked as CTFont, utf16, &glyphs, utf16.count) { return [] }
@@ -838,7 +842,7 @@ enum InlineLayout {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
         return (CTLineGetGlyphRuns(line) as? [CTRun] ?? []).compactMap { run in
             guard let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { return nil }
-            let fallback = font as! CTFont as UIFont
+            let fallback = font as! CTFont as PlatformFont
             return fallback.fontName == asked.fontName ? nil : fallback
         }
     }
@@ -848,7 +852,7 @@ enum InlineLayout {
     /// adjustments (`webKitMetrics`). A line's inline boxes and a list
     /// marker's room and place in vertical writing (design §10) are measured
     /// in it.
-    static func roundedContentExtent(_ font: UIFont) -> (ascent: CGFloat, descent: CGFloat) {
+    static func roundedContentExtent(_ font: PlatformFont) -> (ascent: CGFloat, descent: CGFloat) {
         let metrics = webKitMetrics(font)
         return (ceil(metrics.ascent), ceil(metrics.descent))
     }
@@ -861,7 +865,7 @@ enum InlineLayout {
     /// 19 + 6 strut), 26 in the system font, Hiragino Mincho and Times New
     /// Roman, 27 in Apple SD Gothic Neo and Snell Roundhand, 29 in Zapfino,
     /// and leaves it at 25.5 in Helvetica, whose ascent gains 3.
-    static func halfLeadingBox(_ font: UIFont, lineHeight: CGFloat?) -> (above: CGFloat, below: CGFloat) {
+    static func halfLeadingBox(_ font: PlatformFont, lineHeight: CGFloat?) -> (above: CGFloat, below: CGFloat) {
         let (ascent, descent) = roundedContentExtent(font)
         let leading = ((lineHeight ?? webKitMetrics(font).lineSpacing) - ascent - descent) / 2
         return (ascent + leading, descent + leading)
@@ -881,7 +885,7 @@ enum InlineLayout {
     /// 10 at 8.5px, 11 at 10, 13 at 12, 17 at 16); and Courier, which the
     /// source lists with Times and Helvetica, keeps its own ascent (a 17px
     /// Courier box is 13 + 5, unadjusted it is 16 + 5).
-    private static func webKitMetrics(_ font: UIFont) -> (ascent: CGFloat, descent: CGFloat, lineSpacing: CGFloat) {
+    private static func webKitMetrics(_ font: PlatformFont) -> (ascent: CGFloat, descent: CGFloat, lineSpacing: CGFloat) {
         let ctFont = font as CTFont
         var ascent = CTFontGetAscent(ctFont)
         let descent = CTFontGetDescent(ctFont)
@@ -1196,15 +1200,15 @@ enum InlineLayout {
 
     static func resolvedFont(
         for style: ComputedStyle,
-        resolver: (([String], Int, Bool, CGFloat) -> UIFont?)? = nil
-    ) -> UIFont {
+        resolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)? = nil
+    ) -> PlatformFont {
         let weight = style.configBold ? max(700, style.fontWeight) : style.fontWeight
         let resolved = resolver?(style.fontFamilies, weight, style.isItalic, style.fontSize)
         // No family that resolves: the system font, as in the legacy engine. CJK text
         // gets its language's font from `CJKTypography.applyFonts`.
         let base = resolved
             ?? style.fontFamilies.compactMap { installedFont(family: $0, size: style.fontSize, language: style.language) }.first
-            ?? UIFont.systemFont(ofSize: style.fontSize)
+            ?? PlatformFont.systemFont(ofSize: style.fontSize)
         var font = base
         if style.fontWeight >= 600 || style.configBold {
             font = FontTraits.boldVersion(of: font, size: style.fontSize)
@@ -1215,9 +1219,9 @@ enum InlineLayout {
         if style.isItalic, !font.fontDescriptor.symbolicTraits.contains(.traitItalic) {
             var traits = font.fontDescriptor.symbolicTraits
             traits.insert(.traitItalic)
-            if let descriptor = font.fontDescriptor.withSymbolicTraits(traits),
+            if let descriptor = font.fontDescriptor.withSymbolicTraitsIfAvailable(traits),
                descriptor.symbolicTraits.contains(.traitItalic) {
-                font = UIFont(descriptor: descriptor, size: style.fontSize)
+                font = PlatformFont.resolving(descriptor, size: style.fontSize)
             } else {
                 // CJK and regular-only embedded families have no italic face.
                 // Use the shared oblique transform until these fonts expose a
@@ -1231,21 +1235,21 @@ enum InlineLayout {
     /// One `font-family` entry as an installed font: a generic family as
     /// WebKit picks it for the content language (`GenericFontFamily`), any
     /// other name as the face it names.
-    static func installedFont(family: String, size: CGFloat, language: String?) -> UIFont? {
+    static func installedFont(family: String, size: CGFloat, language: String?) -> PlatformFont? {
         GenericFontFamily.isGeneric(family)
             ? GenericFontFamily.font(named: family, language: language, size: size)
-            : UIFont(name: family, size: size)
+            : PlatformFont(name: family, size: size)
     }
 
     static func textAttributes(
         for style: ComputedStyle,
-        resolver: (([String], Int, Bool, CGFloat) -> UIFont?)? = nil,
-        font preparedFont: UIFont? = nil
+        resolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)? = nil,
+        font preparedFont: PlatformFont? = nil
     ) -> [NSAttributedString.Key: Any] {
         let font = preparedFont ?? resolvedFont(for: style, resolver: resolver)
         var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: style.color ?? UIColor.black,
+            .foregroundColor: style.color ?? PlatformColor.black,
             TextBreakingAttributes.hyphens: style.hyphens,
             TextBreakingAttributes.emergency: style.overflowWrap != "normal" || style.wordBreak == "break-all" || style.wordBreak == "break-word",
         ]
@@ -1277,8 +1281,8 @@ enum InlineLayout {
 
     static func font(
         for style: ComputedStyle,
-        resolver: (([String], Int, Bool, CGFloat) -> UIFont?)? = nil
-    ) -> UIFont {
+        resolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)? = nil
+    ) -> PlatformFont {
         resolvedFont(for: style, resolver: resolver)
     }
 }

@@ -1,6 +1,10 @@
 import Foundation
 import SwiftSoup
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// One node of the computed-style tree. DOM identity is a copied value snapshot;
@@ -80,9 +84,9 @@ public struct BrowserLayoutConfig {
     public var renderHeight: CGFloat = 480    // page content height before page margins apply
     public var rootFontSize: CGFloat = 17
     public var fontFamilies: [String] = []
-    public var textColor: UIColor = .black
-    public var backgroundColor: UIColor = .white
-    public var contentInsets: UIEdgeInsets = .zero   // page margins from reader settings
+    public var textColor: PlatformColor = .black
+    public var backgroundColor: PlatformColor = .white
+    public var contentInsets: PlatformEdgeInsets = .zero   // page margins from reader settings
     /// What `@media` queries are asked about: the page, margins included, as
     /// a CSS viewport, with the light appearance — the reader's theme, not
     /// the book's dark palette, colours a page.
@@ -102,7 +106,7 @@ public struct BrowserLayoutConfig {
     /// Opt-in local diagnostic sink. Contains CSS/geometry metadata, never chapter text.
     public var onDiagnostic: ((CSSFrontendDiagnostic) -> Void)? = nil
     /// CSS font-family resolver (embedded @font-face families). nil → UIFont(name:).
-    public var fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)?
+    public var fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?
     /// Explicit document writing mode. Vertical-rl currently accepts normal-flow
     /// text and the shared ruby subset; capability checks report exclusions.
     public var writingMode: ReaderWritingMode = .horizontal
@@ -126,9 +130,9 @@ public struct BrowserLayoutConfig {
         renderHeight: CGFloat = 480,
         rootFontSize: CGFloat = 17,
         fontFamilies: [String] = [],
-        textColor: UIColor = .black,
-        backgroundColor: UIColor = .white,
-        contentInsets: UIEdgeInsets = .zero,
+        textColor: PlatformColor = .black,
+        backgroundColor: PlatformColor = .white,
+        contentInsets: PlatformEdgeInsets = PlatformEdgeInsets(),
         lineHeight: CGFloat? = nil,
         lineSpacing: CGFloat = 0,
         paragraphSpacing: CGFloat = 0,
@@ -136,7 +140,7 @@ public struct BrowserLayoutConfig {
         isBold: Bool = false,
         defaultTextAlignment: NSTextAlignment = .natural,
         textTransform: ((NSMutableAttributedString) -> Void)? = nil,
-        fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)? = nil,
+        fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)? = nil,
         writingMode: ReaderWritingMode = .horizontal,
         cjkTypographyStyle: CJKTypographyStyle? = nil,
         bottomJustify: Bool = false,
@@ -183,8 +187,8 @@ final class ComputedStyleTreeBuilder {
     private let rules: [CSSRule]
     private let firstLetterRules: [CSSRule]
     private var rootFontSize: CGFloat
-    private let textColor: UIColor
-    private let backgroundColor: UIColor
+    private let textColor: PlatformColor
+    private let backgroundColor: PlatformColor
     private let configFontFamilies: [String]
     private let readerLineHeightMultiple: CGFloat?
     private let readerConfig: BrowserLayoutConfig
@@ -648,8 +652,8 @@ final class ComputedStyleTreeBuilder {
             case .percentage(let fraction): return .percent(fraction)
             }
         }
-        func uiColor(_ color: CSSRGB) -> UIColor {
-            UIColor(red: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
+        func uiColor(_ color: CSSRGB) -> PlatformColor {
+            PlatformColor(red: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
                     blue: CGFloat(color.blue) / 255, alpha: 1)
         }
         for hint in hints {
@@ -700,8 +704,8 @@ final class ComputedStyleTreeBuilder {
 fileprivate struct ApplyContext {
     let parent: ComputedStyle
     let rootFontSize: CGFloat
-    let textColor: UIColor
-    let backgroundColor: UIColor
+    let textColor: PlatformColor
+    let backgroundColor: PlatformColor
     let configFontFamilies: [String]
     /// Logical properties map to physical sides for this writing mode.
     let writingMode: ReaderWritingMode
@@ -1256,7 +1260,7 @@ enum ComputedStylePropertyApplier {
             // `border: <width> <style> <color>` shorthand. Width + color + style.
             // A colour left out resets to `currentColor`, as a shorthand resets
             // every longhand it omits.
-            var color: UIColor? = nil
+            var color: PlatformColor? = nil
             for part in components(value) {
                 if let length = borderLength(part) {
                     style.pendingBorderTopWidth = length; style.pendingBorderRightWidth = length
@@ -1284,7 +1288,7 @@ enum ComputedStylePropertyApplier {
             let tokens = components(value).map(borderColorToken)
             guard (1...4).contains(tokens.count), tokens.allSatisfy({ $0 != nil }) else { break }
             let colors = tokens.map { $0! }
-            func c(_ i: Int) -> UIColor? { colors[i] }
+            func c(_ i: Int) -> PlatformColor? { colors[i] }
             switch colors.count {
             case 1: style.borderTopColor = c(0); style.borderRightColor = c(0); style.borderBottomColor = c(0); style.borderLeftColor = c(0)
             case 2: style.borderTopColor = c(0); style.borderRightColor = c(1); style.borderBottomColor = c(0); style.borderLeftColor = c(1)
@@ -1467,14 +1471,14 @@ enum ComputedStylePropertyApplier {
 
     /// A decoration colour: `.some(nil)` for `currentColor`, clear for
     /// `transparent`, nil for a token that is not a colour.
-    fileprivate static func decorationColorToken(_ part: String) -> UIColor?? {
+    fileprivate static func decorationColorToken(_ part: String) -> PlatformColor?? {
         if part == "transparent" { return .some(.clear) }
         return borderColorToken(part)
     }
 
     /// A border colour: `.some(nil)` for `currentColor`, nil for a token that
     /// is not a colour.
-    fileprivate static func borderColorToken(_ part: String) -> UIColor?? {
+    fileprivate static func borderColorToken(_ part: String) -> PlatformColor?? {
         if part.lowercased() == "currentcolor" { return .some(nil) }
         return parseColor(part).map { .some($0) }
     }
@@ -1543,7 +1547,7 @@ enum ComputedStylePropertyApplier {
         side: String
     ) {
         // The side's colour alone; one left out resets to `currentColor`.
-        var color: UIColor? = nil
+        var color: PlatformColor? = nil
         defer {
             switch side {
             case "top": style.borderTopColor = color
@@ -1768,7 +1772,7 @@ enum ComputedStylePropertyApplier {
         }
     }
 
-    fileprivate static func parseColor(_ raw: String) -> UIColor? {
+    fileprivate static func parseColor(_ raw: String) -> PlatformColor? {
         if raw == "transparent" { return nil }
         if raw == "currentcolor" { return nil }
         if raw.hasPrefix("#") {
@@ -1779,12 +1783,12 @@ enum ComputedStylePropertyApplier {
                 let r = CGFloat((value >> 8) & 0xF) / 15
                 let g = CGFloat((value >> 4) & 0xF) / 15
                 let b = CGFloat(value & 0xF) / 15
-                return UIColor(red: r, green: g, blue: b, alpha: 1)
+                return PlatformColor(red: r, green: g, blue: b, alpha: 1)
             case 6:
                 let r = CGFloat((value >> 16) & 0xFF) / 255
                 let g = CGFloat((value >> 8) & 0xFF) / 255
                 let b = CGFloat(value & 0xFF) / 255
-                return UIColor(red: r, green: g, blue: b, alpha: 1)
+                return PlatformColor(red: r, green: g, blue: b, alpha: 1)
             default: return nil
             }
         }
@@ -1792,18 +1796,18 @@ enum ComputedStylePropertyApplier {
             let inner = raw.dropFirst(4).dropLast()
             let comps = inner.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
             guard comps.count == 3 else { return nil }
-            return UIColor(red: comps[0]/255, green: comps[1]/255, blue: comps[2]/255, alpha: 1)
+            return PlatformColor(red: comps[0]/255, green: comps[1]/255, blue: comps[2]/255, alpha: 1)
         }
         if raw.hasPrefix("rgba(") {
             let inner = raw.dropFirst(5).dropLast()
             let comps = inner.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
             guard comps.count == 4 else { return nil }
-            return UIColor(red: comps[0]/255, green: comps[1]/255, blue: comps[2]/255, alpha: comps[3])
+            return PlatformColor(red: comps[0]/255, green: comps[1]/255, blue: comps[2]/255, alpha: comps[3])
         }
         // CSS's values, not UIKit's: `UIColor.gray` is 127.5 and
         // `UIColor.green` is #00FF00 where CSS has 128 and #008000.
         guard let named = CSSNamedColors.table[raw] else { return nil }
-        return UIColor(red: CGFloat(named.red) / 255, green: CGFloat(named.green) / 255,
+        return PlatformColor(red: CGFloat(named.red) / 255, green: CGFloat(named.green) / 255,
                        blue: CGFloat(named.blue) / 255, alpha: 1)
     }
 }

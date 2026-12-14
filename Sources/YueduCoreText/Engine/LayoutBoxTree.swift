@@ -1,13 +1,18 @@
 import CoreGraphics
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// A replaced element (Phase 1.5: images only). `usedSize` is the final laid-out
 /// size after CSS width/height/max-width resolution; intrinsic aspect is preserved.
 struct AtomicInline {
     let source: String
-    let image: UIImage
+    let image: PlatformImage
     let usedSize: CGSize
     /// DOM identity of the replaced element.
     ///
@@ -28,7 +33,7 @@ struct AtomicInline {
 
     init(
         source: String,
-        image: UIImage,
+        image: PlatformImage,
         usedSize: CGSize,
         nodeID: Int = -1,
         linkTarget: String? = nil,
@@ -67,7 +72,7 @@ struct LineRun {
     let x: CGFloat                    // left edge of the run within the line's content box
     let width: CGFloat
     let style: ComputedStyle
-    let font: UIFont
+    let font: PlatformFont
     let nodeID: Int
     let linkTarget: String?
     let atomic: AtomicInline?         // non-nil = replaced element run (image)
@@ -91,7 +96,7 @@ struct LineRun {
         x: CGFloat,
         width: CGFloat,
         style: ComputedStyle,
-        font: UIFont,
+        font: PlatformFont,
         nodeID: Int,
         linkTarget: String?,
         atomic: AtomicInline?,

@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Applies the shared rule engine once to chapter text before shaping. Inline
 /// element boundaries do not split regex matches. Paragraph separators exist

@@ -1,5 +1,9 @@
 import CoreGraphics
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// Automatic table layout for the separated-borders model (CSS 2.1 §17.5).
@@ -21,7 +25,7 @@ enum TableLayout {
         containerWidth: CGFloat,
         rootFontSize: CGFloat,
         sourceText: String = "",
-        fontResolver: (([String], Int, Bool, CGFloat) -> UIFont?)? = nil,
+        fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)? = nil,
         cjkTypographyStyle: CJKTypographyStyle? = nil,
         fragmentHeight: CGFloat? = nil,
         viewportHeight: CGFloat? = nil,

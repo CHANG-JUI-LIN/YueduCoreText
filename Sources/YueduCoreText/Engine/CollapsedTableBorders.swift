@@ -1,5 +1,10 @@
 import CoreGraphics
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// The collapsing border model (CSS 2.1 §17.6.2), for a table whose
 /// `border-collapse` is `collapse`.
@@ -28,7 +33,7 @@ enum CollapsedTableBorders {
         init() {}
 
         init(_ style: ComputedStyle) {
-            func edge(_ width: CGFloat, _ borderStyle: BorderStyle, _ color: UIColor?) -> BorderEdge {
+            func edge(_ width: CGFloat, _ borderStyle: BorderStyle, _ color: PlatformColor?) -> BorderEdge {
                 BorderEdge(width: width, color: color ?? style.color ?? .black, style: width > 0 ? borderStyle : .none)
             }
             top = edge(style.borderTopWidth, style.borderTopStyle, style.borderTopColor)

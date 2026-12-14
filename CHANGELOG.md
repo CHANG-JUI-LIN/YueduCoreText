@@ -2,6 +2,20 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.31.0] - 2026-12-14
+
+### Added
+
+- macOS 14 support: both products build for macOS with AppKit. Drawing, pagination and geometry are the same code as on iOS.
+
+### Changed
+
+- The public API spells UIKit types through aliases from `YueduCoreTextTypography`: `PlatformColor`, `PlatformFont`, `PlatformFontDescriptor`, `PlatformImage`, `PlatformBezierPath` and `PlatformEdgeInsets`. On iOS they are `UIColor`, `UIFont`, `UIFontDescriptor`, `UIImage`, `UIBezierPath` and `UIEdgeInsets`, so iOS code compiles and behaves as before; on macOS they are the AppKit types.
+
+### Migration
+
+- None on iOS. A file that names one of the aliases imports `YueduCoreTextTypography`.
+
 ## [0.30.1] - 2026-11-23
 
 ### Fixed

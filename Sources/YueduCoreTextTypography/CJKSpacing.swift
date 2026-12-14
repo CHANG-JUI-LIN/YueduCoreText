@@ -1,6 +1,10 @@
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 extension CJKTypography {
     /// Squeezes adjacent punctuation as CLREQ and JLREQ allow.

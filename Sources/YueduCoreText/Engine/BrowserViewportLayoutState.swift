@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Resource ownership for demand-driven continuous layout. Box layout still
 /// resolves all margins, borders and float positions through BlockLayout.

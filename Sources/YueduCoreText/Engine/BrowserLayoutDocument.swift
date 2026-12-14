@@ -1,6 +1,11 @@
 import Foundation
 import SwiftSoup
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// Per-stage pipeline timings + peak memory footprint delta (phys_footprint).
 struct LayoutMetrics {
@@ -45,7 +50,7 @@ final class BrowserLayoutDocument {
 
     private let input: CSSFrontendInput
     private let config: BrowserLayoutConfig
-    private let imageLoader: (String) -> UIImage?
+    private let imageLoader: (String) -> PlatformImage?
     private let frontend: CSSFrontend
     /// A style tree already built for `config` by a chapter evaluation; the
     /// frontend is not run again for it.
@@ -70,7 +75,7 @@ final class BrowserLayoutDocument {
         html: String,
         cssTexts: [String],
         config: BrowserLayoutConfig,
-        imageLoader: ((String) -> UIImage?)? = nil,
+        imageLoader: ((String) -> PlatformImage?)? = nil,
         frontend: CSSFrontend = LegacyCSSFrontend()
     ) {
         self.init(input: .currentCompatibility(html: html, cssTexts: cssTexts),
@@ -80,7 +85,7 @@ final class BrowserLayoutDocument {
     init(
         input: CSSFrontendInput,
         config: BrowserLayoutConfig,
-        imageLoader: ((String) -> UIImage?)? = nil,
+        imageLoader: ((String) -> PlatformImage?)? = nil,
         frontend: CSSFrontend = LegacyCSSFrontend(),
         preparedFrontend: PreparedFrontend? = nil
     ) {
@@ -301,7 +306,7 @@ final class BrowserLayoutDocument {
     /// html/body background propagates to the page CANVAS, not the content
     /// bounds (Phase 2C).
     struct RootBackground {
-        var color: UIColor?
+        var color: PlatformColor?
         var image: BackgroundImageStyle?
         /// The root box's font size: what an `em` in the image's size or
         /// position measures.
@@ -327,7 +332,7 @@ final class BrowserLayoutDocument {
     }
 
     /// The fragment that paints a page background image over `canvas`.
-    static func backgroundFragment(_ background: RootBackground, image: UIImage, canvas: CGSize,
+    static func backgroundFragment(_ background: RootBackground, image: PlatformImage, canvas: CGSize,
                                    config: BrowserLayoutConfig) -> ImageFragment? {
         guard let style = background.image,
               let tiling = background.tiling(for: image.size, canvas: canvas, rootFontSize: config.rootFontSize) else { return nil }

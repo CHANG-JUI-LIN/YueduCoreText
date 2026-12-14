@@ -1,6 +1,11 @@
 import Foundation
 import SwiftSoup
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// One chapter's markup and stylesheets, parsed once.
 ///
@@ -139,8 +144,8 @@ extension BrowserLayoutConfig {
     struct CascadeInputs: Equatable {
         let rootFontSize: CGFloat
         let fontFamilies: [String]
-        let textColor: UIColor
-        let backgroundColor: UIColor
+        let textColor: PlatformColor
+        let backgroundColor: PlatformColor
         let lineHeight: CGFloat?
         let lineSpacing: CGFloat
         let paragraphSpacing: CGFloat
