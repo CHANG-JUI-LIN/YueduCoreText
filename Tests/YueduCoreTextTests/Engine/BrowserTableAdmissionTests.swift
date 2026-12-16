@@ -48,10 +48,9 @@ struct BrowserTableAdmissionTests {
         #expect(result.supported)
     }
 
-    @Test func rowspanIsRejected() {
-        let result = scan("<html><body><table><tr><td rowspan=\"2\">A</td></tr></table></body></html>")
-        #expect(!result.supported)
-        #expect(result.unsupportedFeatures.contains(.table))
+    @Test func rowspanIsAdmitted() {
+        let result = scan("<html><body><table><tr><td rowspan=\"2\">A</td></tr><tr><td>B</td></tr></table></body></html>")
+        #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
     @Test func colspanZeroIsRejected() {

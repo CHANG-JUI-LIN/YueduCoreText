@@ -16,14 +16,14 @@ import YueduCoreTextTypography
 /// writes them onto the boxes:
 /// - a cell's style gets half of each of its four edges as its border widths;
 /// - a cell's `collapsedBorders` names the edges it paints, whole: its top and
-///   left, its bottom in the table's last row, its right at the end of its row.
-///   Every edge is painted once, by one cell;
+///   left, and its bottom and right where no cell lies beyond them. Every edge
+///   is painted once, by one cell;
 /// - the table, rows and row groups paint no border; the table's own border
 ///   widths become half of the widest edge along each of its sides, as §17.6.2
 ///   sizes the table, and it has no padding.
 ///
-/// Row spans are outside the table subset (`TableSupport`), so every row is a
-/// plain sequence of cells and their column spans.
+/// Cells are found by the slots of the table's grid they cover, so a cell
+/// spanning rows meets every cell beside it and the one past its last row.
 enum CollapsedTableBorders {
 
     /// The four borders a box declares.
@@ -85,6 +85,7 @@ enum CollapsedTableBorders {
         let box: BlockBox
         let sides: Sides
         let columns: Range<Int>
+        let rows: Range<Int>
     }
 
     private struct Row {
@@ -92,87 +93,111 @@ enum CollapsedTableBorders {
         let group: BlockBox?
         let isFirstInGroup: Bool
         let isLastInGroup: Bool
-        var cells: [Cell]
     }
 
     /// Resolves every edge of the grid in `groups` (the table's row groups and
-    /// bare rows, in layout order) and returns the table's style for layout.
-    static func resolve(table: ComputedStyle, groups: [BlockBox]) -> ComputedStyle {
+    /// bare rows, in layout order, their cells placed by
+    /// `BoxTreeBuilder.assignTableGrid`) and returns the table's style for layout.
+    static func resolve(table: ComputedStyle, groups: [BlockBox], columnCount: Int) -> ComputedStyle {
         var rows: [Row] = []
+        var cells: [Cell] = []
         for group in groups {
             let bare = group.style.display == .tableRow
             let members = bare ? [group] : group.children
             for (index, row) in members.enumerated() {
-                var cursor = 0
-                var cells: [Cell] = []
+                let rowIndex = rows.count
                 for cell in row.children {
-                    let span = max(1, cell.tableColspan)
-                    cells.append(Cell(box: cell, sides: Sides(cell.style), columns: cursor..<(cursor + span)))
-                    cursor += span
+                    let first = cell.tableColumnIndex
+                    cells.append(Cell(box: cell, sides: Sides(cell.style),
+                                      columns: first..<(first + max(1, cell.tableColspan)),
+                                      rows: rowIndex..<(rowIndex + max(1, cell.tableRowspan))))
                 }
                 rows.append(Row(box: row, group: bare ? nil : group, isFirstInGroup: index == 0,
-                                isLastInGroup: index == members.count - 1, cells: cells))
+                                isLastInGroup: index == members.count - 1))
             }
         }
+        // Which cell covers each slot.
+        let width = max(columnCount, cells.map(\.columns.upperBound).max() ?? 0)
+        var slots = [[Int?]](repeating: [Int?](repeating: nil, count: width), count: rows.count)
+        for (index, cell) in cells.enumerated() {
+            for row in cell.rows where row < rows.count {
+                for column in cell.columns where slots[row][column] == nil { slots[row][column] = index }
+            }
+        }
+        /// The cells in the slots of `rows` × `columns`, top to bottom, left to right.
+        func occupants(rows rowRange: Range<Int>, columns: Range<Int>) -> [Cell] {
+            var found: [Int] = []
+            for row in rowRange where row >= 0 && row < rows.count {
+                for column in columns where column >= 0 && column < width {
+                    if let index = slots[row][column], !found.contains(index) { found.append(index) }
+                }
+            }
+            return found.map { cells[$0] }
+        }
+
         let tableSides = Sides(table)
         var outer = (top: CGFloat(0), right: CGFloat(0), bottom: CGFloat(0), left: CGFloat(0))
-
         func own(_ box: BlockBox?) -> Sides { box?.tableOwnBorders ?? Sides() }
-        func neighbours(in row: Row?, over columns: Range<Int>) -> [Cell] {
-            row?.cells.filter { $0.columns.overlaps(columns) } ?? []
-        }
 
-        for (rowIndex, row) in rows.enumerated() {
-            let above = rowIndex > 0 ? rows[rowIndex - 1] : nil
-            let below = rowIndex + 1 < rows.count ? rows[rowIndex + 1] : nil
-            for (cellIndex, cell) in row.cells.enumerated() {
-                // Top: what is above first, so it wins a tie.
-                var top: [Candidate] = neighbours(in: above, over: cell.columns).map { Candidate(edge: $0.sides.bottom, origin: .cell) }
-                top.append(Candidate(edge: cell.sides.top, origin: .cell))
-                if let above {
-                    top.append(Candidate(edge: own(above.box).bottom, origin: .row))
-                    if above.isLastInGroup { top.append(Candidate(edge: own(above.group).bottom, origin: .rowGroup)) }
-                }
-                top.append(Candidate(edge: own(row.box).top, origin: .row))
-                if row.isFirstInGroup { top.append(Candidate(edge: own(row.group).top, origin: .rowGroup)) }
-                if above == nil { top.append(Candidate(edge: tableSides.top, origin: .table)) }
+        for cell in cells {
+            let firstRow = rows[cell.rows.lowerBound]
+            let lastRowIndex = min(cell.rows.upperBound, rows.count) - 1
+            let lastRow = rows[lastRowIndex]
+            let above = cell.rows.lowerBound > 0 ? rows[cell.rows.lowerBound - 1] : nil
+            let below = lastRowIndex + 1 < rows.count ? rows[lastRowIndex + 1] : nil
+            let upper = occupants(rows: (cell.rows.lowerBound - 1)..<cell.rows.lowerBound, columns: cell.columns)
+            let lower = occupants(rows: (lastRowIndex + 1)..<(lastRowIndex + 2), columns: cell.columns)
+            let before = occupants(rows: cell.rows, columns: (cell.columns.lowerBound - 1)..<cell.columns.lowerBound)
+            let after = occupants(rows: cell.rows, columns: cell.columns.upperBound..<(cell.columns.upperBound + 1))
+            let isFirst = cell.columns.lowerBound == 0, isLast = cell.columns.upperBound >= width
 
-                var bottom: [Candidate] = [Candidate(edge: cell.sides.bottom, origin: .cell)]
-                bottom += neighbours(in: below, over: cell.columns).map { Candidate(edge: $0.sides.top, origin: .cell) }
-                bottom.append(Candidate(edge: own(row.box).bottom, origin: .row))
-                if row.isLastInGroup { bottom.append(Candidate(edge: own(row.group).bottom, origin: .rowGroup)) }
-                if let below {
-                    bottom.append(Candidate(edge: own(below.box).top, origin: .row))
-                    if below.isFirstInGroup { bottom.append(Candidate(edge: own(below.group).top, origin: .rowGroup)) }
-                } else {
-                    bottom.append(Candidate(edge: tableSides.bottom, origin: .table))
-                }
-
-                let isFirst = cellIndex == 0, isLast = cellIndex == row.cells.count - 1
-                var left: [Candidate] = []
-                if !isFirst { left.append(Candidate(edge: row.cells[cellIndex - 1].sides.right, origin: .cell)) }
-                left.append(Candidate(edge: cell.sides.left, origin: .cell))
-                if isFirst {
-                    left.append(Candidate(edge: own(row.box).left, origin: .row))
-                    left.append(Candidate(edge: own(row.group).left, origin: .rowGroup))
-                    left.append(Candidate(edge: tableSides.left, origin: .table))
-                }
-
-                var right: [Candidate] = [Candidate(edge: cell.sides.right, origin: .cell)]
-                if !isLast { right.append(Candidate(edge: row.cells[cellIndex + 1].sides.left, origin: .cell)) }
-                if isLast {
-                    right.append(Candidate(edge: own(row.box).right, origin: .row))
-                    right.append(Candidate(edge: own(row.group).right, origin: .rowGroup))
-                    right.append(Candidate(edge: tableSides.right, origin: .table))
-                }
-
-                let edges = Sides.resolved(top: winner(top), right: winner(right), bottom: winner(bottom), left: winner(left))
-                apply(edges, to: cell.box, paintsBottom: below == nil, paintsRight: isLast)
-                if above == nil { outer.top = max(outer.top, edges.top.width) }
-                if below == nil { outer.bottom = max(outer.bottom, edges.bottom.width) }
-                if isFirst { outer.left = max(outer.left, edges.left.width) }
-                if isLast { outer.right = max(outer.right, edges.right.width) }
+            // Top: what is above first, so it wins a tie.
+            var top: [Candidate] = upper.map { Candidate(edge: $0.sides.bottom, origin: .cell) }
+            top.append(Candidate(edge: cell.sides.top, origin: .cell))
+            if let above {
+                top.append(Candidate(edge: own(above.box).bottom, origin: .row))
+                if above.isLastInGroup { top.append(Candidate(edge: own(above.group).bottom, origin: .rowGroup)) }
             }
+            top.append(Candidate(edge: own(firstRow.box).top, origin: .row))
+            if firstRow.isFirstInGroup { top.append(Candidate(edge: own(firstRow.group).top, origin: .rowGroup)) }
+            if above == nil { top.append(Candidate(edge: tableSides.top, origin: .table)) }
+
+            var bottom: [Candidate] = [Candidate(edge: cell.sides.bottom, origin: .cell)]
+            bottom += lower.map { Candidate(edge: $0.sides.top, origin: .cell) }
+            bottom.append(Candidate(edge: own(lastRow.box).bottom, origin: .row))
+            if lastRow.isLastInGroup { bottom.append(Candidate(edge: own(lastRow.group).bottom, origin: .rowGroup)) }
+            if let below {
+                bottom.append(Candidate(edge: own(below.box).top, origin: .row))
+                if below.isFirstInGroup { bottom.append(Candidate(edge: own(below.group).top, origin: .rowGroup)) }
+            } else {
+                bottom.append(Candidate(edge: tableSides.bottom, origin: .table))
+            }
+
+            var left: [Candidate] = before.map { Candidate(edge: $0.sides.right, origin: .cell) }
+            left.append(Candidate(edge: cell.sides.left, origin: .cell))
+            if isFirst {
+                left.append(Candidate(edge: own(firstRow.box).left, origin: .row))
+                left.append(Candidate(edge: own(firstRow.group).left, origin: .rowGroup))
+                left.append(Candidate(edge: tableSides.left, origin: .table))
+            }
+
+            var right: [Candidate] = [Candidate(edge: cell.sides.right, origin: .cell)]
+            right += after.map { Candidate(edge: $0.sides.left, origin: .cell) }
+            // The table's side only at the grid's last column (WebKit
+            // `RenderTableCell::computeCollapsedEndBorder`).
+            if isLast {
+                right.append(Candidate(edge: own(firstRow.box).right, origin: .row))
+                right.append(Candidate(edge: own(firstRow.group).right, origin: .rowGroup))
+                right.append(Candidate(edge: tableSides.right, origin: .table))
+            }
+
+            let edges = Sides.resolved(top: winner(top), right: winner(right), bottom: winner(bottom), left: winner(left))
+            // An edge with no cell beyond it is painted by this one.
+            apply(edges, to: cell.box, paintsBottom: lower.isEmpty, paintsRight: after.isEmpty)
+            if above == nil { outer.top = max(outer.top, edges.top.width) }
+            if below == nil { outer.bottom = max(outer.bottom, edges.bottom.width) }
+            if isFirst { outer.left = max(outer.left, edges.left.width) }
+            if isLast { outer.right = max(outer.right, edges.right.width) }
         }
 
         var style = table

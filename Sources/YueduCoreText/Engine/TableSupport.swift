@@ -4,8 +4,8 @@ import Foundation
 /// and collapsed borders). Anything BoxTreeBuilder/TableLayout cannot honor
 /// exactly keeps the chapter on the webview path. The validator mirrors the
 /// structure buildTable consumes: table → (captions | column groups | columns |
-/// row groups | rows) → cells, horizontal only, no nesting, no rowspan, no
-/// foster-parented text.
+/// row groups | rows) → cells, horizontal only, no nesting, no foster-parented
+/// text.
 enum TableSupport {
 
     /// Raw `display` values that compute into the layout.
@@ -90,12 +90,8 @@ enum TableSupport {
                 rejected = true
                 return
             }
-            // rowspan spans rows; colspan: 0 spans to the table's end. Neither
-            // is in the subset. Unparseable values compute to 1 in HTML.
-            if let span = integerAttribute("rowspan", of: node), span > 1 {
-                rejected = true
-                return
-            }
+            // colspan: 0 spans to the table's end, which is not in the subset.
+            // Unparseable values compute to 1 in HTML.
             if let span = integerAttribute("colspan", of: node), span < 1 {
                 rejected = true
                 return

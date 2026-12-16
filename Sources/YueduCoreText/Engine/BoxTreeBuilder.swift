@@ -597,21 +597,22 @@ enum BoxTreeBuilder {
         var captions = topCaptions.map { caption($0, bottom: false) }
         let groups = (headerNodes + bodyNodes + footerNodes).map(group)
         captions += bottomCaptions.map { caption($0, bottom: true) }
+        let columnCount = assignTableGrid(groups: groups)
 
         // The collapsing border model decides every grid edge before anything is
         // measured: a cell's half of each edge is part of its width.
         var tableStyle = node.style
         var collapsed: CollapsedTableBorders.Painted?
         if node.style.borderCollapse == .collapse {
-            tableStyle = CollapsedTableBorders.resolve(table: node.style, groups: groups)
+            tableStyle = CollapsedTableBorders.resolve(table: node.style, groups: groups, columnCount: columnCount)
             // The table paints none of them: its cells paint the grid.
             collapsed = CollapsedTableBorders.Painted()
         }
 
         let extras = horizontalExtras(of: tableStyle, percentBase: containerWidth, config: config)
         let available = max(0, containerWidth - extras)
-        let measured = measureTableColumns(groups: groups, columnStyles: columnStyles,
-                                           available: available, config: config)
+        let measured = measureTableColumns(groups: groups, columnCount: columnCount,
+                                           columnStyles: columnStyles, available: available, config: config)
         let columns = measured.widths
 
         var boxStyle = tableStyle
@@ -774,9 +775,13 @@ enum BoxTreeBuilder {
                 boxCount: &boxCount
             )
             cell.tableColspan = tableColspan(of: element)
+            cell.tableRowspan = tableRowspan(of: element)
             cells.append(cell)
         }
-        let box = BlockBox(style: tableStructureStyle(node.style), boxType: .block, children: cells)
+        var rowStyle = tableStructureStyle(node.style)
+        // A row's height is a minimum for it (CSS 2.1 §17.5.3).
+        rowStyle.height = node.style.height
+        let box = BlockBox(style: rowStyle, boxType: .block, children: cells)
         box.tableOwnBorders = CollapsedTableBorders.Sides(node.style)
         moveBackgroundToCells(of: box)
         Self.attachDebugIdentity(box, node: node)
@@ -810,6 +815,55 @@ enum BoxTreeBuilder {
         guard let raw = node.semanticElement?.attribute("colspan"),
               let value = Int(raw.trimmingCharacters(in: .whitespaces)) else { return 1 }
         return max(1, value)
+    }
+
+    /// `rowspan`, from 1 to 65534. WebKit takes 0 as 1 (`HTMLTableCellElement::
+    /// rowSpan`), not as the rest of the row group as HTML has it.
+    private static func tableRowspan(of node: ComputedStyleNode) -> Int {
+        guard let raw = node.semanticElement?.attribute("rowspan"),
+              let value = Int(raw.trimmingCharacters(in: .whitespaces)) else { return 1 }
+        return min(max(1, value), 65534)
+    }
+
+    /// Places every cell in the table's grid of slots (HTML "forming a table"):
+    /// a cell takes the first slot of its row that no cell above covers, and
+    /// covers its column span by its row span. A row span ends with its row
+    /// group, as WebKit lays it out (the rows it adds past the end have no
+    /// height and no spacing); consecutive bare rows are one group. Returns the
+    /// number of columns.
+    private static func assignTableGrid(groups: [BlockBox]) -> Int {
+        var sections: [[BlockBox]] = []
+        var bareRows: [BlockBox] = []
+        for group in groups {
+            if group.style.display == .tableRow { bareRows.append(group); continue }
+            if !bareRows.isEmpty { sections.append(bareRows); bareRows = [] }
+            sections.append(group.children)
+        }
+        if !bareRows.isEmpty { sections.append(bareRows) }
+        var columnCount = 0
+        for rows in sections {
+            // Per column: how many more rows, this one included, a cell covers.
+            var covered: [Int] = []
+            for (rowIndex, row) in rows.enumerated() {
+                var cursor = 0
+                for cell in row.children {
+                    while cursor < covered.count, covered[cursor] > 0 { cursor += 1 }
+                    let span = max(1, cell.tableColspan)
+                    cell.tableRowspan = min(max(1, cell.tableRowspan), rows.count - rowIndex)
+                    cell.tableColumnIndex = cursor
+                    if covered.count < cursor + span {
+                        covered += Array(repeating: 0, count: cursor + span - covered.count)
+                    }
+                    for column in cursor..<(cursor + span) {
+                        covered[column] = max(covered[column], cell.tableRowspan)
+                    }
+                    cursor += span
+                }
+                columnCount = max(columnCount, covered.count)
+                for column in covered.indices where covered[column] > 0 { covered[column] -= 1 }
+            }
+        }
+        return columnCount
     }
 
     /// A cell's border-box max-content width: its explicit width when given,
@@ -848,6 +902,7 @@ enum BoxTreeBuilder {
     /// column is at least that wide, and sized by it.
     private static func measureTableColumns(
         groups: [BlockBox],
+        columnCount: Int,
         columnStyles: [TableColumnStyle],
         available: CGFloat,
         config: BrowserLayoutConfig
@@ -859,10 +914,6 @@ enum BoxTreeBuilder {
             } else {
                 rows.append(contentsOf: group.children)
             }
-        }
-        var columnCount = 0
-        for row in rows {
-            columnCount = max(columnCount, row.children.reduce(0) { $0 + $1.tableColspan })
         }
         guard columnCount > 0 else { return ([], []) }
         var columns = [CGFloat](repeating: 0, count: columnCount)
@@ -886,8 +937,8 @@ enum BoxTreeBuilder {
         }
         var spanned: [(column: Int, span: Int, width: CGFloat)] = []
         for row in rows {
-            var cursor = 0
             for cell in row.children {
+                let cursor = cell.tableColumnIndex
                 let span = min(cell.tableColspan, columnCount - cursor)
                 let width = tableCellMaxContentWidth(of: cell, available: available, config: config)
                 if span == 1 {
@@ -904,7 +955,6 @@ enum BoxTreeBuilder {
                 } else if span > 1 {
                     spanned.append((cursor, span, width))
                 }
-                cursor += max(span, 1)
             }
         }
         for entry in spanned.sorted(by: { $0.span < $1.span }) {

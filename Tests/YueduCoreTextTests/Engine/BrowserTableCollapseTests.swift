@@ -169,7 +169,6 @@ struct BrowserTableCollapseTests {
     }
 
     @Test func whatTablesStillFallBack() {
-        #expect(scan("<table><tr><td rowspan=\"2\">A</td><td>B</td></tr><tr><td>C</td></tr></table>", css: "").unsupportedFeatures == [.table])
         #expect(scan("<table><tr><td><table><tr><td>A</td></tr></table></td></tr></table>", css: "").unsupportedFeatures == [.table])
         // A caption outside a table.
         #expect(scan("<div><p style=\"display: table-caption\">T</p></div>", css: "").unsupportedFeatures == [.table])

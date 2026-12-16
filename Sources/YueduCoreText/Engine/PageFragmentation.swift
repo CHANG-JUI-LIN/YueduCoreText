@@ -789,21 +789,31 @@ struct PageWalker {
                     nodeID: frame.box.debugNodeID
                 ))
             }
-            if !isContinuous, !stack[index].flexLineEmitted, stack[index].box.isRowOfSeveralCells {
+            if !isContinuous, !stack[index].flexLineEmitted,
+               stack[index].box.isRowOfSeveralCells || stack[index].box.tableBandRows > 1 {
                 // A table row's cells sit side by side too: the row goes to
                 // the next page whole when it fits one, and a taller one is
                 // placed from its top down (`nextStep`). Walked cell after
                 // cell, the second cell of a row that crossed a page break was
                 // put above the top edge of the page the first had reached.
+                // Rows tied by a cell spanning them are one band: the spanning
+                // cell sits beside the later rows' cells.
                 stack[index].flexLineEmitted = true
                 let frame = stack[index]
-                if frame.box.frame.height > pageHeight, sideBySide == nil, besideFloat == nil {
-                    sideBySide = (index, frame.box.children.count)
+                let bandRows = frame.box.tableBandRows
+                let height = bandRows > 1 ? frame.box.tableBandHeight : frame.box.frame.height
+                if height > pageHeight, sideBySide == nil, besideFloat == nil {
+                    if bandRows > 1, index > 0 {
+                        // The parent's `childIndex` is already past this row.
+                        sideBySide = (index - 1, stack[index - 1].childIndex - 1 + bandRows)
+                    } else {
+                        sideBySide = (index, frame.box.children.count)
+                    }
                 }
                 return .monolith(StepMonolith(
                     marginRect: DocumentRect(rawValue: CGRect(
                         x: frame.borderX, y: frame.borderY,
-                        width: frame.box.frame.width, height: frame.box.frame.height)),
+                        width: frame.box.frame.width, height: height)),
                     nodeID: frame.box.debugNodeID
                 ))
             }

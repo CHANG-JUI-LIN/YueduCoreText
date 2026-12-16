@@ -35,6 +35,20 @@ struct TableColumnStyle {
     }
 }
 
+/// A cell as `TableLayout` places it: its rows, from its first, and its
+/// columns' extent.
+private struct PlacedCell {
+    let box: BlockBox
+    let row: Int
+    let rows: Int
+    let x: CGFloat
+    let width: CGFloat
+    let contentHeight: CGFloat
+    /// Its border box's height: its content's, or its own `height`'s.
+    let needed: CGFloat
+    var lastRow: Int { row + rows - 1 }
+}
+
 /// Automatic table layout for the separated-borders model (CSS 2.1 §17.5).
 ///
 /// Column max-content widths are measured by BoxTreeBuilder (it owns the font
@@ -94,95 +108,142 @@ enum TableLayout {
             spacingH: spacing.horizontal, contentWidth: box.contentSize.width
         )
 
+        // Every row in order, and whether it is a bare row (its own group).
+        var rowList: [(row: BlockBox, group: BlockBox, isBare: Bool)] = []
+        for group in box.children {
+            let isBare = group.style.display == .tableRow
+            for row in isBare ? [group] : group.children { rowList.append((row, group, isBare)) }
+        }
+        func resolvedHeight(_ style: ComputedStyle) -> CGFloat {
+            CSSLengthResolver.resolve(
+                style.height, emBase: style.fontSize, remBase: rootFontSize, percentBase: 0,
+                viewportHeight: viewportHeight, viewportWidth: viewportWidth
+            ) ?? 0
+        }
+
+        // Each cell laid out at its columns' width (its first column from the
+        // table's grid, `BoxTreeBuilder.assignTableGrid`). Cell and row heights
+        // are minima (CSS 2.1 §17.5.3): a row is as tall as its own height and
+        // the cells in it that span no rows.
+        var placed: [PlacedCell] = []
+        var heights = [CGFloat](repeating: 0, count: rowList.count)
+        for (rowIndex, entry) in rowList.enumerated() {
+            heights[rowIndex] = resolvedHeight(entry.row.style)
+            for cell in entry.row.children {
+                let column = min(cell.tableColumnIndex, columns.count)
+                let span = min(max(cell.tableColspan, 1), columns.count - column)
+                guard span > 0 else { continue }
+                let x = spacing.horizontal * CGFloat(column + 1) + columns[..<column].reduce(0, +)
+                let width = columns[column..<(column + span)].reduce(0, +) + spacing.horizontal * CGFloat(span - 1)
+                // A cell is as wide as its columns. Its own `width` has sized
+                // the column (BoxTreeBuilder measured it); applied again
+                // inside the column, `width: 25%` would be a quarter of
+                // the column.
+                cell.style.width = .auto
+                // Laid out as tall as its content: its own height is a minimum for
+                // its rows, and what it holds is aligned in what they give it.
+                let ownHeight = cell.style.height
+                let specifiedHeight = resolvedHeight(cell.style)
+                cell.style.height = .auto
+                let contentHeight = BlockLayout.layOut(
+                    root: cell,
+                    containerWidth: width,
+                    rootFontSize: rootFontSize,
+                    writingMode: .horizontal,
+                    floatContext: nil,
+                    sourceText: sourceText,
+                    fontResolver: fontResolver,
+                    cjkTypographyStyle: cjkTypographyStyle,
+                    fragmentHeight: fragmentHeight,
+                    viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport
+                )
+                cell.style.height = ownHeight
+                cell.tableUnderlays = underlays(at: column, of: box)
+                    + (entry.isBare ? [] : entry.group.tablePartBackground) + entry.row.tablePartBackground
+                let chrome = cell.borders.vertical + cell.padding.vertical
+                let rows = min(max(cell.tableRowspan, 1), rowList.count - rowIndex)
+                let needed = max(chrome + contentHeight, chrome + specifiedHeight)
+                placed.append(PlacedCell(box: cell, row: rowIndex, rows: rows, x: x, width: width,
+                                         contentHeight: contentHeight, needed: needed))
+                if rows == 1 { heights[rowIndex] = max(heights[rowIndex], needed) }
+            }
+        }
+        // A cell taller than the rows it spans makes the last of them taller, as
+        // WebKit lays it out (`RenderTableSection::calcRowLogicalHeight`, its FIXME
+        // for webkit.org/b/52185): S025 chapter 3, a 126pt cell over rows of 31.5,
+        // 36 and 31.5, leaves the first two and makes the third 54.5. Taken in the
+        // order their last rows come, so the rows above each are settled.
+        for cell in placed.filter({ $0.rows > 1 }).sorted(by: { $0.lastRow < $1.lastRow }) {
+            let above = heights[cell.row..<cell.lastRow].reduce(0, +) + spacing.vertical * CGFloat(cell.rows - 1)
+            heights[cell.lastRow] = max(heights[cell.lastRow], cell.needed - above)
+        }
+
+        // Each cell aligned once in its rows' final height.
+        for cell in placed {
+            let height = heights[cell.row...cell.lastRow].reduce(0, +) + spacing.vertical * CGFloat(cell.rows - 1)
+            let area = max(0, height - cell.box.borders.vertical - cell.box.padding.vertical)
+            let slack = area - cell.contentHeight
+            let shift: CGFloat
+            switch alignment(of: cell.box, row: rowList[cell.row].row) {
+            case .middle: shift = max(0, slack / 2)
+            case .bottom: shift = max(0, slack)
+            default: shift = 0
+            }
+            if shift > 0.001 {
+                // Laid out again with the shift as padding, which is put back after:
+                // laid out again later (inside a float, say), the cell is aligned
+                // from its own padding, not from one already shifted.
+                let ownPadding = cell.box.style.paddingTop, ownHeight = cell.box.style.height
+                cell.box.style.paddingTop = .px(cell.box.padding.top + shift)
+                cell.box.style.height = .auto
+                defer { cell.box.style.paddingTop = ownPadding; cell.box.style.height = ownHeight }
+                BlockLayout.layOut(
+                    root: cell.box,
+                    containerWidth: cell.width,
+                    rootFontSize: rootFontSize,
+                    writingMode: .horizontal,
+                    floatContext: nil,
+                    sourceText: sourceText,
+                    fontResolver: fontResolver,
+                    cjkTypographyStyle: cjkTypographyStyle,
+                    fragmentHeight: fragmentHeight,
+                    viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport
+                )
+            }
+            cell.box.contentSize.height = area
+            cell.box.logicalInlineOrigin = cell.x
+            cell.box.logicalBlockOrigin = 0
+            // A cell spanning rows is its first row's child and reaches below it.
+            cell.box.frame = ParentLocalRect(
+                rawValue: CGRect(
+                    x: cell.x, y: 0, width: cell.width, height: height
+                ))
+        }
+
+        // Rows tied together by cells spanning them: paging moves them as one.
+        var lastTied = Array(rowList.indices)
+        for cell in placed { lastTied[cell.row] = max(lastTied[cell.row], cell.lastRow) }
+        var bandStart = 0
+        while bandStart < rowList.count {
+            var bandEnd = lastTied[bandStart], next = bandStart
+            while next < bandEnd { next += 1; bandEnd = max(bandEnd, lastTied[next]) }
+            let first = rowList[bandStart].row
+            first.tableBandRows = bandEnd - bandStart + 1
+            first.tableBandHeight = heights[bandStart...bandEnd].reduce(0, +)
+                + spacing.vertical * CGFloat(bandEnd - bandStart)
+            for inside in (bandStart + 1)..<(bandEnd + 1) { rowList[inside].row.tableBandRows = 1 }
+            bandStart = bandEnd + 1
+        }
+
         var cursorY = spacing.vertical
+        var rowIndex = 0
         for group in box.children {
             let isBareRow = group.style.display == .tableRow
             let groupRows = isBareRow ? [group] : group.children
             var localY: CGFloat = 0
             for row in groupRows {
-                var cells: [(box: BlockBox, x: CGFloat, width: CGFloat, contentHeight: CGFloat)] = []
-                var x = spacing.horizontal
-                var columnCursor = 0
-                for cell in row.children {
-                    let span = min(max(cell.tableColspan, 1), columns.count - columnCursor)
-                    let width =
-                        (columnCursor..<(columnCursor + span)).reduce(0) { $0 + columns[$1] }
-                        + spacing.horizontal * CGFloat(span - 1)
-                    // A cell is as wide as its columns. Its own `width` has sized
-                    // the column (BoxTreeBuilder measured it); applied again
-                    // inside the column, `width: 25%` would be a quarter of
-                    // the column.
-                    cell.style.width = .auto
-                    let contentHeight = BlockLayout.layOut(
-                        root: cell,
-                        containerWidth: width,
-                        rootFontSize: rootFontSize,
-                        writingMode: .horizontal,
-                        floatContext: nil,
-                        sourceText: sourceText,
-                        fontResolver: fontResolver,
-                        cjkTypographyStyle: cjkTypographyStyle,
-                        fragmentHeight: fragmentHeight,
-                        viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport
-                    )
-                    cell.tableUnderlays = underlays(at: columnCursor, of: box)
-                        + (isBareRow ? [] : group.tablePartBackground) + row.tablePartBackground
-                    cells.append((cell, x, width, contentHeight))
-                    x += width + spacing.horizontal
-                    columnCursor += span
-                }
-
-                // Cell and row heights are minima (CSS 2.1 §17.5.3).
-                var rowHeight =
-                    CSSLengthResolver.resolve(
-                        row.style.height, emBase: row.style.fontSize, remBase: rootFontSize, percentBase: 0,
-                        viewportHeight: viewportHeight, viewportWidth: viewportWidth
-                    ) ?? 0
-                for cell in cells {
-                    let specified =
-                        CSSLengthResolver.resolve(
-                            cell.box.style.height, emBase: cell.box.style.fontSize, remBase: rootFontSize,
-                            percentBase: 0, viewportHeight: viewportHeight, viewportWidth: viewportWidth
-                        ) ?? 0
-                    rowHeight = max(
-                        rowHeight,
-                        cell.box.borders.vertical + cell.box.padding.vertical + cell.contentHeight,
-                        cell.box.borders.vertical + cell.box.padding.vertical + specified
-                    )
-                }
-
-                for cell in cells {
-                    let area = max(0, rowHeight - cell.box.borders.vertical - cell.box.padding.vertical)
-                    let slack = area - cell.contentHeight
-                    let shift: CGFloat
-                    switch alignment(of: cell.box, row: row) {
-                    case .middle: shift = max(0, slack / 2)
-                    case .bottom: shift = max(0, slack)
-                    default: shift = 0
-                    }
-                    if shift > 0.001 {
-                        cell.box.style.paddingTop = .px(cell.box.padding.top + shift)
-                        BlockLayout.layOut(
-                            root: cell.box,
-                            containerWidth: cell.width,
-                            rootFontSize: rootFontSize,
-                            writingMode: .horizontal,
-                            floatContext: nil,
-                            sourceText: sourceText,
-                            fontResolver: fontResolver,
-                            cjkTypographyStyle: cjkTypographyStyle,
-                            fragmentHeight: fragmentHeight,
-                            viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport
-                        )
-                    }
-                    cell.box.contentSize.height = area
-                    cell.box.logicalInlineOrigin = cell.x
-                    cell.box.logicalBlockOrigin = 0
-                    cell.box.frame = ParentLocalRect(
-                        rawValue: CGRect(
-                            x: cell.x, y: 0, width: cell.width, height: rowHeight
-                        ))
-                }
+                let rowHeight = heights[rowIndex]
+                rowIndex += 1
                 // Row frames are relative to their GROUP's content box; a bare
                 // row's group IS the table's content box.
                 let rowY = isBareRow ? cursorY : localY

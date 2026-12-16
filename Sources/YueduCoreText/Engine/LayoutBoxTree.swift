@@ -202,6 +202,15 @@ final class BlockBox {
     /// (`TableLayout.distribute`).
     var tableColumnKinds: [TableColumnKind] = []
     var tableColspan: Int = 1
+    /// On a cell: the rows it spans, its row group's end the furthest
+    /// (`BoxTreeBuilder.assignTableGrid`), and the first column it covers.
+    var tableRowspan: Int = 1
+    var tableColumnIndex: Int = 0
+    /// On a row that starts rows tied together by cells spanning them: how many
+    /// rows they are, and their height with the spacing between them. Paging
+    /// moves them as one (`PageFragmentation`). Written by `TableLayout`.
+    var tableBandRows: Int = 1
+    var tableBandHeight: CGFloat = 0
     /// On the table box: the column elements' styles, per column
     /// (`<colgroup>`/`<col>`, CSS 2.1 §17.3). Their backgrounds paint under
     /// the cells (`tableUnderlays`).
