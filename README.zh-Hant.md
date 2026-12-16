@@ -176,7 +176,7 @@ EPUB ZIP／OPF／spine 管理、網路載入、閱讀控制項、手勢、筆記
 
 ## 設定、錯誤與生命週期
 
-`BrowserLayoutConfig` 提供內容尺寸／留白、基本字級／字型、顏色、間距、預設對齊及可選的字型 resolver。Viewport、資源或設定改變後，請建立新的 document／session；結果不會自動觀察 App 設定。
+`BrowserLayoutConfig` 提供內容尺寸／留白、基本字級／字型、顏色、間距、預設對齊、可選的字型 resolver 及可選的文字轉換（`BrowserTextConversion`，0.34 起：繁簡轉換，排版前套用，所有位移不變）。Viewport、資源或設定改變後，請建立新的 document／session；結果不會自動觀察 App 設定。
 
 - 增量 session 只能在單一序列執行器上使用；非同步取頁 API 在呼叫者的 actor 上執行，不代表會在背景執行。要離開主執行緒排版，把 evaluation 交給 `BrowserPageLayoutOwner`：它在自己的 actor 上執行每一步，回傳 Sendable 的頁面。
 - 連續排版在呼叫端的 serial executor 同步執行。Document、Core Text 物件與繪製應留在其所屬 executor；結果刻意不宣告為 `Sendable`。

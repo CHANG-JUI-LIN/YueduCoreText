@@ -2,6 +2,21 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.34.0] - 2026-12-16
+
+### Added
+
+- `BrowserLayoutConfig.textConversion` (`BrowserTextConversion`): rewrites a chapter's text before layout, as a reader's 繁簡轉換 does. The conversion gets the body's text in one call: each paragraph, forced line or other block apart, with a line feed between them, and the text across inline elements joined, so a conversion reading context sees `复<b>制</b>` as one word; a ruby annotation reads alone and leaves its base text joined. The result is cut back into the text nodes. Every character must keep its UTF-16 width and every space its place, since positions, anchors and highlights are offsets into the text as written: a result that does not lays the chapter out as written and is reported through `onDiagnostic`. Footnotes shown in place are converted with the text. The conversion's `identifier` is one of the cascade inputs, so `BrowserChapterEvaluation.accepts(_:)` refuses a configuration with another conversion or none.
+
+### Fixed
+
+- An inline box's horizontal margins take room on its line (CSS 2.1 §10.3.1) and paint nothing. They were ignored: verse set as `<span class="num">1.1</span><span class="lin">…</span>` with `margin-left: 2em` and `5em` started every line at the left edge. Negative margins count as zero, as before.
+- Collapsible spaces beside an inline box's edges at a line's ends are removed (CSS Text 3 §4.1.2), as WKWebView iOS 27.2 removes them: spaces after a box that opens a line, and spaces before a box's end at a line's end, the box's margin, padding and border staying with its text. A chapter title set as `<br/> <span class="img0"> <img/> </span>` with a margin on `.img0` kept the space before the picture on a line of its own, which stayed on the page before while the picture moved to the next; a centred `<span style="padding-right: 20px">centred </span>` sat half a space off centre with the space inside its padding.
+- An inline box's padding and border are measured as the room they take where a box shrinks to fit its content (a float, an inline-block, a first-letter float) and in a flex item's min-content width, where the edge was measured as U+FFFC's glyph.
+- An inline box's edge inside a word opens no line break, so `foo<span style="padding-left: 4px">bar</span>` no longer wraps between foo and bar; an edge inside text that does not wrap opens none either. Whitespace, CJK text, a dash, a picture or an inline-block beside the edge keep their break.
+- A picture counts with the text beside it in a shrink-to-fit width: `aa<img/>bb` in a float was as wide as its widest piece, and a box's margin around the picture was left out.
+- Measured against WKWebView iOS 27.2, Mahabharata goes from 78.8 to 99.0 and test book S002 from 61.4 to 81.9 (its text breaks where WebKit's does not: the reference sets this English text in PingFang SC, the engine in the system font); the other 35 books of the app's corpus score as before, one chapter of one 0.1 lower. In the corpus laid out as three page shapes (13,841 chapters, 41,523 layouts), the release against 0.33.0 leaves 34,680 layouts unchanged and moves content within the same pages in 3,087. Mahabharata's 3,744 others each gain pages, every one holding content: its verse lines are indented now and wrap again. Twelve of Harry Potter's lose a page, and 35 pieces of text it drew outside the page under 0.33.0 are inside it.
+
 ## [0.33.0] - 2026-12-16
 
 ### Added
