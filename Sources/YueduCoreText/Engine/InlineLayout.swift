@@ -623,7 +623,9 @@ enum InlineLayout {
             let hangingStart = trimLineLeadingWhitespace(from: &lineRuns, line: shapedLine, sourceText: sourceText)
             // A justified line's width already leaves its trailing spaces out.
             let hangingEnd = shapedLine === breakInfo.line
-                ? hangingTrailingAdvance(of: lineRuns, in: shapedLine, sourceText: sourceText as NSString) : 0
+                ? trimLineTrailingSpacesBeforeEdges(from: &lineRuns, line: shapedLine, sourceText: sourceText as NSString)
+                    + hangingTrailingAdvance(of: lineRuns, in: shapedLine, sourceText: sourceText as NSString)
+                : 0
 
             // The FINAL line of the whole text stream also trims trailing whitespace.
             if breakInfo.range.location + breakInfo.range.length >= attributed.length {
@@ -974,6 +976,75 @@ enum InlineLayout {
             removed += first.width
             runs.remove(at: edges)
         }
+        return removed
+    }
+
+    /// Removes the collapsible spaces that end a line before inline boxes end on it, and
+    /// returns their advance in `line`. Those boxes' end edges (margin, padding, border) move
+    /// back by it, so a box ends at its text. Measured, WKWebView iOS 27.2 (S024): a centred
+    /// `<span style="padding-right: 20px">centred </span>` is "centred" and 20pt of padding,
+    /// centred as one, where the space it ends with stayed inside the padding and left the
+    /// line half a space off centre; `<img/> </span><br/>` with a margin did the same to a
+    /// chapter title's picture. Spaces with no box ending after them are left to hang.
+    private static func trimLineTrailingSpacesBeforeEdges(from runs: inout [LineRun], line: CTLine,
+                                                          sourceText ns: NSString) -> CGFloat {
+        // The runs after spaces: the boxes' end edges, and the forced break that ends the
+        // line, which takes no room. Each moves back by the spaces removed before it, the
+        // advance removed in all less what had been when the walk back reached it.
+        var after: [(index: Int, removedAfterIt: CGFloat)] = []
+        var sawEdge = false
+        var removed: CGFloat = 0
+        var index = runs.count - 1
+        func isForcedBreak(_ c: unichar) -> Bool { [10, 13, 0x2028, 0x2029].contains(Int(c)) }
+        while index >= 0 {
+            let run = runs[index]
+            if run.isDecorationEdge {
+                after.append((index, removed)); sawEdge = true; index -= 1; continue
+            }
+            let mode = run.style.whiteSpace
+            guard !run.isAtomicUnit, mode == .normal || mode == .nowrap || mode == .preLine,
+                  run.sourceRange.location >= 0, NSMaxRange(run.sourceRange) <= ns.length else { break }
+            let range = run.sourceRange
+            if range.length > 0, run.width == 0,
+               (0..<range.length).allSatisfy({ isForcedBreak(ns.character(at: range.location + $0)) }) {
+                after.append((index, removed)); index -= 1; continue
+            }
+            guard sawEdge else { break }
+            var start = range.length
+            while start > 0, [0x20, 0x09].contains(ns.character(at: range.location + start - 1)) { start -= 1 }
+            let count = range.length - start
+            guard count > 0 else { break }
+            let advance = run.shapedRange.map {
+                shapedAdvance(in: line, range: NSRange(location: $0.location + start, length: count))
+            } ?? run.width * CGFloat(count) / CGFloat(max(range.length, 1))
+            if start == 0 {
+                // Spaces only: the run goes, and the runs after it come one place forward.
+                removed += run.width
+                runs.remove(at: index)
+                after = after.map { ($0.index - 1, $0.removedAfterIt) }
+                index -= 1
+                continue
+            }
+            var trimmed = LineRun(
+                sourceRange: NSRange(location: range.location, length: start),
+                shapedRange: run.shapedRange.map { NSRange(location: $0.location, length: max(0, $0.length - count)) },
+                x: run.x, width: run.width - advance,
+                style: run.style, font: run.font,
+                nodeID: run.nodeID,
+                linkTarget: run.linkTarget,
+                atomic: run.atomic,
+                ruby: run.ruby,
+                combined: run.combined,
+                inlineBlock: run.inlineBlock
+            )
+            trimmed.inlineDecorations = run.inlineDecorations
+            trimmed.generatedText = run.generatedText
+            runs[index] = trimmed
+            removed += advance
+            break
+        }
+        guard removed > 0 else { return 0 }
+        for moved in after { runs[moved.index].x -= removed - moved.removedAfterIt }
         return removed
     }
 

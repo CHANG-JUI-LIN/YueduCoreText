@@ -61,6 +61,25 @@ struct InlineMarginTests {
         #expect(shown == "bb")
     }
 
+    @Test("spaces before a box's end at a line's end are removed; its padding and margin follow the text")
+    func spacesBeforeABoxEndingALineAreRemoved() async throws {
+        // Measured, WKWebView iOS 27.2 (S024): a centred `<span>centred </span>` with 20px of
+        // end padding paints "centred" and the padding, centred as one, with no space between.
+        let spaced = try await layout(
+            "<p style='text-align: center'><span style='padding-right: 20px; background: #ccc'>bb </span></p>")
+        let plain = try await layout(
+            "<p style='text-align: center'><span style='padding-right: 20px; background: #ccc'>bb</span></p>")
+        let bb = try rect("bb", in: spaced)
+        #expect(abs(bb.minX - (try rect("bb", in: plain)).minX) < 0.01)
+        let fill = try #require(fills(spaced.pages).first).rect.rawValue
+        let plainFill = try #require(fills(plain.pages).first).rect.rawValue
+        #expect(abs(fill.minX - plainFill.minX) < 0.01 && abs(fill.width - plainFill.width) < 0.01)
+        #expect(abs(fill.minX + fill.maxX - 300) < 0.01)
+        let right = try await layout("<p style='text-align: right'><span style='margin-right: 20px'>bb </span></p>")
+        let plainRight = try await layout("<p style='text-align: right'><span style='margin-right: 20px'>bb</span></p>")
+        #expect(abs(try rect("bb", in: right).minX - (try rect("bb", in: plainRight)).minX) < 0.01)
+    }
+
     @Test("margins place the text where padding of the same size does, and paint nothing")
     func marginsTakeTheRoomPaddingTakes() async throws {
         let margins = try await layout("<p>aa<span style='margin-left: 20px; margin-right: 10px'>bb</span>cc</p>")
