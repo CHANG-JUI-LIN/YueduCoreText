@@ -145,6 +145,12 @@ enum InlineLayout {
                 var callbacks = AtomicInlineBox.callbacks
                 let delegate = CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(box).toOpaque())
                 let edge = NSMutableAttributedString(string: edgeText, attributes: [.font: resolveFont(run.style)])
+                // An edge inside a stretch that does not wrap leaves it unbroken: the breaker
+                // breaks there only between two characters that both carry the attribute.
+                if run.style.whiteSpace == .nowrap {
+                    edge.addAttribute(TextBreakingAttributes.noWrap, value: true,
+                                      range: NSRange(location: 0, length: edge.length))
+                }
                 edge.addAttribute(kCTRunDelegateAttributeName as NSAttributedString.Key,
                     value: delegate as Any, range: (edgeText as NSString).range(of: "\u{FFFC}"))
                 attributed.append(edge)

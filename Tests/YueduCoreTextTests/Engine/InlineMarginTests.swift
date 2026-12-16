@@ -85,6 +85,13 @@ struct InlineMarginTests {
         #expect(abs(try rect("bb", in: right).minX - (try rect("bb", in: plainRight)).minX) < 0.01)
     }
 
+    @Test("a margin inside text that does not wrap opens no line break")
+    func marginInsideNoWrapOpensNoBreak() async throws {
+        let laid = try await layout(
+            "<p><span style='white-space: nowrap'>甲乙<span style='margin-left: 10px'>丙丁</span></span></p>", width: 60)
+        #expect(abs(try rect("丙", in: laid).minY - (try rect("甲", in: laid)).minY) < 0.01)
+    }
+
     @Test("margins place the text where padding of the same size does, and paint nothing")
     func marginsTakeTheRoomPaddingTakes() async throws {
         let margins = try await layout("<p>aa<span style='margin-left: 20px; margin-right: 10px'>bb</span>cc</p>")
