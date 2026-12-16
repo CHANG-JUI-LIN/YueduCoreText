@@ -492,8 +492,11 @@ enum BoxTreeBuilder {
                 continue
             }
             if let atomic = run.atomic {
-                flushSegment()
-                maxWidth = max(maxWidth, atomic.usedSize.width)
+                // A picture sits on the line with what is either side of it: a line that
+                // does not wrap is not broken around it. Measured apart, `aa<img/>bb` in a
+                // float was as wide as its widest piece, and a box's margin around the
+                // picture was left out.
+                segment.append(InlineLayout.placeholder(width: atomic.usedSize.width))
                 continue
             }
             if let unit = run.inlineBlock {
