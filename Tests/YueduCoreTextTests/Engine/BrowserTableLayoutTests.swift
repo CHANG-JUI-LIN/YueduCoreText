@@ -178,6 +178,19 @@ struct BrowserTableLayoutTests {
         #expect(joined == "HEADBODYFOOT")
     }
 
+    /// A footer group written before the body, as HTML 4 had it, is drawn
+    /// last: on a table over several pages its text is on the last page, and
+    /// every page start still finds its page.
+    @Test func aFooterWrittenFirstKeepsPageStarts() async throws {
+        var rows = ""
+        for index in 1...10 { rows += "<tr><td>R\(index)</td></tr>" }
+        let (pages, doc) = try await BrowserLayoutTestSupport.layout(
+            "<html><body><table><tfoot><tr><td>FOOT</td></tr></tfoot><tbody>\(rows)</tbody></table></body></html>",
+            cssTexts: [resetCSS], width: 400, height: 60)
+        #expect(pages.count > 2)
+        BrowserLayoutTestSupport.expectEachPageStartFindsItsPage(pages, sourceText: doc.lastSourceText)
+    }
+
     @Test func rowBackgroundSpansFullTableWidth() async throws {
         let css = resetCSS + "\n.w { width: 100px; } tr.bg { background-color: #ff0000; }"
         let (pages, _) = try await BrowserLayoutTestSupport.layout(

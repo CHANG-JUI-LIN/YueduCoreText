@@ -283,6 +283,32 @@ enum TableLayout {
         return bases.map { max(0, $0 + slack * $0 / baseSum) }
     }
 
+    /// How wide the columns want to be, spacing aside (WebKit
+    /// `AutoTableLayout::computeIntrinsicLogicalWidths`): their content, and wide
+    /// enough that a percentage column holding its content is that share of the
+    /// table, and that the other columns fit in what the percentages leave.
+    static func preferredWidth(bases: [CGFloat], kinds: [TableColumnKind]) -> CGFloat {
+        let sum = bases.reduce(0, +)
+        var widestPercent: CGFloat = 0, others: CGFloat = 0, remaining: CGFloat = 1
+        var hasPercent = false
+        let epsilon: CGFloat = 1e-6
+        for (index, base) in bases.enumerated() {
+            if kinds.indices.contains(index), case .percent(let fraction) = kinds[index] {
+                hasPercent = true
+                let share = min(max(fraction, 0), remaining)
+                widestPercent = max(widestPercent, base / max(share, epsilon))
+                remaining -= share
+            } else {
+                others += base
+            }
+        }
+        guard hasPercent else { return sum }
+        // Columns left no room (the percentages reach 100%) make the table as wide
+        // as it may be: its container caps it.
+        let forOthers = others > 0 ? others / max(remaining, epsilon) : 0
+        return max(sum, widestPercent, forOthers)
+    }
+
     /// What paints under a cell in its first column: the column's group, then
     /// the column, where they have a background.
     private static func underlays(at column: Int, of table: BlockBox) -> [ComputedStyle] {

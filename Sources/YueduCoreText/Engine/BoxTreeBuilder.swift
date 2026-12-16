@@ -555,48 +555,48 @@ enum BoxTreeBuilder {
         var anchorStack: [String] = []
         registerAnchors(&anchorStack, ownID: node.anchorID, anchors: &anchors, at: sourceText.currentOffset)
 
-        var headers: [BlockBox] = []
-        var bodies: [BlockBox] = []
-        var footers: [BlockBox] = []
-        var captions: [(box: BlockBox, bottom: Bool)] = []
+        // The parts are built in the order they are drawn, top captions, header
+        // groups, body groups and bare rows, footer groups, bottom captions, so
+        // that the text runs down the table as the pages do: a footer group or a
+        // bottom caption written first had its text on the table's last page
+        // ahead of every page before it, and that page's start found the first.
+        var topCaptions: [ComputedStyleNode] = [], bottomCaptions: [ComputedStyleNode] = []
+        var headerNodes: [ComputedStyleNode] = [], bodyNodes: [ComputedStyleNode] = []
+        var footerNodes: [ComputedStyleNode] = []
         var columnStyles: [TableColumnStyle] = []
         for child in node.children {
             guard case .element(let element) = child else { continue }
             switch element.style.display {
             case .tableCaption:
-                captions.append((buildTableCaption(
-                    for: element, config: config, containerWidth: containerWidth,
-                    sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount
-                ), element.style.captionSideBottom))
+                if element.style.captionSideBottom { bottomCaptions.append(element) } else { topCaptions.append(element) }
             case .tableColumnGroup:
                 columnStyles += tableColumns(ofGroup: element)
             case .tableColumn:
                 columnStyles += tableColumns(of: element, group: nil)
-            case .tableHeaderGroup:
-                headers.append(buildTableRowGroup(
-                    for: element, config: config, containerWidth: containerWidth,
-                    sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount
-                ))
-            case .tableFooterGroup:
-                footers.append(buildTableRowGroup(
-                    for: element, config: config, containerWidth: containerWidth,
-                    sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount
-                ))
-            case .tableRowGroup:
-                bodies.append(buildTableRowGroup(
-                    for: element, config: config, containerWidth: containerWidth,
-                    sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount
-                ))
-            case .tableRow:
-                bodies.append(buildTableRow(
-                    for: element, config: config, containerWidth: containerWidth,
-                    sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount
-                ))
-            default:
-                continue
+            case .tableHeaderGroup: headerNodes.append(element)
+            case .tableFooterGroup: footerNodes.append(element)
+            case .tableRowGroup, .tableRow: bodyNodes.append(element)
+            default: continue
             }
         }
-        let groups = headers + bodies + footers
+        func caption(_ element: ComputedStyleNode, bottom: Bool) -> (box: BlockBox, bottom: Bool) {
+            (buildTableCaption(
+                for: element, config: config, containerWidth: containerWidth,
+                sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount
+            ), bottom)
+        }
+        func group(_ element: ComputedStyleNode) -> BlockBox {
+            element.style.display == .tableRow
+                ? buildTableRow(
+                    for: element, config: config, containerWidth: containerWidth,
+                    sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount)
+                : buildTableRowGroup(
+                    for: element, config: config, containerWidth: containerWidth,
+                    sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount)
+        }
+        var captions = topCaptions.map { caption($0, bottom: false) }
+        let groups = (headerNodes + bodyNodes + footerNodes).map(group)
+        captions += bottomCaptions.map { caption($0, bottom: true) }
 
         // The collapsing border model decides every grid edge before anything is
         // measured: a cell's half of each edge is part of its width.
@@ -617,7 +617,8 @@ enum BoxTreeBuilder {
         var boxStyle = tableStyle
         if case .auto = boxStyle.width, !columns.isEmpty {
             let spacingH = TableLayout.borderSpacing(of: boxStyle, rootFontSize: config.rootFontSize).horizontal
-            let total = spacingH * CGFloat(columns.count + 1) + columns.reduce(0, +)
+            let total = spacingH * CGFloat(columns.count + 1)
+                + TableLayout.preferredWidth(bases: columns, kinds: measured.kinds)
             boxStyle.width = .px(min(total, available))
         }
         let box = BlockBox(style: boxStyle, boxType: .block, children: groups)
@@ -812,7 +813,10 @@ enum BoxTreeBuilder {
         if let attachment = box.imageAttachment {
             return attachment.usedSize.width + extras
         }
-        if let explicit = CSSLengthResolver.resolve(style.width, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: available) {
+        // A percentage is of the table's width, which this measure decides: the
+        // box counts as wide as its content (WebKit `AutoTableLayout`).
+        if case .percent = style.width {} else if let explicit = CSSLengthResolver.resolve(
+            style.width, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: available) {
             return max(explicit, 0) + extras
         }
         var indent: CGFloat = 0
@@ -860,12 +864,14 @@ enum BoxTreeBuilder {
             }
         }
         for (index, style) in columnStyles.prefix(columnCount).enumerated() {
-            guard let width = style.width, let sized = kind(of: width),
-                  let resolved = CSSLengthResolver.resolve(
-                    width, emBase: (style.column ?? style.group)?.fontSize ?? config.rootFontSize,
-                    remBase: config.rootFontSize, percentBase: available) else { continue }
-            columns[index] = max(0, resolved)
+            guard let width = style.width, let sized = kind(of: width) else { continue }
             kinds[index] = sized
+            // A percentage is taken of the table's width when it is laid out
+            // (`TableLayout.distribute`); until then the column is its content.
+            guard sized == .fixed, let resolved = CSSLengthResolver.resolve(
+                width, emBase: (style.column ?? style.group)?.fontSize ?? config.rootFontSize,
+                remBase: config.rootFontSize, percentBase: available) else { continue }
+            columns[index] = max(0, resolved)
         }
         var spanned: [(column: Int, span: Int, width: CGFloat)] = []
         for row in rows {
@@ -874,16 +880,16 @@ enum BoxTreeBuilder {
                 let span = min(cell.tableColspan, columnCount - cursor)
                 let width = tableCellMaxContentWidth(of: cell, available: available, config: config)
                 if span == 1 {
-                    if let sized = kind(of: cell.style.width) {
-                        // A cell's own width sizes the column over its column element's.
-                        columns[cursor] = max(columns[cursor], width)
-                        kinds[cursor] = sized
-                    } else if kinds[cursor] == .auto {
+                    let own = kind(of: cell.style.width)
+                    // A cell's own width sizes the column over its column element's.
+                    if let own { kinds[cursor] = own }
+                    if own != nil || kinds[cursor] != .fixed {
                         columns[cursor] = max(columns[cursor], width)
                     }
-                    // In a column a column element sized, a cell of no width of its own
-                    // is as wide as the column: WebKit gives the column the larger of that
-                    // width and the cell's min-content width, which is not measured here.
+                    // In a column a column element gave a length, a cell of no width
+                    // of its own is as wide as the column: WebKit gives the column the
+                    // larger of that width and the cell's min-content width, which is
+                    // not measured here.
                 } else if span > 1 {
                     spanned.append((cursor, span, width))
                 }

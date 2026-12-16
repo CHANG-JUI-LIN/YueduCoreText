@@ -112,6 +112,25 @@ struct BrowserTableCaptionColumnTests {
         #expect(abs(table.rect.rawValue.width - 100) < 0.5)
     }
 
+    /// A caption below a table that runs over several pages is on its last
+    /// page, and every page start still finds its page.
+    @Test func aBottomCaptionAcrossPagesKeepsPageStarts() async throws {
+        var rows = ""
+        for index in 1...10 { rows += "<tr><td class=\"w\">R\(index)</td></tr>" }
+        let (pages, doc) = try await BrowserLayoutTestSupport.layout(
+            "<html><body><table><caption>CAP</caption>\(rows)</table></body></html>",
+            cssTexts: [resetCSS + "caption { caption-side: bottom; }"], width: 400, height: 60)
+        #expect(pages.count > 2)
+        let source = doc.lastSourceText as NSString
+        let captionPage = pages.firstIndex { page in
+            BrowserLayoutTestSupport.allTextFragments([page]).contains {
+                $0.sourceRange.length > 0 && source.substring(with: $0.sourceRange) == "CAP"
+            }
+        }
+        #expect(captionPage == pages.count - 1)
+        BrowserLayoutTestSupport.expectEachPageStartFindsItsPage(pages, sourceText: doc.lastSourceText)
+    }
+
     // MARK: - Columns
 
     @Test func aColumnWidthSizesItsColumn() async throws {
@@ -174,6 +193,19 @@ struct BrowserTableCaptionColumnTests {
             "<table class=\"t\"><col class=\"c\"/><tr><td>A</td><td>B</td></tr></table>",
             css: "table.t { width: 400px; } col.c { width: 25%; }")
         #expect(abs(try rect("B", in: result).minX - 100) < 0.5)
+    }
+
+    /// In a table as wide as its columns, a percentage column holding its
+    /// content is that share of the table (WebKit `AutoTableLayout`).
+    @Test(arguments: ["col.p { width: 50%; }", "td.p { width: 50%; }"])
+    func aPercentageColumnInAnAutoWidthTable(css: String) async throws {
+        let result = try await layout(
+            "<table class=\"t\"><col class=\"p\"/><tr><td class=\"p\">MMMM</td><td>B</td></tr></table>",
+            css: css + " table.t { background-color: #ff0000; }")
+        let wide = try rect("MMMM", in: result), b = try rect("B", in: result)
+        let table = try #require(fills(result.pages).first { rgb($0.color) == [255, 0, 0] })
+        #expect(abs(b.minX - wide.width) < 0.5, "\(wide) \(b)")
+        #expect(abs(table.rect.rawValue.width - 2 * wide.width) < 0.5, "\(table.rect)")
     }
 
     /// Under each cell, its first column's group and then the column paint
