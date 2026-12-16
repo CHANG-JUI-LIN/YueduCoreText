@@ -89,4 +89,18 @@ struct TextConversionTests {
         #expect(!evaluation.accepts(configuration({ $0 }, identifier: "Hant-Hans")))
         #expect(!evaluation.accepts(configuration(nil)))
     }
+
+    @Test("a conversion that moves the text's spaces leaves the chapter as written")
+    func movedSpacesLeaveTheTextAsWritten() async throws {
+        let laid = try await layout("<p>甲\u{3000}\u{3000}乙</p>", conversion: { $0.replacingOccurrences(of: "\u{3000}", with: " ") })
+        #expect(laid.sourceText == "甲\u{3000}\u{3000}乙")
+        #expect(laid.diagnostics.contains { $0.message.hasPrefix("textConversion moved") })
+    }
+
+    @Test("footnotes stay as written when the conversion changes their length, as the text does")
+    func footnotesFollowTheTextsLengthRule() async throws {
+        let body = "<p>门<a epub:type='noteref' href='#n1'>1</a></p><aside epub:type='footnote' id='n1'>门口</aside>"
+        let laid = try await layout(body, conversion: { "！" + $0 })
+        #expect(laid.footnotes["n1"] == "门口")
+    }
 }

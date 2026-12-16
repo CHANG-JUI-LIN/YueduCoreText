@@ -347,6 +347,15 @@ final class ComputedStyleTreeBuilder {
                 message: "textConversion returned \(converted.length) UTF-16 units for \(length); laid out as written"))
             return
         }
+        // Spaces collapse before layout: one that appears or goes (a full-width space made a
+        // space) would move every offset after it, though the length held.
+        func collapsible(_ unit: UInt16) -> Bool { unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C || unit == 0x0D }
+        guard !zip(joined.utf16, (converted as String).utf16).contains(where: { collapsible($0) != collapsible($1) }) else {
+            readerConfig.onDiagnostic?(CSSFrontendDiagnostic(
+                stage: .ingestion, stylesheet: nil, semanticPath: nil, property: nil,
+                message: "textConversion moved the text's spaces; laid out as written"))
+            return
+        }
         var location = 0
         for (nodes, texts) in zip(runs, originals) {
             for (node, original) in zip(nodes, texts) {

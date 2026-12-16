@@ -66,8 +66,8 @@ final class CurrentCSSFrontend: CSSFrontend {
             linkAnchors = ComputedStyleTreeBuilder.collectLinkAnchors(tree)
             return tree
         }
-        let footnotes = BrowserLayoutDocument.collectFootnotes(in: parsed.document)
-            .mapValues { config.textConversion?.convert($0) ?? $0 }
+        let footnotes = converted(BrowserLayoutDocument.collectFootnotes(in: parsed.document),
+                                  with: config.textConversion)
 
         var result = CSSFrontendResult(
             rootNode: rootNode,
@@ -77,6 +77,25 @@ final class CurrentCSSFrontend: CSSFrontend {
         )
         result.rootElementStyle = builder.rootElementStyle
         return (result, builder)
+    }
+
+    /// Footnotes shown in place, converted as the chapter's text is: in one call, a line
+    /// feed between one note and the next, and left as written when the conversion
+    /// changes their length, as the text is.
+    static func converted(_ footnotes: [String: String], with conversion: BrowserTextConversion?) -> [String: String] {
+        guard let conversion, !footnotes.isEmpty else { return footnotes }
+        let ids = footnotes.keys.sorted()
+        let texts = ids.map { (footnotes[$0] ?? "") as NSString }
+        let joined = texts.map { $0 as String }.joined(separator: "\n")
+        let result = conversion.convert(joined) as NSString
+        guard result.length == (joined as NSString).length else { return footnotes }
+        var notes: [String: String] = [:]
+        var location = 0
+        for (id, text) in zip(ids, texts) {
+            notes[id] = result.substring(with: NSRange(location: location, length: text.length))
+            location += text.length + 1
+        }
+        return notes
     }
 }
 
