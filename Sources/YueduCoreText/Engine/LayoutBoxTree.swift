@@ -214,7 +214,7 @@ final class BlockBox {
     /// On the table box: the column elements' styles, per column
     /// (`<colgroup>`/`<col>`, CSS 2.1 §17.3). Their backgrounds paint under
     /// the cells (`tableUnderlays`).
-    var tableColumnStyles: [TableColumnStyle] = []
+    var tableColumnStyles = TableColumnStyles()
     /// On a cell: the styles whose backgrounds paint under it, bottom first —
     /// its first column's group and column, its row group and its row (CSS 2.1
     /// §17.5.1, as WebKit paints them: each over the whole cell, so the spacing

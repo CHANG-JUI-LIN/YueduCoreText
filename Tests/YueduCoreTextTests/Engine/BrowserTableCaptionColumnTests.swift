@@ -115,6 +115,49 @@ struct BrowserTableCaptionColumnTests {
         #expect(abs(second.minX - expected) < 0.5, "\(second) \(first) \(word)")
     }
 
+    /// `caption-side` is inherited: set on the table, it puts the caption below.
+    @Test func captionSideComesFromTheTable() async throws {
+        let result = try await layout(
+            """
+            <table class="b"><caption>UNDER</caption><tr><td class="w">Q</td></tr></table>\
+            <table class="b"><caption class="t">OVER</caption><tr><td class="w">Z</td></tr></table>
+            """,
+            css: "table.b { caption-side: bottom; } caption.t { caption-side: top; }")
+        #expect(try rect("UNDER", in: result).minY > rect("Q", in: result).minY)
+        #expect(try rect("OVER", in: result).minY < rect("Z", in: result).minY)
+    }
+
+    /// A table's `max-width` limits the box its captions are laid out in.
+    @Test func aCaptionTakesTheTablesLimitedWidth() async throws {
+        let result = try await layout(
+            "<table class=\"m\"><caption>CAP</caption><tr><td>Q</td></tr></table>",
+            css: "table.m { width: 100%; max-width: 200px; }")
+        let caption = try rect("CAP", in: result)
+        #expect(abs(caption.midX - 100) < 1, "\(caption)")
+    }
+
+    /// A column's width does not depend on which row comes first: a cell's
+    /// own width and another cell's content in the same column.
+    @Test(arguments: [true, false])
+    func aColumnIsTheSameWhicheverRowComesFirst(widthFirst: Bool) async throws {
+        let sized = "<tr><td class=\"forty\">a</td><td>X</td></tr>"
+        let long = "<tr><td>LONGLONGLONG</td><td>Y</td></tr>"
+        let result = try await layout("<table>\(widthFirst ? sized + long : long + sized)</table>",
+                                      css: "td.forty { width: 40px; }")
+        let word = try rect("LONGLONGLONG", in: result)
+        #expect(abs(try rect("X", in: result).minX - word.maxX) < 0.5)
+    }
+
+    /// Thousands of column elements spanning a thousand columns each, over a
+    /// table of one cell: a style is kept per element, not per column.
+    @Test func manyWideColumnElements() async throws {
+        let columns = String(repeating: "<col span=\"1000\" class=\"bg\"/>", count: 2000)
+        let result = try await layout("<table>\(columns)<tr><td class=\"w\">ONLY</td></tr></table>",
+                                      css: "col.bg { background-color: #00ff00; }")
+        #expect(fills(result.pages).contains { rgb($0.color) == [0, 255, 0] })
+        #expect(try rect("ONLY", in: result).minX < 1)
+    }
+
     /// The table box keeps its own border and background; the captions are
     /// outside them.
     @Test func theTableBackgroundIsNotUnderItsCaption() async throws {

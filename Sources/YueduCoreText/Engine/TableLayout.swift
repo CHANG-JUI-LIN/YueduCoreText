@@ -35,6 +35,43 @@ struct TableColumnStyle {
     }
 }
 
+/// A table's column elements in order, each kept once with the columns it
+/// covers: `span="1000"` on two thousand of them is two thousand entries, not
+/// two million copies of a style.
+struct TableColumnStyles {
+    /// Each element's style and the column after its last.
+    private var runs: [(style: TableColumnStyle, end: Int)] = []
+
+    /// How many columns the elements cover.
+    var count: Int { runs.last?.end ?? 0 }
+
+    mutating func append(_ style: TableColumnStyle, columns: Int) {
+        guard columns > 0 else { return }
+        runs.append((style, count + columns))
+    }
+
+    /// The style of `column`, nil past the last element.
+    func style(at column: Int) -> TableColumnStyle? {
+        var low = 0, high = runs.count
+        while low < high {
+            let middle = (low + high) / 2
+            if runs[middle].end <= column { low = middle + 1 } else { high = middle }
+        }
+        return column >= 0 && low < runs.count ? runs[low].style : nil
+    }
+
+    /// Each element's style with the columns it covers below `limit`.
+    func ranges(below limit: Int) -> [(columns: Range<Int>, style: TableColumnStyle)] {
+        var start = 0, result: [(columns: Range<Int>, style: TableColumnStyle)] = []
+        for run in runs {
+            guard start < limit else { break }
+            result.append((start..<min(run.end, limit), run.style))
+            start = run.end
+        }
+        return result
+    }
+}
+
 /// A cell as `TableLayout` places it: its rows, from its first, and its
 /// columns' extent.
 private struct PlacedCell {
@@ -162,7 +199,9 @@ enum TableLayout {
                     + (entry.isBare ? [] : entry.group.tablePartBackground) + entry.row.tablePartBackground
                 let chrome = cell.borders.vertical + cell.padding.vertical
                 let rows = min(max(cell.tableRowspan, 1), rowList.count - rowIndex)
-                let needed = max(chrome + contentHeight, chrome + specifiedHeight)
+                // `height` is the border box's under `box-sizing: border-box`.
+                let needed = max(chrome + contentHeight,
+                                 cell.style.boxSizingBorderBox ? specifiedHeight : chrome + specifiedHeight)
                 placed.append(PlacedCell(box: cell, row: rowIndex, rows: rows, x: x, width: width,
                                          contentHeight: contentHeight, needed: needed))
                 if rows == 1 { heights[rowIndex] = max(heights[rowIndex], needed) }
@@ -374,8 +413,7 @@ enum TableLayout {
     /// What paints under a cell in its first column: the column's group, then
     /// the column, where they have a background.
     private static func underlays(at column: Int, of table: BlockBox) -> [ComputedStyle] {
-        guard table.tableColumnStyles.indices.contains(column) else { return [] }
-        let styles = table.tableColumnStyles[column]
+        guard let styles = table.tableColumnStyles.style(at: column) else { return [] }
         return [styles.group, styles.column].compactMap { style in
             guard let style, style.backgroundColor != nil || style.backgroundImage != nil else { return nil }
             return style

@@ -1426,11 +1426,6 @@ struct PageWalker {
         return nil
     }
 
-    /// Source range of the last completed page (for offset-targeted layout).
-    func sourceRange(ofPage page: PageFragments, sourceText: String) -> NSRange {
-        BrowserPageGeometry.sourceRange(of: page, sourceText: sourceText)
-    }
-
     // MARK: - Paging rules (single source of truth with the batch path)
 
     /// True when the in-progress page already carries visible content (text or

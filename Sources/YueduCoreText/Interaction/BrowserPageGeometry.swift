@@ -7,7 +7,18 @@ import CoreText
 
 public enum BrowserPageGeometry {
     public static func buildPageRanges(_ pages: [PageFragments], sourceText: String) -> [NSRange] {
-        pages.map { sourceRange(of: $0, sourceText: sourceText) }
+        var previousStart: Int?
+        return pages.map { page in
+            let range = sourceRange(of: page, sourceText: sourceText, after: previousStart)
+            if hasSource(range, sourceText: sourceText) { previousStart = range.location }
+            return range
+        }
+    }
+
+    /// Whether a page's range holds any of the source: a page of nothing is at
+    /// the chapter's end with no length.
+    static func hasSource(_ range: NSRange, sourceText: String) -> Bool {
+        range.length > 0 || range.location < (sourceText as NSString).length
     }
 
     /// The source a page shows: its text and its pictures. A picture has a place in the
@@ -16,12 +27,21 @@ public enum BrowserPageGeometry {
     /// it, became one reading position, and a page turn resolved to the wrong page or to
     /// none. A CSS background is paint on every page, not content, and is left out —
     /// the same rule `BrowserScrollDocument` places offsets with in scroll mode.
-    static func sourceRange(of page: PageFragments, sourceText: String) -> NSRange {
+    ///
+    /// A page starts at its first source at or after where the page before it
+    /// starts (`previousStart`), so pages start in order. A table cell spanning
+    /// rows sits beside its later rows' cells, and its text, written first, can
+    /// land on a page after theirs: bottom-aligned in a band crossing a page
+    /// break, the page it lands on started before the page before it, and a
+    /// position on it found the page before.
+    static func sourceRange(of page: PageFragments, sourceText: String, after previousStart: Int? = nil) -> NSRange {
         let ns = sourceText as NSString
         var minLocation = ns.length
+        var minInOrder: Int?
         var maxEnd = 0
         func include(_ range: NSRange) {
             minLocation = min(minLocation, range.location)
+            if range.location >= previousStart ?? 0 { minInOrder = min(minInOrder ?? range.location, range.location) }
             maxEnd = max(maxEnd, range.location + range.length)
         }
         func walk(_ fragments: [Fragment]) {
@@ -35,6 +55,9 @@ public enum BrowserPageGeometry {
             }
         }
         walk(page.fragments)
+        // With nothing at or after the page before's start, the page holds only
+        // what that start passed, and starts where its source does.
+        if let minInOrder { minLocation = minInOrder }
         guard maxEnd > minLocation else { return NSRange(location: minLocation, length: 0) }
         return NSRange(location: minLocation, length: maxEnd - minLocation)
     }
@@ -52,8 +75,8 @@ public enum BrowserPageGeometry {
     /// turn resolves to the wrong page or to none.
     public static func buildPageAddedStarts(_ pages: [PageFragments], sourceText: String) -> [Int?] {
         var seen: [Int: Int] = [:]
-        return pages.map { page in
-            let range = sourceRange(of: page, sourceText: sourceText)
+        let ranges = buildPageRanges(pages, sourceText: sourceText)
+        return zip(pages, ranges).map { page, range in
             var added: [Int] = []
             func walk(_ fragments: [Fragment]) {
                 for fragment in fragments {

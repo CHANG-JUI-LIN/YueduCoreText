@@ -693,6 +693,7 @@ extension ComputedStyle {
         style.letterSpacing = parent.letterSpacing
         style.listStyleType = parent.listStyleType
         style.listStylePosition = parent.listStylePosition
+        style.captionSideBottom = parent.captionSideBottom
         style.pendingLineHeightLength = nil
         return style
     }

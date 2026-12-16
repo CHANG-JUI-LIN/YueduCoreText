@@ -43,6 +43,11 @@ public final class BrowserLayoutSession {
     public private(set) var pictureOffsets = BrowserPictureOffsets([])
     public private(set) var anchorOffsets: [String: Int] = [:]
     public private(set) var completedPages: [PageFragments] = []
+    /// The source range of each completed page, by the rule
+    /// `BrowserPageGeometry.buildPageRanges` gives the whole chapter.
+    private var completedRanges: [NSRange] = []
+    /// Where the last completed page with source starts.
+    private var lastSourceStart: Int?
     public private(set) var isFinished = false
     /// Lifecycle accounting: style-tree / box-tree sizes from the pipeline.
     public private(set) var pipelineNodeCount = 0
@@ -180,6 +185,9 @@ public final class BrowserLayoutSession {
         }
         Self.logK1Fragment(page: finalPage, spine: diagnosticSpine, generation: generation)
         completedPages.append(finalPage)
+        let range = BrowserPageGeometry.sourceRange(of: finalPage, sourceText: sourceText, after: lastSourceStart)
+        if BrowserPageGeometry.hasSource(range, sourceText: sourceText) { lastSourceStart = range.location }
+        completedRanges.append(range)
         return finalPage
     }
 
@@ -319,9 +327,8 @@ public final class BrowserLayoutSession {
     }
 
     func layoutPages(untilSourceOffset offset: Int) throws {
-        while let page = try nextPage() {
-            guard let walker else { break }
-            let range = walker.sourceRange(ofPage: page, sourceText: sourceText)
+        while try nextPage() != nil {
+            guard walker != nil, let range = completedRanges.last else { break }
             if range.length > 0, range.location + range.length > offset {
                 return
             }
@@ -345,10 +352,10 @@ public final class BrowserLayoutSession {
 
     /// Source range of the last completed page (empty when none).
     public func lastCompletedSourceRange() -> NSRange {
-        guard let page = completedPages.last, let walker else {
+        guard let range = completedRanges.last, walker != nil else {
             return NSRange(location: 0, length: 0)
         }
-        return walker.sourceRange(ofPage: page, sourceText: sourceText)
+        return range
     }
 
     /// Stops future work and releases unfinished tree/walker state. Completed page values

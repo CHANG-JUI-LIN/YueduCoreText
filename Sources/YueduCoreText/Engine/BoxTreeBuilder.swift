@@ -563,16 +563,16 @@ enum BoxTreeBuilder {
         var topCaptions: [ComputedStyleNode] = [], bottomCaptions: [ComputedStyleNode] = []
         var headerNodes: [ComputedStyleNode] = [], bodyNodes: [ComputedStyleNode] = []
         var footerNodes: [ComputedStyleNode] = []
-        var columnStyles: [TableColumnStyle] = []
+        var columnStyles = TableColumnStyles()
         for child in node.children {
             guard case .element(let element) = child else { continue }
             switch element.style.display {
             case .tableCaption:
                 if element.style.captionSideBottom { bottomCaptions.append(element) } else { topCaptions.append(element) }
             case .tableColumnGroup:
-                columnStyles += tableColumns(ofGroup: element)
+                appendTableColumns(ofGroup: element, to: &columnStyles)
             case .tableColumn:
-                columnStyles += tableColumns(of: element, group: nil)
+                columnStyles.append(TableColumnStyle(column: element.style, group: nil), columns: columnSpan(of: element))
             case .tableHeaderGroup: headerNodes.append(element)
             case .tableFooterGroup: footerNodes.append(element)
             case .tableRowGroup, .tableRow: bodyNodes.append(element)
@@ -664,8 +664,19 @@ enum BoxTreeBuilder {
             // room by their content (`TableLayout.distribute`).
             let narrowest = captions.map { captionMinimumWidth(of: $0.box, containerWidth: containerWidth, config: config) }
                 .max() ?? 0
+            func limit(_ length: CSSLength?) -> CGFloat? {
+                length.flatMap { CSSLengthResolver.resolve($0, emBase: style.fontSize, remBase: config.rootFontSize,
+                                                           percentBase: containerWidth) }
+            }
+            // `max-width`, then the captions, then `min-width` (WebKit
+            // `RenderTable::updateLogicalWidth`), all of the box `width` is of.
+            // The wrapper and the captions take the width that results, so the
+            // table keeps no limits of its own to apply again.
+            if let most = limit(style.maxWidth) { content = min(content, most) }
             // The table's margins are the wrapper's now: `chrome` is its padding and border.
             content = max(content, narrowest - chrome)
+            if let least = limit(style.minWidth) { content = max(content, least) }
+            table.style.minWidth = nil; table.style.maxWidth = nil
             table.style.width = .px(content)
             wrapperStyle.width = .px(content + chrome)
         }
@@ -726,19 +737,18 @@ enum BoxTreeBuilder {
     /// The columns a column group gives the table: one per column element in
     /// it, as many as each one's `span`, or as many as its own `span` when it
     /// holds none (HTML §4.9.3, §4.9.4).
-    private static func tableColumns(ofGroup group: ComputedStyleNode) -> [TableColumnStyle] {
+    private static func appendTableColumns(ofGroup group: ComputedStyleNode, to styles: inout TableColumnStyles) {
         let columns = group.children.compactMap { child -> ComputedStyleNode? in
             guard case .element(let element) = child, element.style.display == .tableColumn else { return nil }
             return element
         }
         guard !columns.isEmpty else {
-            return Array(repeating: TableColumnStyle(column: nil, group: group.style), count: columnSpan(of: group))
+            styles.append(TableColumnStyle(column: nil, group: group.style), columns: columnSpan(of: group))
+            return
         }
-        return columns.flatMap { tableColumns(of: $0, group: group.style) }
-    }
-
-    private static func tableColumns(of column: ComputedStyleNode, group: ComputedStyle?) -> [TableColumnStyle] {
-        Array(repeating: TableColumnStyle(column: column.style, group: group), count: columnSpan(of: column))
+        for column in columns {
+            styles.append(TableColumnStyle(column: column.style, group: group.style), columns: columnSpan(of: column))
+        }
     }
 
     /// `span`: a valid integer from 1 to 1000, else 1 (HTML §4.9.4).
@@ -871,25 +881,32 @@ enum BoxTreeBuilder {
         if !bareRows.isEmpty { sections.append(bareRows) }
         var columnCount = 0
         for rows in sections {
-            // Per column: how many more rows, this one included, a cell covers.
-            var covered: [Int] = []
+            // Cells from rows above that reach this one, by the columns they
+            // cover and the last row they cover: as many as there are such
+            // cells, never one entry per column, which colspan can make a
+            // hundred thousand.
+            var reaching: [(columns: Range<Int>, through: Int)] = []
             for (rowIndex, row) in rows.enumerated() {
-                var cursor = 0
+                reaching.removeAll { $0.through < rowIndex }
+                reaching.sort { $0.columns.lowerBound < $1.columns.lowerBound }
+                var cursor = 0, next = 0
+                var started: [(columns: Range<Int>, through: Int)] = []
                 for cell in row.children {
-                    while cursor < covered.count, covered[cursor] > 0 { cursor += 1 }
+                    // The cursor only moves right: past every column a cell above covers.
+                    while next < reaching.count, reaching[next].columns.lowerBound <= cursor {
+                        cursor = max(cursor, reaching[next].columns.upperBound)
+                        next += 1
+                    }
                     let span = max(1, cell.tableColspan)
                     cell.tableRowspan = min(max(1, cell.tableRowspan), rows.count - rowIndex)
                     cell.tableColumnIndex = cursor
-                    if covered.count < cursor + span {
-                        covered += Array(repeating: 0, count: cursor + span - covered.count)
-                    }
-                    for column in cursor..<(cursor + span) {
-                        covered[column] = max(covered[column], cell.tableRowspan)
+                    if cell.tableRowspan > 1 {
+                        started.append((cursor..<(cursor + span), rowIndex + cell.tableRowspan - 1))
                     }
                     cursor += span
+                    columnCount = max(columnCount, cursor)
                 }
-                columnCount = max(columnCount, covered.count)
-                for column in covered.indices where covered[column] > 0 { covered[column] -= 1 }
+                reaching += started
             }
         }
         return columnCount
@@ -932,7 +949,7 @@ enum BoxTreeBuilder {
     private static func measureTableColumns(
         groups: [BlockBox],
         columnCount: Int,
-        columnStyles: [TableColumnStyle],
+        columnStyles: TableColumnStyles,
         available: CGFloat,
         config: BrowserLayoutConfig
     ) -> (widths: [CGFloat], kinds: [TableColumnKind]) {
@@ -954,16 +971,24 @@ enum BoxTreeBuilder {
             default: return .fixed
             }
         }
-        for (index, style) in columnStyles.prefix(columnCount).enumerated() {
+        // Gathered over every row before a column is decided, so the order of
+        // the rows does not matter.
+        var elementKinds = [TableColumnKind?](repeating: nil, count: columnCount)
+        var elementWidths = [CGFloat](repeating: 0, count: columnCount)
+        for (range, style) in columnStyles.ranges(below: columnCount) {
             guard let width = style.width, let sized = kind(of: width) else { continue }
-            kinds[index] = sized
             // A percentage is taken of the table's width when it is laid out
             // (`TableLayout.distribute`); until then the column is its content.
-            guard sized == .fixed, let resolved = CSSLengthResolver.resolve(
+            let resolved = sized == .fixed ? CSSLengthResolver.resolve(
                 width, emBase: (style.column ?? style.group)?.fontSize ?? config.rootFontSize,
-                remBase: config.rootFontSize, percentBase: available) else { continue }
-            columns[index] = max(0, resolved)
+                remBase: config.rootFontSize, percentBase: available) : nil
+            for index in range {
+                elementKinds[index] = sized
+                elementWidths[index] = max(0, resolved ?? 0)
+            }
         }
+        var cellKinds = [TableColumnKind?](repeating: nil, count: columnCount)
+        var widest = [CGFloat](repeating: 0, count: columnCount)
         var spanned: [(column: Int, span: Int, width: CGFloat)] = []
         for row in rows {
             for cell in row.children {
@@ -971,19 +996,34 @@ enum BoxTreeBuilder {
                 let span = min(cell.tableColspan, columnCount - cursor)
                 let width = tableCellMaxContentWidth(of: cell, available: available, config: config)
                 if span == 1 {
-                    let own = kind(of: cell.style.width)
-                    // A cell's own width sizes the column over its column element's.
-                    if let own { kinds[cursor] = own }
-                    if own != nil || kinds[cursor] != .fixed {
-                        columns[cursor] = max(columns[cursor], width)
+                    // A percentage over a length; the larger percentage of two.
+                    switch (cellKinds[cursor], kind(of: cell.style.width)) {
+                    case (_, nil): break
+                    case (.percent(let had)?, .percent(let new)?): cellKinds[cursor] = .percent(max(had, new))
+                    case (.percent?, _): break
+                    case (_, let new): cellKinds[cursor] = new
                     }
-                    // In a column a column element gave a length, a cell of no width
-                    // of its own is as wide as the column: WebKit gives the column the
-                    // larger of that width and the cell's min-content width, which is
-                    // not measured here.
+                    widest[cursor] = max(widest[cursor], width)
                 } else if span > 1 {
                     spanned.append((cursor, span, width))
                 }
+            }
+        }
+        for index in 0..<columnCount {
+            if let own = cellKinds[index] {
+                // A cell's own width sizes the column over its column element's:
+                // the widest of the cells' widths and contents.
+                kinds[index] = own
+                columns[index] = widest[index]
+            } else if let element = elementKinds[index] {
+                // In a column a column element gave a length, a cell of no width
+                // of its own is as wide as the column: WebKit gives the column the
+                // larger of that width and the cell's min-content width, which is
+                // not measured here.
+                kinds[index] = element
+                columns[index] = element == .fixed ? elementWidths[index] : widest[index]
+            } else {
+                columns[index] = widest[index]
             }
         }
         for entry in spanned.sorted(by: { $0.span < $1.span }) {

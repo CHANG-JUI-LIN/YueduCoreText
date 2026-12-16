@@ -122,6 +122,14 @@ struct BrowserTableRowSpanTests {
         #expect(abs(try rect("PZ", in: result).minY - 17) < 0.5)
     }
 
+    /// `height` under `box-sizing: border-box` is the cell's border box.
+    @Test func aBorderBoxCellHeightIncludesItsPadding() async throws {
+        let result = try await layout(
+            "<table><tr><td class=\"bb\">ONE</td></tr><tr><td>NEXT</td></tr></table>",
+            css: "td.bb { box-sizing: border-box; height: 60px; padding: 10px; }")
+        #expect(abs(try rect("NEXT", in: result).minY - 60) < 0.5)
+    }
+
     // MARK: - Paint
 
     /// A spanning cell paints its first row's background over all of itself; a
@@ -189,6 +197,30 @@ struct BrowserTableRowSpanTests {
         }
         for text in ["S1", "S6", "R1", "R8", "END"] { #expect(pageOf(text, in: result) != nil, "\(text)") }
         BrowserLayoutTestSupport.expectEachPageStartFindsItsPage(result.pages, sourceText: result.doc.lastSourceText)
+    }
+
+    /// A spanning cell's text, written before the later rows' cells, can land
+    /// on a page after theirs: each page still starts after the one before.
+    @Test func pagesStartInOrderWhenASpanningCellsTextLandsLater() async throws {
+        var rows = "<tr><td rowspan=\"6\" class=\"w low\">LOW</td><td>R1</td></tr>"
+        for index in 2...6 { rows += "<tr><td>R\(index)</td></tr>" }
+        let result = try await layout("<table>\(rows)</table><p>END</p>",
+                                      css: ".low { vertical-align: bottom; }", height: 51)
+        let low = try #require(pageOf("LOW", in: result)), first = try #require(pageOf("R1", in: result))
+        #expect(low > first)
+        let ranges = BrowserPageGeometry.buildPageRanges(result.pages, sourceText: result.doc.lastSourceText)
+        #expect(zip(ranges, ranges.dropFirst()).allSatisfy { $0.location <= $1.location }, "\(ranges)")
+        BrowserLayoutTestSupport.expectEachPageStartFindsItsPage(result.pages, sourceText: result.doc.lastSourceText)
+    }
+
+    /// A table thousands of columns wide by `colspan` places its cells and
+    /// resolves its collapsed borders by cell, not by every column of every row.
+    @Test func aTableThousandsOfColumnsWide() async throws {
+        let wide = String(repeating: "<td colspan=\"1000\">W</td>", count: 40)
+        let rows = String(repeating: "<tr><td>N</td></tr>", count: 300)
+        let result = try await layout("<table class=\"c\"><tr>\(wide)</tr>\(rows)<tr><td>LAST</td></tr></table>",
+                                      css: "table.c { border-collapse: collapse; } td { border: 1px solid black; }")
+        #expect(pageOf("LAST", in: result) != nil)
     }
 
     /// The same band in the middle of its row group, a row above it and a row

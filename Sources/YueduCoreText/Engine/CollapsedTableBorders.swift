@@ -116,21 +116,42 @@ enum CollapsedTableBorders {
                                 isLastInGroup: index == members.count - 1))
             }
         }
-        // Which cell covers each slot.
+        // The cells in each row, by their columns: as many entries as cells
+        // and rows they span, never the grid's rows × columns, which colspan
+        // can make a hundred thousand wide.
         let width = max(columnCount, cells.map(\.columns.upperBound).max() ?? 0)
-        var slots = [[Int?]](repeating: [Int?](repeating: nil, count: width), count: rows.count)
+        var lanes = [[(columns: Range<Int>, cell: Int)]](repeating: [], count: rows.count)
         for (index, cell) in cells.enumerated() {
-            for row in cell.rows where row < rows.count {
-                for column in cell.columns where slots[row][column] == nil { slots[row][column] = index }
-            }
+            for row in cell.rows where row < rows.count { lanes[row].append((cell.columns, index)) }
         }
-        /// The cells in the slots of `rows` × `columns`, top to bottom, left to right.
+        // Each row's cells from the left, with the furthest any of them reaches
+        // so far: a search from the right stops where nothing reaches back.
+        var reach = [[Int]](repeating: [], count: rows.count)
+        for row in lanes.indices {
+            lanes[row].sort { ($0.columns.lowerBound, $0.cell) < ($1.columns.lowerBound, $1.cell) }
+            var furthest = Int.min
+            reach[row] = lanes[row].map { furthest = max(furthest, $0.columns.upperBound); return furthest }
+        }
+        /// The cells reaching into `rows` × `columns`, top to bottom, left to
+        /// right. Cells overlap only in a table HTML calls an error, where one
+        /// is listed beside the cell over it too.
         func occupants(rows rowRange: Range<Int>, columns: Range<Int>) -> [Cell] {
-            var found: [Int] = []
+            var found: [Int] = [], seen = Set<Int>()
             for row in rowRange where row >= 0 && row < rows.count {
-                for column in columns where column >= 0 && column < width {
-                    if let index = slots[row][column], !found.contains(index) { found.append(index) }
+                let lane = lanes[row]
+                // The first cell starting at or after the range's end.
+                var low = 0, high = lane.count
+                while low < high {
+                    let middle = (low + high) / 2
+                    if lane[middle].columns.lowerBound < columns.upperBound { low = middle + 1 } else { high = middle }
                 }
+                var inRow: [Int] = []
+                var index = low - 1
+                while index >= 0, reach[row][index] > columns.lowerBound {
+                    if lane[index].columns.upperBound > columns.lowerBound { inRow.append(lane[index].cell) }
+                    index -= 1
+                }
+                for cell in inRow.reversed() where seen.insert(cell).inserted { found.append(cell) }
             }
             return found.map { cells[$0] }
         }
