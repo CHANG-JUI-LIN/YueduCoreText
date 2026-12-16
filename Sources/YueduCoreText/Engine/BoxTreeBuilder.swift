@@ -850,10 +850,11 @@ enum BoxTreeBuilder {
         return style
     }
 
+    /// `colspan`, from 1 to 1000 (HTML §4.9.11; WebKit `HTMLTableCellElement::colSpan`).
     private static func tableColspan(of node: ComputedStyleNode) -> Int {
         guard let raw = node.semanticElement?.attribute("colspan"),
               let value = Int(raw.trimmingCharacters(in: .whitespaces)) else { return 1 }
-        return max(1, value)
+        return min(max(1, value), 1000)
     }
 
     /// `rowspan`, from 1 to 65534. WebKit takes 0 as 1 (`HTMLTableCellElement::
@@ -939,6 +940,24 @@ enum BoxTreeBuilder {
         return max(own, kids) + extras
     }
 
+    /// A cell's narrowest border box: its longest unbreakable piece, never its
+    /// own width.
+    private static func tableCellMinContentWidth(of cell: BlockBox, available: CGFloat,
+                                                 config: BrowserLayoutConfig) -> CGFloat {
+        if let attachment = cell.imageAttachment {
+            return attachment.usedSize.width + horizontalExtras(of: cell.style, percentBase: available, config: config)
+        }
+        let env = FlexLayout.Environment(
+            rootFontSize: config.rootFontSize, textWritingMode: config.writingMode, sourceText: "",
+            fontResolver: config.fontResolver, cjkTypographyStyle: nil, fragmentHeight: nil,
+            viewportHeight: nil, viewportWidth: nil, viewport: nil)
+        let ownWidth = cell.style.width
+        cell.style.width = .auto
+        defer { cell.style.width = ownWidth }
+        return FlexLayout.minContentWidth(of: cell, containerWidth: available, env: env)
+            + horizontalExtras(of: cell.style, percentBase: available, config: config)
+    }
+
     /// Per-column max-content widths on the cell border-box basis (CSS 2.1
     /// §17.5.2.2 automatic layout). Single-column cells contribute their
     /// explicit width or their measured content width; spanning cells then
@@ -1017,13 +1036,23 @@ enum BoxTreeBuilder {
                 columns[index] = widest[index]
             } else if let element = elementKinds[index] {
                 // In a column a column element gave a length, a cell of no width
-                // of its own is as wide as the column: WebKit gives the column the
-                // larger of that width and the cell's min-content width, which is
-                // not measured here.
+                // of its own is as wide as the column.
                 kinds[index] = element
                 columns[index] = element == .fixed ? elementWidths[index] : widest[index]
             } else {
                 columns[index] = widest[index]
+            }
+        }
+        // A length never makes a column narrower than what its cells cannot
+        // break: WebKit's column is the larger of the two (`AutoTableLayout::
+        // recalcColumn`, `maxLogicalWidth = max(minLogicalWidth, width)`).
+        if kinds.contains(.fixed) {
+            for row in rows {
+                for cell in row.children where cell.tableColspan == 1 && cell.tableColumnIndex < columnCount {
+                    let index = cell.tableColumnIndex
+                    guard kinds[index] == .fixed else { continue }
+                    columns[index] = max(columns[index], tableCellMinContentWidth(of: cell, available: available, config: config))
+                }
             }
         }
         for entry in spanned.sorted(by: { $0.span < $1.span }) {

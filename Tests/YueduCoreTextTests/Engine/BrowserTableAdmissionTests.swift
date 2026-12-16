@@ -53,6 +53,20 @@ struct BrowserTableAdmissionTests {
         #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
+    /// A table's cells covering more rows together than the layout is sized
+    /// for, each spanning thousands of empty rows, keeps the chapter off the
+    /// engine; a long table of ordinary rows does not.
+    @Test func aGridBeyondTheBudgetIsRejected() {
+        let cells = String(repeating: "<td rowspan=\"5000\">S</td>", count: 300)
+        let empty = String(repeating: "<tr></tr>", count: 4999)
+        let huge = scan("<html><body><table><tr>\(cells)</tr>\(empty)</table></body></html>")
+        #expect(!huge.supported)
+        #expect(huge.unsupportedFeatures.contains(.table))
+        let rows = String(repeating: "<tr><td>A</td><td>B</td><td>C</td></tr>", count: 2000)
+        let long = scan("<html><body><table>\(rows)</table></body></html>")
+        #expect(long.supported, "\(long.unsupportedFeatures)")
+    }
+
     @Test func colspanZeroIsRejected() {
         let result = scan("<html><body><table><tr><td colspan=\"0\">A</td></tr></table></body></html>")
         #expect(!result.supported)

@@ -47,7 +47,7 @@ enum TableSupport {
             }
         }
         if display == .table {
-            guard !insideTable, writingMode == .horizontal else {
+            guard !insideTable, writingMode == .horizontal, withinGridBudget(node) else {
                 rejected = true
                 return
             }
@@ -116,6 +116,54 @@ enum TableSupport {
             // An element that is not displayed makes no box at all.
             return element.style.display == .none || roles.contains(element.style.display)
         }
+    }
+
+    /// The most row slots a table's cells may cover together, each cell as many
+    /// as the rows it spans: what the layout keeps per row of cells
+    /// (`CollapsedTableBorders`) grows with it. A table of ten thousand rows
+    /// and three columns covers thirty thousand.
+    static let maximumCoveredRowSlots = 1_000_000
+    /// The most columns a table may have: the layout keeps a width and a kind
+    /// per column. colspan="1000" on a hundred cells of one row makes this many.
+    static let maximumColumns = 100_000
+
+    /// Whether the table's grid is within the budget the layout is sized for.
+    /// Counted as `BoxTreeBuilder.assignTableGrid` places the cells: a span is
+    /// cut at its row group's end, colspan is 1 to 1000 and rowspan 1 to 65534.
+    private static func withinGridBudget(_ table: ComputedStyleNode) -> Bool {
+        func elements(_ node: ComputedStyleNode) -> [ComputedStyleNode] {
+            node.children.compactMap { if case .element(let element) = $0, element.style.display != .none { return element }; return nil }
+        }
+        var sections: [[ComputedStyleNode]] = [], bare: [ComputedStyleNode] = []
+        for child in elements(table) {
+            switch child.style.display {
+            case .tableRow: bare.append(child)
+            case .tableRowGroup, .tableHeaderGroup, .tableFooterGroup:
+                if !bare.isEmpty { sections.append(bare); bare = [] }
+                sections.append(elements(child).filter { $0.style.display == .tableRow })
+            default: continue
+            }
+        }
+        if !bare.isEmpty { sections.append(bare) }
+        var slots = 0
+        for rows in sections {
+            // The columns a row reaches: its own cells, beside the cells above it
+            // that span down into it.
+            var reaching: [(across: Int, through: Int)] = []
+            for (index, row) in rows.enumerated() {
+                reaching.removeAll { $0.through < index }
+                var columns = reaching.reduce(0) { $0 + $1.across }
+                for cell in elements(row) where cell.style.display == .tableCell {
+                    let across = min(max(1, integerAttribute("colspan", of: cell) ?? 1), 1000)
+                    let down = min(max(1, integerAttribute("rowspan", of: cell) ?? 1), 65534, rows.count - index)
+                    columns += across
+                    slots += down
+                    if down > 1 { reaching.append((across, index + down - 1)) }
+                }
+                guard columns <= maximumColumns, slots <= maximumCoveredRowSlots else { return false }
+            }
+        }
+        return true
     }
 
     private static func integerAttribute(_ name: String, of node: ComputedStyleNode) -> Int? {

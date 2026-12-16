@@ -158,6 +158,17 @@ struct BrowserTableCaptionColumnTests {
         #expect(try rect("ONLY", in: result).minX < 1)
     }
 
+    /// A length on a column, or on a cell, never makes the column narrower
+    /// than a word its cell cannot break.
+    @Test(arguments: [true, false]) func aFixedColumnIsAtLeastItsCellsLongestWord(onColumn: Bool) async throws {
+        let columns = onColumn ? "<col class=\"narrow\"/>" : ""
+        let first = onColumn ? "<td>UNBREAKABLEWORD</td>" : "<td class=\"narrow\">UNBREAKABLEWORD</td>"
+        let result = try await layout("<table>\(columns)<tr>\(first)<td class=\"w\">NEXT</td></tr></table>",
+                                      css: ".narrow { width: 10px; }")
+        let word = try rect("UNBREAKABLEWORD", in: result), next = try rect("NEXT", in: result)
+        #expect(next.minX >= word.maxX - 0.5, "\(word) \(next)")
+    }
+
     /// The table box keeps its own border and background; the captions are
     /// outside them.
     @Test func theTableBackgroundIsNotUnderItsCaption() async throws {

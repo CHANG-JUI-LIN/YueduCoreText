@@ -213,6 +213,32 @@ struct BrowserTableRowSpanTests {
         BrowserLayoutTestSupport.expectEachPageStartFindsItsPage(result.pages, sourceText: result.doc.lastSourceText)
     }
 
+    /// The page after a band's first holds nothing but the spanning cell's
+    /// text, which comes before the page before's in the source: it starts
+    /// where that page does, never before it.
+    @Test func aPageOfOnlyEarlierTextStartsWhereThePageBeforeDoes() async throws {
+        let result = try await layout(
+            "<table><tr><td rowspan=\"2\" class=\"w low\">LOW</td><td class=\"h\">TOP</td></tr>"
+                + "<tr><td class=\"h\"></td></tr></table>",
+            css: ".low { vertical-align: bottom; } td.h { height: 40px; }", height: 51)
+        let low = try #require(pageOf("LOW", in: result)), top = try #require(pageOf("TOP", in: result))
+        #expect(low > top)
+        let ranges = BrowserPageGeometry.buildPageRanges(result.pages, sourceText: result.doc.lastSourceText)
+        #expect(zip(ranges, ranges.dropFirst()).allSatisfy { $0.location <= $1.location }, "\(ranges)")
+        let source = result.doc.lastSourceText
+        #expect(BrowserPageGeometry.pageIndex(forCharOffset: ranges[top].location, ranges: ranges, sourceText: source) == top)
+    }
+
+    /// colspan is at most 1000, so a cell beside one spanning down from the
+    /// row above cannot push the grid past the integers.
+    @Test func aColspanBeyondAThousandIsAThousand() async throws {
+        let result = try await layout(
+            "<table><tr><td rowspan=\"2\">A</td><td>B</td></tr>"
+                + "<tr><td colspan=\"9223372036854775807\">HUGE</td></tr></table><p>END</p>")
+        #expect(pageOf("HUGE", in: result) != nil)
+        #expect(pageOf("END", in: result) != nil)
+    }
+
     /// A table thousands of columns wide by `colspan` places its cells and
     /// resolves its collapsed borders by cell, not by every column of every row.
     @Test func aTableThousandsOfColumnsWide() async throws {

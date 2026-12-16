@@ -55,9 +55,16 @@ public enum BrowserPageGeometry {
             }
         }
         walk(page.fragments)
-        // With nothing at or after the page before's start, the page holds only
-        // what that start passed, and starts where its source does.
-        if let minInOrder { minLocation = minInOrder }
+        if let minInOrder {
+            minLocation = minInOrder
+        } else if let previousStart, minLocation < ns.length {
+            // Nothing at or after the page before's start: the page holds only
+            // text that start passed (a cell spanning rows, its text drawn at the
+            // foot of a band beside an empty cell). It starts where the page
+            // before does, holding nothing of its own, so pages still start in
+            // order and that start still finds the page before.
+            return NSRange(location: previousStart, length: 0)
+        }
         guard maxEnd > minLocation else { return NSRange(location: minLocation, length: 0) }
         return NSRange(location: minLocation, length: maxEnd - minLocation)
     }
