@@ -911,10 +911,25 @@ enum InlineLayout {
     /// Removes leading whitespace from the first run of a line when the run's
     /// whitespace mode collapses spaces (normal/nowrap/preLine), and returns
     /// its advance in `line`, which the line's start leaves out.
+    ///
+    /// An inline box's start edge is no content: spaces after a box that opens the line
+    /// are at its start too, and its margin, padding and border stay there. The edges
+    /// before the spaces move right by the advance removed, so shifting the line back by
+    /// it puts them at the line's start and the text right after them.
     private static func trimLineLeadingWhitespace(from runs: inout [LineRun], line: CTLine, sourceText: String) -> CGFloat {
+        var edges = 0
+        let removed = trimLeadingWhitespace(from: &runs, edges: &edges, line: line, sourceText: sourceText)
+        for index in 0..<edges { runs[index].x += removed }
+        return removed
+    }
+
+    private static func trimLeadingWhitespace(from runs: inout [LineRun], edges: inout Int, line: CTLine,
+                                              sourceText: String) -> CGFloat {
         let ns = sourceText as NSString
         var removed: CGFloat = 0
-        while var first = runs.first {
+        while edges < runs.count {
+            var first = runs[edges]
+            if first.isDecorationEdge { edges += 1; continue }
             if first.isAtomicUnit { return removed }
             let mode = first.style.whiteSpace
             guard mode == .normal || mode == .nowrap || mode == .preLine else { return removed }
@@ -951,13 +966,13 @@ enum InlineLayout {
                     combined: first.combined,
                     inlineBlock: first.inlineBlock
                 )
-                first.inlineDecorations = runs[0].inlineDecorations
-                runs[0] = first
+                first.inlineDecorations = runs[edges].inlineDecorations
+                runs[edges] = first
                 return removed + spaceWidth
             }
             // The first run was entirely whitespace: drop it and re-check.
             removed += first.width
-            runs.removeFirst()
+            runs.remove(at: edges)
         }
         return removed
     }

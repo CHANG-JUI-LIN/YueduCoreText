@@ -69,7 +69,7 @@ struct InlineLineDecoration {
 struct LineRun {
     let sourceRange: NSRange
     let shapedRange: NSRange?
-    let x: CGFloat                    // left edge of the run within the line's content box
+    var x: CGFloat                    // left edge of the run within the line's content box
     let width: CGFloat
     let style: ComputedStyle
     let font: PlatformFont

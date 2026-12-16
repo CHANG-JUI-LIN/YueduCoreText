@@ -43,6 +43,24 @@ struct InlineMarginTests {
         return result
     }
 
+    @Test("spaces after a box that opens a line are removed; its margin and padding stay")
+    func spacesAfterABoxOpeningALineAreRemoved() async throws {
+        // CSS Text 3 §4.1.2: collapsible spaces at a line's start are removed, and a box's
+        // start edge is no content. The title picture of a chapter set as
+        // `<br/> <span class="img0"> <img/> </span>` kept the space after the span's margin.
+        let margin = try await layout("<p>aa<br/><span style='margin-left: 20px'> bb</span></p>")
+        #expect(abs(try rect("bb", in: margin).minX - 20) < 0.01)
+        let padding = try await layout(
+            "<p>aa<br/><span style='padding-left: 20px; background: #ccc'> bb</span></p>")
+        #expect(abs(try rect("bb", in: padding).minX - 20) < 0.01)
+        let fill = try #require(fills(padding.pages).first)
+        #expect(abs(fill.rect.rawValue.minX) < 0.01)
+        let source = padding.doc.lastSourceText as NSString
+        let shown = BrowserLayoutTestSupport.allTextFragments(padding.pages)
+            .filter { $0.rect.rawValue.minY > 1 }.map { source.substring(with: $0.sourceRange) }.joined()
+        #expect(shown == "bb")
+    }
+
     @Test("margins place the text where padding of the same size does, and paint nothing")
     func marginsTakeTheRoomPaddingTakes() async throws {
         let margins = try await layout("<p>aa<span style='margin-left: 20px; margin-right: 10px'>bb</span>cc</p>")
