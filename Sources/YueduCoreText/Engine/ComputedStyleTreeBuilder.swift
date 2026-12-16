@@ -79,6 +79,28 @@ enum StyleTreeChild {
 /// Reader-provided configuration that feeds computed styles: the root font size
 /// (rem base), the fallback text/background colors, and the config font family
 /// list. Layout stages read `renderWidth`/`renderHeight`/`contentInsets`.
+/// A rewrite of a chapter's text before layout: the reader's 繁簡轉換.
+///
+/// `convert` gets the body's text in one call: the text of each paragraph, forced line or
+/// other block, joined across inline elements so a conversion reads context (`复<b>制</b>`
+/// is one word), with a line feed between one and the next; a ruby annotation is one of
+/// its own and leaves its base text joined. The result is cut back into the text nodes.
+/// Every character must keep its UTF-16 width: reading positions, anchors and highlights
+/// are offsets into the text as written. A result of another length lays the chapter out
+/// as written and reports it through `BrowserLayoutConfig.onDiagnostic`.
+public struct BrowserTextConversion {
+    /// Names what `convert` does. A chapter evaluated under one conversion is reused only
+    /// for a configuration with a conversion of the same identifier
+    /// (`BrowserChapterEvaluation.accepts(_:)`): the closure itself cannot be compared.
+    public var identifier: String
+    public var convert: (String) -> String
+
+    public init(identifier: String, convert: @escaping (String) -> String) {
+        self.identifier = identifier
+        self.convert = convert
+    }
+}
+
 public struct BrowserLayoutConfig {
     public var renderWidth: CGFloat = 320     // body containing-block width (reader content width)
     public var renderHeight: CGFloat = 480    // page content height before page margins apply
@@ -103,13 +125,9 @@ public struct BrowserLayoutConfig {
     public var defaultTextAlignment: NSTextAlignment = .natural
     /// Optional consumer text attributes, applied before shaping without changing UTF-16 content.
     public var textTransform: ((NSMutableAttributedString) -> Void)? = nil
-    /// Rewrites the chapter's text as the reader shows it (繁簡轉換). The body's text nodes,
-    /// joined in document order so a conversion reads across inline elements (`复<b>制</b>`),
-    /// are passed in one string, and the result is cut back into the nodes. Every character
-    /// must keep its UTF-16 width: reading positions, anchors and highlights are offsets into
-    /// this text. A result of another length lays the chapter out as written and reports it
-    /// through `onDiagnostic`.
-    public var textConversion: ((String) -> String)? = nil
+    /// Rewrites the chapter's text as the reader shows it (繁簡轉換); `nil` lays it out as
+    /// written. Footnotes shown in place are converted with it too.
+    public var textConversion: BrowserTextConversion? = nil
     /// Opt-in local diagnostic sink. Contains CSS/geometry metadata, never chapter text.
     public var onDiagnostic: ((CSSFrontendDiagnostic) -> Void)? = nil
     /// CSS font-family resolver (embedded @font-face families). nil → UIFont(name:).
@@ -277,25 +295,52 @@ final class ComputedStyleTreeBuilder {
         return root
     }
 
+    /// Elements whose text runs on with the text around them, for `convertText`. Any other
+    /// element, a forced break or a picture among them, ends a run (`<p>恢复</p><p>制度</p>`
+    /// is two, where one string made 复制 a word). By tag, not by computed display: the
+    /// cascade has not run yet, and a phrase read in two parts only loses its context.
+    private static let textRunElements: Set<String> = [
+        "a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i",
+        "ins", "kbd", "mark", "nobr", "q", "rb", "ruby", "s", "samp", "small", "span", "strike",
+        "strong", "sub", "sup", "time", "tt", "u", "var",
+    ]
+
     /// Runs `textConversion` once over the body's text (`convertedText`).
     private func convertText(under body: Element) {
         guard let conversion = readerConfig.textConversion else { return }
-        var nodes: [TextNode] = []
+        var runs: [[TextNode]] = [[]]
+        var current = 0
+        func startRun() { runs.append([]); current = runs.count - 1 }
         func collect(_ element: Element) {
             for node in element.getChildNodes() {
                 if let text = node as? TextNode {
-                    nodes.append(text)
-                } else if let child = node as? Element {
+                    runs[current].append(text)
+                    continue
+                }
+                guard let child = node as? Element else { continue }
+                let tag = child.tagName().lowercased()
+                if tag == "rt" || tag == "rp" {
+                    // An annotation reads alone; the base text either side runs on.
+                    let base = current
+                    startRun()
                     collect(child)
+                    current = base
+                } else if Self.textRunElements.contains(tag) {
+                    collect(child)
+                } else {
+                    startRun()
+                    collect(child)
+                    startRun()
                 }
             }
         }
         collect(body)
-        let originals = nodes.map { $0.getWholeText() as NSString }
-        let joined = originals.map { $0 as String }.joined()
+        runs.removeAll { $0.isEmpty }
+        let originals = runs.map { $0.map { $0.getWholeText() as NSString } }
+        let joined = originals.map { $0.map { $0 as String }.joined() }.joined(separator: "\n")
         let length = (joined as NSString).length
         guard length > 0 else { return }
-        let converted = conversion(joined) as NSString
+        let converted = conversion.convert(joined) as NSString
         guard converted.length == length else {
             readerConfig.onDiagnostic?(CSSFrontendDiagnostic(
                 stage: .ingestion, stylesheet: nil, semanticPath: nil, property: nil,
@@ -303,10 +348,13 @@ final class ComputedStyleTreeBuilder {
             return
         }
         var location = 0
-        for (node, original) in zip(nodes, originals) {
-            convertedText[ObjectIdentifier(node)] = converted.substring(
-                with: NSRange(location: location, length: original.length))
-            location += original.length
+        for (nodes, texts) in zip(runs, originals) {
+            for (node, original) in zip(nodes, texts) {
+                convertedText[ObjectIdentifier(node)] = converted.substring(
+                    with: NSRange(location: location, length: original.length))
+                location += original.length
+            }
+            location += 1  // the line feed between runs
         }
     }
 

@@ -67,6 +67,7 @@ final class CurrentCSSFrontend: CSSFrontend {
             return tree
         }
         let footnotes = BrowserLayoutDocument.collectFootnotes(in: parsed.document)
+            .mapValues { config.textConversion?.convert($0) ?? $0 }
 
         var result = CSSFrontendResult(
             rootNode: rootNode,

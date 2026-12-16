@@ -168,13 +168,16 @@ extension BrowserLayoutConfig {
         let defaultTextAlignment: NSTextAlignment
         /// Logical properties resolve to physical sides by writing mode.
         let writingMode: ReaderWritingMode
+        /// The style tree holds the converted text.
+        let textConversion: String?
     }
 
     var cascadeInputs: CascadeInputs {
         CascadeInputs(rootFontSize: rootFontSize, fontFamilies: fontFamilies, textColor: textColor,
                       backgroundColor: backgroundColor, lineHeight: lineHeight, lineSpacing: lineSpacing,
                       paragraphSpacing: paragraphSpacing, letterSpacing: letterSpacing, isBold: isBold,
-                      defaultTextAlignment: defaultTextAlignment, writingMode: writingMode)
+                      defaultTextAlignment: defaultTextAlignment, writingMode: writingMode,
+                      textConversion: textConversion?.identifier)
     }
 }
 
