@@ -594,7 +594,7 @@ enum FlexLayout {
     }
 }
 
-private extension Character {
+extension Character {
     /// Han, kana, hangul and their full-width punctuation: a line may break
     /// before and after each (UAX #14 class ID and its neighbours).
     var breaksOnEitherSide: Bool {

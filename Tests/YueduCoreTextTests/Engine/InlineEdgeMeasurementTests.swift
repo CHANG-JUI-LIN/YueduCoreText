@@ -2,10 +2,11 @@ import Testing
 import UIKit
 @testable import YueduCoreText
 
-/// A shrink-to-fit box measures an inline box's padding and border as the room they take
-/// on the line. It measured the edges' placeholder characters as text instead, so a
-/// float holding a padded label came out narrower or wider than its line.
-@Suite("Inline box edges in intrinsic widths")
+/// An inline box's padding and border edges: a shrink-to-fit box measures them as the room
+/// they take on the line (it measured their placeholder characters as text, so a float
+/// holding a padded label came out narrower or wider than its line), and an edge inside a
+/// word opens no line break (U+FFFC is a break opportunity).
+@Suite("Inline box edges")
 @MainActor
 struct InlineEdgeMeasurementTests {
     private func floatWidth(_ span: String) async throws -> CGFloat {
@@ -33,5 +34,27 @@ struct InlineEdgeMeasurementTests {
         let bordered = try await floatWidth("<span style='border-left: 5px solid red; padding-right: 3px'>abc</span>")
         #expect(abs(padded - plain - 24) < 0.5)
         #expect(abs(bordered - plain - 8) < 0.5)
+    }
+
+    @Test("a padded box inside a word moves to the next line with the word, and one after a space does not")
+    func edgeInsideAWordOpensNoBreak() async throws {
+        let css = ["body, p { margin: 0; font-size: 20px; line-height: 30px; }"]
+        let wide = try await BrowserLayoutTestSupport.layout("<p>xx foo</p>", cssTexts: css)
+        // Room for "xx foo" and not for the "bar" that follows it.
+        let width = try #require(BrowserLayoutTestSupport.fragment("foo", in: wide)).rect.rawValue.maxX + 5
+        let word = try await BrowserLayoutTestSupport.layout(
+            "<p style='width: \(width)px'>xx foo<span style='padding-left: 4px'>bar</span></p>", cssTexts: css)
+        let foo = try #require(BrowserLayoutTestSupport.fragment("foo", in: word)).rect.rawValue
+        let bar = try #require(BrowserLayoutTestSupport.fragment("bar", in: word)).rect.rawValue
+        let xx = try #require(BrowserLayoutTestSupport.fragment("xx", in: word)).rect.rawValue
+        #expect(foo.minY > xx.minY + 1)
+        #expect(abs(foo.minY - bar.minY) < 0.01)
+        let spaced = try await BrowserLayoutTestSupport.layout(
+            "<p style='width: \(width)px'>xx foo <span style='padding-left: 4px'>bar</span></p>", cssTexts: css)
+        let foo2 = try #require(BrowserLayoutTestSupport.fragment("foo", in: spaced)).rect.rawValue
+        let bar2 = try #require(BrowserLayoutTestSupport.fragment("bar", in: spaced)).rect.rawValue
+        let xx2 = try #require(BrowserLayoutTestSupport.fragment("xx", in: spaced)).rect.rawValue
+        #expect(abs(foo2.minY - xx2.minY) < 0.01)
+        #expect(bar2.minY > foo2.minY + 1)
     }
 }

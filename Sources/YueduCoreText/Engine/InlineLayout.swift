@@ -135,17 +135,18 @@ enum InlineLayout {
         var measuredCombined: [Int: CombinedUprightBox] = [:]
         var rubyDelegateBoxes: [RubyRunDelegateBox] = []
         for (index, run) in runs.enumerated() {
+            let edgeText = run.decorationEdge == nil ? nil : shapedEdge(at: index, in: runs)
             runAttributedStart.append(attributedCursor)
-            runShapedLength.append(shapedLength(of: run))
-            if let isStart = run.decorationEdge {
+            runShapedLength.append(edgeText.map { ($0 as NSString).length } ?? shapedLength(of: run))
+            if let isStart = run.decorationEdge, let edgeText {
                 let width = edgeAdvance(run.style, isStart: isStart, context: context)
                 let box = AtomicInlineBox(width: width, ascent: 0, descent: 0)
                 delegateBoxes.append(box)
                 var callbacks = AtomicInlineBox.callbacks
                 let delegate = CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(box).toOpaque())
-                let edge = NSMutableAttributedString(string: run.text, attributes: [.font: resolveFont(run.style)])
+                let edge = NSMutableAttributedString(string: edgeText, attributes: [.font: resolveFont(run.style)])
                 edge.addAttribute(kCTRunDelegateAttributeName as NSAttributedString.Key,
-                    value: delegate as Any, range: NSRange(location: isStart ? 0 : 1, length: 1))
+                    value: delegate as Any, range: (edgeText as NSString).range(of: "\u{FFFC}"))
                 attributed.append(edge)
             } else if let unit = run.ruby {
                 let ruby = RubyInlineLayout.measure(unit: unit, fontResolver: fontResolver, fonts: fonts,
@@ -1209,6 +1210,45 @@ enum InlineLayout {
         case .center: return slack / 2
         case .right: return slack
         default: return 0
+        }
+    }
+
+    /// An inline box's edge as it is shaped. U+FFFC holds its border and padding; a
+    /// word joiner (U+2060) ties it to the box's own text so it never stands alone on a line.
+    /// U+FFFC is a break opportunity on its other side as well, so that side is joined too
+    /// when the text on either side of the edge has none between them: `foo<span>bar</span>`
+    /// is one word whatever the span's margin. Whitespace, CJK text, a dash, a picture or
+    /// an inline-block beside the edge keep the opportunity.
+    private static func shapedEdge(at index: Int, in runs: [InlineRun]) -> String {
+        let isStart = runs[index].decorationEdge == true
+        /// The text next to the edge's run of edges: `nil` at the paragraph's end, or where
+        /// a line may break anyway.
+        func neighbour(_ step: Int) -> Character? {
+            var cursor = index + step
+            while runs.indices.contains(cursor) {
+                let run = runs[cursor]
+                cursor += step
+                if run.decorationEdge != nil { continue }
+                if run.isHardBreak || run.isAtomicUnit { return nil }
+                let text = run.shapedText
+                guard let character = step < 0 ? text.last : text.first else { continue }
+                return character
+            }
+            return nil
+        }
+        func opensBreak(_ character: Character) -> Bool {
+            character.isWhitespace || character == "\u{200B}" || character.breaksOnEitherSide
+        }
+        let joined: Bool
+        if let before = neighbour(-1), let after = neighbour(1) {
+            joined = !opensBreak(before) && !opensBreak(after) && !"-\u{2010}\u{2013}\u{2014}".contains(before)
+        } else {
+            joined = false
+        }
+        switch (isStart, joined) {
+        case (_, true): return "\u{2060}\u{FFFC}\u{2060}"
+        case (true, false): return "\u{FFFC}\u{2060}"
+        case (false, false): return "\u{2060}\u{FFFC}"
         }
     }
 
