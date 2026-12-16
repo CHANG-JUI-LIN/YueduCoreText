@@ -190,4 +190,29 @@ struct BrowserTableRowSpanTests {
         for text in ["S1", "S6", "R1", "R8", "END"] { #expect(pageOf(text, in: result) != nil, "\(text)") }
         BrowserLayoutTestSupport.expectEachPageStartFindsItsPage(result.pages, sourceText: result.doc.lastSourceText)
     }
+
+    /// The same band in the middle of its row group, a row above it and a row
+    /// below: the band's rows are the ones walked side by side, counted from
+    /// where it starts in the group.
+    @Test func aTallBandInTheMiddleOfItsRowGroup() async throws {
+        var rows = "<tr><td class=\"w\">ABOVE</td><td>A2</td></tr>"
+        // The spanning cell is taller than its rows: the last of them sits
+        // beside its lower lines, on a page before its last one.
+        let lines = (1...14).map { "S\($0)" }.joined(separator: "<br/>")
+        rows += "<tr><td rowspan=\"8\" class=\"w\">\(lines)</td><td>R1</td></tr>"
+        for index in 2...8 { rows += "<tr><td>R\(index)</td></tr>" }
+        rows += "<tr><td class=\"w\">BELOW</td><td>B2</td></tr>"
+        let result = try await layout("<table><tbody>\(rows)</tbody></table><p>END</p>", height: 60)
+        for page in result.pages {
+            for text in BrowserLayoutTestSupport.allTextFragments([page]) {
+                #expect(text.rect.rawValue.minY >= -0.5 && text.rect.rawValue.maxY <= 60.5, "\(text.rect)")
+            }
+        }
+        let r8 = try #require(pageOf("R8", in: result)), below = try #require(pageOf("BELOW", in: result))
+        #expect(r8 < (pageOf("S14", in: result) ?? 0))
+        let s14 = try #require(pageOf("S14", in: result))
+        #expect(below >= s14)
+        for text in ["ABOVE", "S1", "R1", "B2", "END"] { #expect(pageOf(text, in: result) != nil, "\(text)") }
+        BrowserLayoutTestSupport.expectEachPageStartFindsItsPage(result.pages, sourceText: result.doc.lastSourceText)
+    }
 }

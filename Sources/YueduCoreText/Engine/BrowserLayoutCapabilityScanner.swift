@@ -206,8 +206,8 @@ public enum BrowserLayoutCapabilityScanner {
         if k == "display" {
             // A flex container is admitted by what it holds (`FlexSupport`).
             if v.contains("grid") { return .unknownBlockDisplay }
-            // Table roles are admitted structurally by TableSupport; the column,
-            // caption and inline-table roles are not in the subset.
+            // Table roles are admitted structurally by TableSupport (an
+            // inline-table only around plain content).
             if v.contains("table"), !TableSupport.supportedDisplayValues.contains(v) { return .table }
         }
         // Flex containers are laid out (`FlexLayout`) and admitted by what
