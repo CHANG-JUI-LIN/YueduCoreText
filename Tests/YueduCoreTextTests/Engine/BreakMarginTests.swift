@@ -103,6 +103,46 @@ struct BreakMarginTests {
         #expect(abs(top) < 0.5, "the text starts \(top)pt down")
     }
 
+    @Test("the margin before an empty box that opens a chapter goes with the leading margin")
+    func leadingMarginBeforeEmptyBoxIsDiscarded() async throws {
+        // A 210pt margin would leave the first page empty; it is discarded like any
+        // leading margin, and the 10pt box keeps its height above the text.
+        let pages = try await pages("<div style='margin-top: 210px; height: 10px'></div><p>正文。</p>",
+                                    css: "p { margin: 0; }")
+        let first = try #require(pages.first)
+        let text = try #require(BrowserLayoutTestSupport.allTextFragments([first]).first)
+        #expect(abs(text.rect.minY - 10) < 0.5, "the text starts \(text.rect.minY)pt down")
+    }
+
+    @Test("every page one step carries the walk over is delivered")
+    func pagesCarriedOverAreDelivered() async throws {
+        // The empty box runs over two whole pages; the session used to hand out the
+        // first and skip the next.
+        let pages = try await pages("<p>甲。</p><div style='height: 550px'></div><p>乙。</p>", css: "p { margin: 0; }")
+        #expect(pages.map(\.index) == Array(0..<pages.count))
+        #expect(pages.count == 3)
+    }
+
+    @Test("a margin taller than a page ends at the break")
+    func marginTallerThanAPageEndsAtTheBreak() async throws {
+        // 500pt of margin under the first paragraph: the second starts the next page,
+        // with no empty page between.
+        let top = try await secondPageTop("<p style='margin-bottom: 500px'>甲。</p><p>乙。</p>",
+                                          css: "p { margin: 0; }")
+        #expect(abs(top) < 0.5, "the text starts \(top)pt down")
+    }
+
+    @Test("an absolutely positioned box ending below the page leaves the text after it on the page")
+    func absoluteBoxEndDoesNotMoveTheText() async throws {
+        let pages = try await pages("""
+            <div style='position: relative'><div style='position: absolute; top: 0; left: 0; width: 100px; \
+            height: 220px; background: url(a.png)'></div><p>正文。</p></div>
+            """, css: "p { margin: 0; }")
+        let text = try #require(BrowserLayoutTestSupport.allTextFragments(pages).first)
+        #expect(text.rect.minY >= 0 && text.rect.maxY <= Self.page.height)
+        #expect(pages.first.map { BrowserLayoutTestSupport.allTextFragments([$0]).count } == 1)
+    }
+
     @Test("a box of fixed height keeps the margin of its last child inside")
     func fixedHeightBoxKeepsItsChildsMargin() async throws {
         // The child's margin does not leave a box whose height is set, so nothing adjoins

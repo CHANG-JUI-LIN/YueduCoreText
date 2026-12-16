@@ -60,7 +60,7 @@ public enum DisplayListDrawer {
                     // shows in the part of its painting area being drawn.
                     context.clip(to: tiling.clip)
                     let dirty = context.boundingBoxOfClipPath
-                    for tile in tiling.tiles(in: dirty) { image.draw(in: tile) }
+                    tiling.forEachTile(in: dirty) { image.draw(in: $0) }
                 } else if let image = i.image {
                     image.draw(in: i.rect.rawValue)
                 } else {
@@ -97,7 +97,7 @@ public enum DisplayListDrawer {
             context.clip(to: clip)
         }
         let dirty = context.boundingBoxOfClipPath
-        for tile in tiling.tiles(in: dirty) { image.draw(in: tile) }
+        tiling.forEachTile(in: dirty) { image.draw(in: $0) }
         context.restoreGState()
         if item.hasVisibleBorder { drawFill(part(color: .clear, borders: true), sideOrder: sideOrder, in: context) }
     }

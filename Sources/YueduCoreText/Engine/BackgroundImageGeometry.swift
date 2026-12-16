@@ -23,18 +23,27 @@ public struct BackgroundTiling: Equatable, Sendable {
                          clip: clip.offsetBy(dx: dx, dy: dy))
     }
 
-    /// The most tiles `tiles(in:)` returns. A size an author made vanishingly
-    /// small (`background-size: 0.0001px`) would otherwise ask for more tiles
-    /// than memory holds, or than an `Int` counts; such a layer draws nothing.
-    public static let maximumTileCount = 16_384
+    /// The most tiles one layer draws. Only a size an author made vanishingly
+    /// small reaches it (a 1pt tile over a 1024 × 1024 area is a million); such
+    /// a layer draws nothing, rather than count more tiles than an `Int` holds
+    /// or walk them for minutes.
+    public static let maximumTileCount = 1 << 20
 
     /// Every tile that shows inside `bounds` (the painting area when nil), in
     /// reading order. Tiles are whole: one that crosses the edge is returned
     /// unclipped, for the caller to clip. Empty when more than
     /// `maximumTileCount` would show.
     public func tiles(in bounds: CGRect? = nil) -> [CGRect] {
+        var result: [CGRect] = []
+        forEachTile(in: bounds) { result.append($0) }
+        return result
+    }
+
+    /// `tiles(in:)` one at a time, without collecting them: what a drawing pass
+    /// uses, for a dense texture over a page is tens of thousands of tiles.
+    public func forEachTile(in bounds: CGRect? = nil, _ body: (CGRect) -> Void) {
         let visible = (bounds ?? clip).intersection(clip)
-        guard !visible.isNull, visible.width > 0, visible.height > 0, tile.width > 0, tile.height > 0 else { return [] }
+        guard !visible.isNull, visible.width > 0, visible.height > 0, tile.width > 0, tile.height > 0 else { return }
         func steps(_ repeats: Bool, origin: CGFloat, size: CGFloat, from: CGFloat, to: CGFloat) -> ClosedRange<Int>? {
             guard repeats else { return origin < to && origin + size > from ? 0...0 : nil }
             // Counted in floating point first: only a bounded range becomes `Int`.
@@ -46,15 +55,12 @@ public struct BackgroundTiling: Equatable, Sendable {
         }
         guard let columns = steps(repeatsX, origin: tile.minX, size: tile.width, from: visible.minX, to: visible.maxX),
               let rows = steps(repeatsY, origin: tile.minY, size: tile.height, from: visible.minY, to: visible.maxY),
-              columns.count * rows.count <= Self.maximumTileCount else { return [] }
-        var result: [CGRect] = []
-        result.reserveCapacity(columns.count * rows.count)
+              columns.count * rows.count <= Self.maximumTileCount else { return }
         for row in rows {
             for column in columns {
-                result.append(tile.offsetBy(dx: CGFloat(column) * tile.width, dy: CGFloat(row) * tile.height))
+                body(tile.offsetBy(dx: CGFloat(column) * tile.width, dy: CGFloat(row) * tile.height))
             }
         }
-        return result
     }
 }
 

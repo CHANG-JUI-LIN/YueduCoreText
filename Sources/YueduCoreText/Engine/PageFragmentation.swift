@@ -377,6 +377,9 @@ struct PageWalker {
     struct StepFillEnd {
         let nodeID: Int
         let originalEndY: CGFloat
+        /// The box is absolutely positioned, or inside one: out of the flow the
+        /// page cursor follows.
+        var isOutOfFlow = false
     }
 
     struct StepImage {
@@ -451,6 +454,10 @@ struct PageWalker {
     private(set) var currentIndex = 0
     private(set) var currentPage: [Fragment] = []
     private(set) var completedPages: [PageFragments] = []
+    /// Pages completed but not yet returned by `layoutNextPage()`: one step can
+    /// carry the walk over several pages (a box of fixed height with nothing in
+    /// it, a margin taller than a page), and each of them is still a page.
+    private var undeliveredPages: [PageFragments] = []
     /// Accumulated block-axis displacement for content not yet placed.
     ///
     /// Pagination relocates a fragment that would straddle a page boundary to
@@ -512,26 +519,18 @@ struct PageWalker {
     /// `currentPage[i]`'s line, or nil for a block decoration, which spans lines.
     private var currentPageLineSerials: [Int?] = []
 
-    /// Block-start margin adjoining the next content to be placed: the sum of
-    /// the block-start margins of the boxes entered since the last emitted
-    /// fragment, seeded with the root's own (collapsed) block-start margin.
+    /// The margins walked since the last placed step: the block-start margin of
+    /// each box entered and the block-end margin of each box ended, seeded with
+    /// the root's own (collapsed) block-start margin. The most a break can
+    /// discard; `adjoiningExtents` says how much of it lies on the new page.
     ///
-    /// Only margins are accumulated — border and padding are deliberately
-    /// excluded, because only margins are discardable at a break. Where a
-    /// sibling margin collapsed to the PREVIOUS box's larger block-end margin,
-    /// this under-counts, which is the safe direction: it can leave a gap but
-    /// never eats a box's border or padding.
-    private var adjoiningBlockStartMargin: CGFloat
-    /// Block-end margin of the box that ended last since the last emitted
-    /// fragment. `BlockLayout` has already folded into it the margin of a last
-    /// child that leaves through its end (CSS 2.1 §8.3.1), so it is the margin
-    /// under the previous content. It adjoins a break as much as the next box's
-    /// block-start margin does, and collapses with it: the margin a break
-    /// discards is the larger of the two. Without it, a page after a break began
-    /// with the gap the previous box left under itself: a paragraph styled
-    /// `margin: 0 0 1em`, or `hr.transition` (yesteryear), whose margin went
-    /// unseen only while the hr drew nothing.
-    private var adjoiningBlockEndMargin: CGFloat = 0
+    /// Both sides count: a page after a break began with the gap the previous
+    /// box left under itself when only the next box's block-start margin was
+    /// discarded (a paragraph styled `margin: 0 0 1em`, or yesteryear's
+    /// `hr.transition`, whose margin went unseen only while the hr drew
+    /// nothing). Collapsed margins are counted more than once, so this can
+    /// exceed the gap; the extents bound the discard to the gap itself.
+    private var adjoiningMargin: CGFloat
     /// What lies between the margins walked since the last placed step, in
     /// document order and walker document coordinates (before `flowShift`): the
     /// block-start border and padding of each box entered, and the whole extent
@@ -598,7 +597,7 @@ struct PageWalker {
         }
         // The root's block-start margin is the margin adjoining the first
         // content; page 0 is `flowStart`, so it is retained there.
-        self.adjoiningBlockStartMargin = rootBlockStartInset
+        self.adjoiningMargin = rootBlockStartInset
         // `BlockLayout` resolves the root content width after subtracting its
         // physical left/right margin, border and padding. Fragmentation must
         // place that already-resolved content box at the matching physical
@@ -911,7 +910,7 @@ struct PageWalker {
                 // nothing emitted between them.
                 var childFrame = Self.makeFrame(child, contentOrigin: childOrigin, parentRotation: parent.rotation)
                 if !child.isAbsolutelyPositioned {
-                    adjoiningBlockStartMargin += LogicalGeometry.blockStart(edge: child.margins, mode: writingMode)
+                    adjoiningMargin += LogicalGeometry.blockStart(edge: child.margins, mode: writingMode)
                     let opening = LogicalGeometry.blockStart(edge: child.borders, mode: writingMode)
                         + LogicalGeometry.blockStart(edge: child.padding, mode: writingMode)
                     if !isContinuous, opening > 0 {
@@ -1169,7 +1168,8 @@ struct PageWalker {
                 let frame = stack[index]
                 return .fillEnd(StepFillEnd(
                     nodeID: frame.box.debugNodeID,
-                    originalEndY: frame.borderY + frame.box.frame.height
+                    originalEndY: frame.borderY + frame.box.frame.height,
+                    isOutOfFlow: stack[...index].contains { $0.box.isAbsolutelyPositioned }
                 ))
             }
             if let float = besideFloat?.inside, float == ObjectIdentifier(stack[index].box) {
@@ -1177,20 +1177,12 @@ struct PageWalker {
             }
             let ended = stack[index].box
             if !ended.isAbsolutelyPositioned, !ended.isFloated {
-                let margin = max(0, LogicalGeometry.blockEnd(edge: ended.margins, mode: writingMode))
-                if ended.frame.height > 0.001 {
+                adjoiningMargin += max(0, LogicalGeometry.blockEnd(edge: ended.margins, mode: writingMode))
+                if !isContinuous, ended.frame.height > 0.001 {
                     // Its own extent (content, border, padding, or a height it drew
-                    // nothing in) lies between every margin seen before it and what
-                    // follows it.
-                    adjoiningBlockStartMargin = 0
-                    adjoiningBlockEndMargin = margin
-                    if !isContinuous {
-                        let start = stack[index].borderY
-                        adjoiningExtents.append((start, start + ended.frame.height))
-                    }
-                } else {
-                    // A box of no extent: the margins on both sides of it adjoin.
-                    adjoiningBlockEndMargin = max(adjoiningBlockEndMargin, margin)
+                    // nothing in) lies between the margins before it and after it.
+                    let start = stack[index].borderY
+                    adjoiningExtents.append((start, start + ended.frame.height))
                 }
             }
             stack.removeLast()
@@ -1335,6 +1327,7 @@ struct PageWalker {
     /// Where the margins were not what left the page empty — a box of fixed height painted
     /// with a background — the page stays as it was.
     mutating func layoutNextPage() -> PageFragments? {
+        if !undeliveredPages.isEmpty { return undeliveredPages.removeFirst() }
         while let step = nextStep() {
             guard let page = place(step) else { continue }
             if page.index == 0, keepsLeadingMargin, !Self.hasInk(page.fragments) {
@@ -1401,7 +1394,7 @@ struct PageWalker {
             }
             let page = PageFragments(index: currentIndex, pageRect: pageRect, fragments: currentPage)
             completedPages.append(page)
-            flushed = flushed ?? page
+            if flushed == nil { flushed = page } else { undeliveredPages.append(page) }
             currentIndex += 1
             currentPage = []
             currentPageLineSerials = []
@@ -1431,13 +1424,19 @@ struct PageWalker {
     ///   (`adjoiningExtents`), so border/padding are never eaten and content
     ///   never rises above the page top.
     private mutating func discardMarginAdjoiningBreak(_ blockStart: CGFloat, target: Int) -> CGFloat {
-        let margin = max(adjoiningBlockStartMargin, adjoiningBlockEndMargin)
+        guard target == currentIndex, discardsAdjoiningMargin else {
+            forgetAdjoiningMargin()
+            return blockStart
+        }
+        return discardAdjoiningMargin(blockStart, pageTop: CGFloat(target) * pageHeight)
+    }
+
+    /// Discards the margins walked since the last placed step that lie between
+    /// `pageTop` and `blockStart`, and starts counting again.
+    private mutating func discardAdjoiningMargin(_ blockStart: CGFloat, pageTop: CGFloat) -> CGFloat {
+        let margin = adjoiningMargin
         let extents = adjoiningExtents
-        adjoiningBlockStartMargin = 0
-        adjoiningBlockEndMargin = 0
-        adjoiningExtents.removeAll(keepingCapacity: true)
-        guard target == currentIndex, discardsAdjoiningMargin else { return blockStart }
-        let pageTop = CGFloat(target) * pageHeight
+        forgetAdjoiningMargin()
         // The margin adjoining the break ends where the first border, padding or
         // box reaching onto this page begins (the page top, for one cut by the
         // break).
@@ -1451,6 +1450,11 @@ struct PageWalker {
         // up with it — same mechanism as any other displacement.
         flowShift -= discard
         return blockStart - discard
+    }
+
+    private mutating func forgetAdjoiningMargin() {
+        adjoiningMargin = 0
+        adjoiningExtents.removeAll(keepingCapacity: true)
     }
 
     /// Whether the page in progress discards the margin adjoining its next content: it was
@@ -1468,9 +1472,19 @@ struct PageWalker {
     /// before the content picks its page. Discarded only once the page was picked, a margin
     /// taller than the room left carried the content onto the next page first, and this
     /// one was emitted with nothing on it.
+    ///
+    /// Content that margins carry past the page in progress starts after a break at that
+    /// page's end, and the margins on the far side of it are discarded from the next page's
+    /// top. Discarded only once the page was picked, a margin taller than a page carried the
+    /// content over whole pages that held nothing.
     private mutating func discardMarginBeforeChoosingPage(_ blockStart: CGFloat) {
-        guard discardsAdjoiningMargin else { return }
-        _ = discardMarginAdjoiningBreak(blockStart, target: currentIndex)
+        if discardsAdjoiningMargin {
+            _ = discardMarginAdjoiningBreak(blockStart, target: currentIndex)
+            return
+        }
+        let nextPageTop = CGFloat(currentIndex + 1) * pageHeight
+        guard !isContinuous, blockStart > nextPageTop + 0.001 else { return }
+        _ = discardAdjoiningMargin(blockStart, pageTop: nextPageTop)
     }
 
     private mutating func placeInlineLineStart(_ step: StepInlineLineStart) -> PageFragments? {
@@ -1736,7 +1750,10 @@ struct PageWalker {
             decorations.map(\.startY).max() ?? 0,
             step.originalEndY + flowShift
         )
-        let finalPage = max(0, Int(floor((finalEndY - 0.001) / pageHeight)))
+        // An absolutely positioned box ends where the flow has not reached: its
+        // slice ends with the page in progress, or the cursor would carry the
+        // content after it onto a later page above its own position.
+        let finalPage = step.isOutOfFlow ? currentIndex : max(0, Int(floor((finalEndY - 0.001) / pageHeight)))
         let flushed = advanceToPage(finalPage)
         for decoration in decorations {
             upsertDecorationFragment(
@@ -1853,11 +1870,14 @@ struct PageWalker {
             // The box as laid out, unbroken, from where its first slice starts.
             let step = decoration.step
             func width(_ edge: BorderEdge) -> CGFloat { edge.isVisible ? edge.width : 0 }
+            // The last slice knows where the box ended after the breaks moved what is
+            // in it; the others take its height as laid out.
+            let height = isLast ? endY - decoration.startY : step.rect.height
             let top = width(step.borderTop), bottom = width(step.borderBottom)
             let left = width(step.borderLeft), right = width(step.borderRight)
             fragment.backgroundArea = canvasRect(forDocument: DocumentRect(rawValue: CGRect(
                 x: step.rect.minX + left, y: decoration.startY + top,
-                width: step.rect.width - left - right, height: step.rect.height - top - bottom
+                width: step.rect.width - left - right, height: height - top - bottom
             )), pageIndex: pageIndex)
         }
         fragment.paintTransform = pageTransform(

@@ -171,8 +171,34 @@ struct BoxBackgroundTests {
         let tiling = BackgroundTiling(tile: CGRect(x: 0, y: 0, width: 1e-8, height: 1e-8), repeatsX: true,
                                       repeatsY: true, clip: CGRect(x: 0, y: 0, width: 100, height: 100))
         #expect(tiling.tiles().isEmpty)
-        let fine = BackgroundTiling(tile: CGRect(x: 0, y: 0, width: 1, height: 1), repeatsX: true,
-                                    repeatsY: true, clip: CGRect(x: 0, y: 0, width: 100, height: 100))
-        #expect(fine.tiles().count == 10_000)
+        // A dense texture over a whole page is drawn, all twenty thousand tiles of it.
+        let texture = BackgroundTiling(tile: CGRect(x: 0, y: 0, width: 4, height: 4), repeatsX: true,
+                                       repeatsY: true, clip: CGRect(x: 0, y: 0, width: 390, height: 844))
+        var count = 0
+        texture.forEachTile { _ in count += 1 }
+        #expect(count == 98 * 211)
+        #expect(texture.tiles().count == count)
+    }
+
+    /// A length beyond WebKit's largest is clamped to it, as a browser clamps it.
+    @Test func hugeLengthsAreClamped() {
+        #expect(CSSLengthResolver.resolve(.px(1e24), emBase: 16, remBase: 16, percentBase: 0) == 33_554_431)
+        #expect(CSSLengthResolver.resolve(.px(-1e24), emBase: 16, remBase: 16, percentBase: 0) == -33_554_431)
+        #expect(CSSLengthResolver.resolve(.px(.nan), emBase: 16, remBase: 16, percentBase: 0) == nil)
+    }
+
+    /// The last slice of a box is positioned in the box as it ended: here the break
+    /// discards 30pt of margin inside it, and its bottom image stays in view.
+    @Test func lastSliceIsPositionedInTheBoxAsItEnded() async throws {
+        let css = "body { margin: 0 } p { margin: 0 } .c { background: url(a.png) no-repeat left bottom }"
+        let layout = try await BrowserLayoutTestSupport.layout(
+            #"<html><body><div class="c"><p style="height: 170px; margin-bottom: 60px">a</p><p style="height: 30px">b</p></div></body></html>"#,
+            cssTexts: [css], height: 200, imageLoader: Self.loader)
+        let slices = Self.paintedBackgrounds(layout.pages)
+        try #require(slices.count == 2)
+        #expect(slices[0].backgroundTiling?.tiles().isEmpty == true)
+        let last = try #require(slices[1].backgroundTiling)
+        #expect(last.tiles().count == 1)
+        #expect(abs(last.tile.maxY - slices[1].rect.rawValue.maxY) < 0.01)
     }
 }
