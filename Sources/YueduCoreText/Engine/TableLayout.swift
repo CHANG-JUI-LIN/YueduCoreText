@@ -126,6 +126,7 @@ enum TableLayout {
                         viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport
                     )
                     cell.tableUnderlays = underlays(at: columnCursor, of: box)
+                        + (isBareRow ? [] : group.tablePartBackground) + row.tablePartBackground
                     cells.append((cell, x, width, contentHeight))
                     x += width + spacing.horizontal
                     columnCursor += span

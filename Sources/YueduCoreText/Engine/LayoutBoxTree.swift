@@ -207,9 +207,13 @@ final class BlockBox {
     /// the cells (`tableUnderlays`).
     var tableColumnStyles: [TableColumnStyle] = []
     /// On a cell: the styles whose backgrounds paint under it, bottom first —
-    /// its first column's group and column (CSS 2.1 §17.5.1, as WebKit paints
-    /// them: each over the whole cell). Written by `TableLayout`.
+    /// its first column's group and column, its row group and its row (CSS 2.1
+    /// §17.5.1, as WebKit paints them: each over the whole cell, so the spacing
+    /// between cells shows only the table's). Written by `TableLayout`.
     var tableUnderlays: [ComputedStyle] = []
+    /// On a row or row group with a background: its style, whose background its
+    /// cells paint under themselves (`tableUnderlays`). The box paints none.
+    var tablePartBackground: [ComputedStyle] = []
     /// The anonymous box around a table with captions (CSS 2.1 §17.4): it takes
     /// the table's margins and holds the captions and the table box, which
     /// keeps its borders, padding and background.

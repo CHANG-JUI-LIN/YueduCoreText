@@ -191,17 +191,32 @@ struct BrowserTableLayoutTests {
         BrowserLayoutTestSupport.expectEachPageStartFindsItsPage(pages, sourceText: doc.lastSourceText)
     }
 
-    @Test func rowBackgroundSpansFullTableWidth() async throws {
-        let css = resetCSS + "\n.w { width: 100px; } tr.bg { background-color: #ff0000; }"
+    /// A row's and a row group's backgrounds paint under each of their cells,
+    /// as WebKit paints them: the spacing between the cells shows the table's
+    /// background, and the cell's own paints over them.
+    @Test func rowBackgroundsPaintUnderEachCell() async throws {
+        let css = resetCSS + """
+
+            .w { width: 100px; } table { border-spacing: 4px; }
+            tbody { background-color: #00ff00; } tr.bg { background-color: #ff0000; }
+            td.own { background-color: #0000ff; }
+            """
         let (pages, _) = try await BrowserLayoutTestSupport.layout(
-            "<html><body><table><tr class=\"bg\"><td class=\"w\">A</td><td>B</td></tr></table></body></html>",
+            "<html><body><table><tbody><tr class=\"bg\"><td class=\"w\">A</td><td class=\"w own\">B</td></tr></tbody></table></body></html>",
             cssTexts: [css], width: 400, height: 800
         )
-        let foundTexts = BrowserLayoutTestSupport.allTextFragments(pages)
-        let tableWidth = try #require(foundTexts.last).rect.rawValue.maxX
-        let rowFill = try #require(fills(pages).first { $0.rect.rawValue.width > 50 })
-        #expect(abs(rowFill.rect.rawValue.width - tableWidth) < 1)
-        #expect(abs(rowFill.rect.rawValue.minX - 0) < 0.5)
+        func rgb(_ color: UIColor) -> [Int] {
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            return [red, green, blue].map { Int(($0 * 255).rounded()) }
+        }
+        let painted = fills(pages)
+        // Every fill is one cell's: none is wider than a cell or lies in the spacing.
+        #expect(painted.allSatisfy { abs($0.rect.rawValue.width - 100) < 0.5 }, "\(painted.map(\.rect))")
+        let first = painted.filter { abs($0.rect.rawValue.minX - 4) < 0.5 }.map { rgb($0.color) }
+        let second = painted.filter { abs($0.rect.rawValue.minX - 108) < 0.5 }.map { rgb($0.color) }
+        #expect(first == [[0, 255, 0], [255, 0, 0]])
+        #expect(second == [[0, 255, 0], [255, 0, 0], [0, 0, 255]])
     }
 
     @Test func paginationSplitsBetweenRows() async throws {

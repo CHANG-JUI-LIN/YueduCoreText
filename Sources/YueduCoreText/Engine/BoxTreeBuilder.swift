@@ -739,6 +739,7 @@ enum BoxTreeBuilder {
         }
         let box = BlockBox(style: tableStructureStyle(node.style), boxType: .block, children: rows)
         box.tableOwnBorders = CollapsedTableBorders.Sides(node.style)
+        moveBackgroundToCells(of: box)
         Self.attachDebugIdentity(box, node: node)
         return box
     }
@@ -777,12 +778,22 @@ enum BoxTreeBuilder {
         }
         let box = BlockBox(style: tableStructureStyle(node.style), boxType: .block, children: cells)
         box.tableOwnBorders = CollapsedTableBorders.Sides(node.style)
+        moveBackgroundToCells(of: box)
         Self.attachDebugIdentity(box, node: node)
         return box
     }
 
+    /// A row's or row group's background is painted by its cells, each under
+    /// itself (`BlockBox.tablePartBackground`).
+    private static func moveBackgroundToCells(of box: BlockBox) {
+        guard box.style.backgroundColor != nil || box.style.backgroundImage != nil else { return }
+        box.tablePartBackground = [box.style]
+        box.style.backgroundColor = nil
+        box.style.backgroundImage = nil
+    }
+
     /// Rows and row groups take no margins, padding or borders in the separated
-    /// model; their backgrounds survive for paint.
+    /// model; their backgrounds are their cells' (`moveBackgroundToCells`).
     private static func tableStructureStyle(_ style: ComputedStyle) -> ComputedStyle {
         var style = style
         style.marginTop = .px(0); style.marginRight = .px(0)
