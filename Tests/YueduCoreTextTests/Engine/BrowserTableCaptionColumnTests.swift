@@ -100,6 +100,21 @@ struct BrowserTableCaptionColumnTests {
         #expect(text.allSatisfy { $0.rect.rawValue.maxX <= 100.5 }, "\(text.map(\.rect))")
     }
 
+    /// A table is at least as wide as its caption's longest word, and its
+    /// columns share the room by their content (WebKit: S025 chapter 2's two
+    /// one-letter cells under a long caption).
+    @Test func aTableIsAsWideAsItsCaptionsLongestWord() async throws {
+        let result = try await layout(
+            "<table><caption>MMMMMMMMMMMM Q</caption><tr><td>K</td><td>Z</td></tr></table>")
+        let word = try rect("MMMMMMMMMMMM", in: result)
+        // The table is the word's width: "Q" does not fit beside it.
+        #expect(try rect("Q", in: result).minY > word.minY)
+        // The two columns share the width in proportion to the letters they hold.
+        let first = try rect("K", in: result), second = try rect("Z", in: result)
+        let expected = word.width * first.width / (first.width + second.width)
+        #expect(abs(second.minX - expected) < 0.5, "\(second) \(first) \(word)")
+    }
+
     /// The table box keeps its own border and background; the captions are
     /// outside them.
     @Test func theTableBackgroundIsNotUnderItsCaption() async throws {

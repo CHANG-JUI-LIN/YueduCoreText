@@ -502,8 +502,9 @@ enum FlexLayout {
     // MARK: - Content-based minimum
 
     /// The narrowest the box's content can be set without overflowing: its
-    /// longest unbreakable piece. Content box.
-    private static func minContentWidth(of box: BlockBox, containerWidth: CGFloat, env: Environment) -> CGFloat {
+    /// longest unbreakable piece. Content box. A table's caption is measured
+    /// with it too (`BoxTreeBuilder.tableWrapper`).
+    static func minContentWidth(of box: BlockBox, containerWidth: CGFloat, env: Environment) -> CGFloat {
         if let attachment = box.imageAttachment { return attachment.usedSize.width }
         let style = box.flexItem?.authored ?? box.style
         var widest = minContentWidth(of: box.inlineRuns, env: env)

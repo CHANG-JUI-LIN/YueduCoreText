@@ -654,11 +654,19 @@ enum BoxTreeBuilder {
         // Where the box goes is the wrapper's too.
         wrapperStyle.cssFloat = style.cssFloat; wrapperStyle.cssClear = style.cssClear
         table.style.cssFloat = .none; table.style.cssClear = .none
-        if let content = CSSLengthResolver.resolve(style.width, emBase: style.fontSize,
+        if var content = CSSLengthResolver.resolve(style.width, emBase: style.fontSize,
                                                    remBase: config.rootFontSize, percentBase: containerWidth) {
-            table.style.width = .px(content)
             let chrome = table.style.boxSizingBorderBox
                 ? 0 : horizontalExtras(of: table.style, percentBase: containerWidth, config: config)
+            // A table is at least as wide as its captions' narrowest (WebKit
+            // `RenderTable::computePreferredLogicalWidths`): S025's two one-letter
+            // cells under a long caption widen to its longest word, sharing the
+            // room by their content (`TableLayout.distribute`).
+            let narrowest = captions.map { captionMinimumWidth(of: $0.box, containerWidth: containerWidth, config: config) }
+                .max() ?? 0
+            // The table's margins are the wrapper's now: `chrome` is its padding and border.
+            content = max(content, narrowest - chrome)
+            table.style.width = .px(content)
             wrapperStyle.width = .px(content + chrome)
         }
         let children = captions.filter { !$0.bottom }.map(\.box) + [table] + captions.filter(\.bottom).map(\.box)
@@ -668,6 +676,27 @@ enum BoxTreeBuilder {
         wrapper.isTableWrapper = true
         wrapper.debugNodeID = table.debugNodeID
         return wrapper
+    }
+
+    /// A caption's narrowest border box: its own width when it has one, else
+    /// its longest unbreakable piece.
+    private static func captionMinimumWidth(of caption: BlockBox, containerWidth: CGFloat,
+                                            config: BrowserLayoutConfig) -> CGFloat {
+        let style = caption.style
+        let chrome = horizontalExtras(of: style, percentBase: containerWidth, config: config)
+            - (CSSLengthResolver.resolve(style.marginLeft, emBase: style.fontSize, remBase: config.rootFontSize,
+                                         percentBase: containerWidth) ?? 0)
+            - (CSSLengthResolver.resolve(style.marginRight, emBase: style.fontSize, remBase: config.rootFontSize,
+                                         percentBase: containerWidth) ?? 0)
+        if case .percent = style.width {} else if let own = CSSLengthResolver.resolve(
+            style.width, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: containerWidth) {
+            return own + (style.boxSizingBorderBox ? 0 : chrome)
+        }
+        let env = FlexLayout.Environment(
+            rootFontSize: config.rootFontSize, textWritingMode: config.writingMode, sourceText: "",
+            fontResolver: config.fontResolver, cjkTypographyStyle: nil, fragmentHeight: nil,
+            viewportHeight: nil, viewportWidth: nil, viewport: nil)
+        return FlexLayout.minContentWidth(of: caption, containerWidth: containerWidth, env: env) + chrome
     }
 
     /// A caption is a block container of its own (CSS 2.1 §17.4).
