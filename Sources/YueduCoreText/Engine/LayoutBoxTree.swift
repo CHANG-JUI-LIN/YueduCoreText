@@ -231,6 +231,10 @@ final class BlockBox {
     /// narrowest, decided against the containing block it is laid out in
     /// (`TableWrapperSizing.widths`).
     var tableWrapperSizing: TableWrapperSizing? = nil
+    /// On a table box: its first row's baseline from its border-box top, nil
+    /// when that row has no content (`TableLayout`). An inline-table sits on
+    /// it (CSS 2.1 §10.8.1).
+    var tableFirstRowBaseline: CGFloat? = nil
     /// In a `border-collapse: collapse` table: what this box paints for
     /// borders instead of its own (`CollapsedTableBorders`). A cell paints the
     /// grid edges it owns at their full width; the table, rows and row groups
@@ -309,6 +313,25 @@ final class BlockBox {
         return nil
     }
 
+    /// The baseline of the first in-flow line box inside this box, from its
+    /// border-box top; nil when there is none.
+    var firstLineBaseline: CGFloat? {
+        let inset = borders.top + padding.top
+        if let line = lines.first { return inset + line.baseline }
+        for child in children where !child.isOutOfFlow {
+            if let baseline = child.firstLineBaseline { return inset + child.frame.minY + baseline }
+        }
+        return nil
+    }
+
+    /// A table's baseline on a line: its first row's, through the wrapper of
+    /// a table with captions.
+    private var inlineTableBaseline: CGFloat? {
+        guard isTableWrapper else { return tableFirstRowBaseline }
+        guard let table = children.first(where: \.styleIsTable), let baseline = table.tableFirstRowBaseline else { return nil }
+        return borders.top + padding.top + table.frame.minY + baseline
+    }
+
     /// A laid-out inline-block as an atomic inline: its margin box, split at
     /// the baseline it puts on its line. With no line box inside, the bottom
     /// margin edge is the baseline (§10.8.1). A `vertical-align` shift raises
@@ -316,7 +339,8 @@ final class BlockBox {
     /// exactly where the line made room for it.
     func atomicInlineMetrics(verticalAlignOffset: CGFloat) -> (width: CGFloat, ascent: CGFloat, descent: CGFloat) {
         let height = margins.top + frame.height + margins.bottom
-        let ascent = lastLineBaseline.map { margins.top + $0 } ?? height
+        let baseline = styleIsTable ? inlineTableBaseline : lastLineBaseline
+        let ascent = baseline.map { margins.top + $0 } ?? height
         return (max(0, margins.left + frame.width + margins.right),
                 ascent + verticalAlignOffset, height - ascent - verticalAlignOffset)
     }

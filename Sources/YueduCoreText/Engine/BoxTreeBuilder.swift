@@ -310,7 +310,9 @@ enum BoxTreeBuilder {
     private static func formsOwnBox(_ node: ComputedStyleNode) -> Bool { formsOwnBox(node.style) }
     private static func formsAtomicInline(_ node: ComputedStyleNode) -> Bool { formsAtomicInline(node.style) }
     private static func isUndisplayed(_ node: ComputedStyleNode) -> Bool { node.style.display == .none }
-    private static func isTable(_ node: ComputedStyleNode) -> Bool { node.style.display == .table }
+    private static func isTable(_ node: ComputedStyleNode) -> Bool {
+        node.style.display == .table || TableSupport.laysOutAsInlineTable(node)
+    }
 
     private static func appendText(
         _ raw: String, of node: ComputedStyleNode, config: BrowserLayoutConfig, to runs: inout [InlineRun],
@@ -627,6 +629,8 @@ enum BoxTreeBuilder {
         let columns = measured.widths
 
         let box = BlockBox(style: tableStyle, boxType: .block, children: groups)
+        // An inline-table is a table inside; its run on the line keeps the inline display.
+        box.style.display = .table
         box.tableColumnMaxContent = columns
         box.tableColumnKinds = measured.kinds
         if case .auto = tableStyle.width {
@@ -1742,8 +1746,10 @@ enum BoxTreeBuilder {
     static func anonymousBlockStyle(inheriting style: ComputedStyle) -> ComputedStyle {
         var style = style
         style.display = .block
-        // Not inherited: a list item's anonymous boxes are not list items.
+        // Not inherited: a list item's anonymous boxes are not list items, and
+        // an inline-table's anonymous row is no inline-table.
         style.isListItem = false
+        style.isInlineTable = false
         style.cssFloat = .none
         style.cssClear = .none
         // An anonymous box is in the flow of the box it wraps: the place and

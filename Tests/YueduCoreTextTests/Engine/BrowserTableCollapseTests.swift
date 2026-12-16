@@ -219,8 +219,11 @@ struct BrowserTableCollapseTests {
         #expect(bubble.rect.rawValue.minX > 0, "after the x on the same line")
     }
 
-    @Test func anInlineTableWithRowsStillFallsBack() {
+    /// With rows of its own it is a table on the line
+    /// (`BrowserTableNestingTests`); cells alone in it get their row.
+    @Test func anInlineTableWithRowsIsAdmitted() {
         let css = ".t { display: inline-table; } .r { display: table-row; } .c { display: table-cell; }"
-        #expect(scan("<div class=\"t\"><div class=\"r\"><div class=\"c\">A</div></div></div>", css: css).unsupportedFeatures == [.table])
+        #expect(scan("<div class=\"t\"><div class=\"r\"><div class=\"c\">A</div></div></div>", css: css).supported)
+        #expect(scan("<div class=\"t\"><div class=\"c\">A</div><div class=\"c\">B</div></div>", css: css).supported)
     }
 }

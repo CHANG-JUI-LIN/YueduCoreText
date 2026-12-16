@@ -13,8 +13,8 @@ enum TableSupport {
         "table", "table-row-group", "table-header-group",
         "table-footer-group", "table-row", "table-cell",
         "table-caption", "table-column", "table-column-group",
-        // Laid out as an inline-block when it holds no table structure of its
-        // own (`ComputedStyle.isInlineTable`); `validate` rejects the rest.
+        // A table on the line when it holds rows or cells of its own
+        // (`laysOutAsInlineTable`), else an inline-block around its content.
         "inline-table",
     ]
 
@@ -33,20 +33,10 @@ enum TableSupport {
         guard !rejected else { return }
         let display = node.style.display
 
-        if node.style.isInlineTable {
-            // An inline-table around plain content is one anonymous cell: a
-            // shrink-to-fit box on the line, which is what an inline-block is.
-            // One with rows or cells of its own needs an inline table layout.
-            let holdsStructure = node.children.contains {
-                if case .element(let child) = $0 { return child.style.display.isTableInternal || child.style.display == .table }
-                return false
-            }
-            guard !holdsStructure else {
-                rejected = true
-                return
-            }
-        }
-        if display == .table {
+        // An inline-table around plain content is one anonymous cell: a
+        // shrink-to-fit box on the line, which is what an inline-block is. One
+        // with rows or cells of its own is a table on the line.
+        if display == .table || laysOutAsInlineTable(node) {
             guard !insideTable, writingMode == .horizontal, withinGridBudget(node) else {
                 rejected = true
                 return
@@ -102,7 +92,7 @@ enum TableSupport {
         // is a table of its own, laid out in the cell's width; a row or a cell
         // there would need a table around it.
         let holdsFlow = display == .tableCell || display == .tableCaption
-        let inside = holdsFlow ? false : insideTable || display == .table
+        let inside = holdsFlow ? false : insideTable || display == .table || laysOutAsInlineTable(node)
         for child in node.children {
             guard case .element(let element) = child else { continue }
             walk(element, insideTable: inside, writingMode: writingMode, rejected: &rejected)
@@ -168,6 +158,20 @@ enum TableSupport {
             }
         }
         return true
+    }
+
+    /// An `inline-table` holding rows, row groups or columns of its own (cells
+    /// standing alone in it get their row from the style tree): laid out as a
+    /// table, placed on the line as one box.
+    static func laysOutAsInlineTable(_ node: ComputedStyleNode) -> Bool {
+        node.style.isInlineTable && node.children.contains {
+            guard case .element(let child) = $0 else { return false }
+            switch child.style.display {
+            case .tableRow, .tableRowGroup, .tableHeaderGroup, .tableFooterGroup, .tableColumn, .tableColumnGroup,
+                 .tableCaption, .tableCell: return true
+            default: return false
+            }
+        }
     }
 
     private static func integerAttribute(_ name: String, of node: ComputedStyleNode) -> Int? {

@@ -123,7 +123,7 @@ struct BrowserTableAdmissionTests {
     }
 
     /// Around plain content an inline-table is one anonymous cell, laid out
-    /// as an inline-block; with rows of its own it is still rejected.
+    /// as an inline-block; with rows of its own it is a table on the line.
     @Test func inlineTableAroundPlainContentIsAdmitted() {
         let result = scan(
             "<html><body><div class=\"t\"><span>x</span></div></body></html>",
@@ -131,10 +131,10 @@ struct BrowserTableAdmissionTests {
         )
         #expect(result.supported, "\(result.unsupportedFeatures)")
         let structured = scan(
-            "<html><body><div class=\"t\"><div class=\"r\">x</div></div></body></html>",
-            css: [".t { display: inline-table } .r { display: table-row }"]
+            "<html><body><div class=\"t\"><div class=\"r\"><div class=\"c\">x</div></div></div></body></html>",
+            css: [".t { display: inline-table } .r { display: table-row } .c { display: table-cell }"]
         )
-        #expect(structured.unsupportedFeatures.contains(.table))
+        #expect(structured.supported, "\(structured.unsupportedFeatures)")
     }
 
     /// A cell outside a table gets the anonymous row and table CSS gives it.

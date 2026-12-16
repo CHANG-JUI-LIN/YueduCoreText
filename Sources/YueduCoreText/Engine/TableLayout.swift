@@ -357,6 +357,7 @@ enum TableLayout {
             cursorY += groupHeight + spacing.vertical
         }
 
+        box.tableFirstRowBaseline = firstRowBaseline(of: box, rows: rowList, placed: placed)
         box.contentSize.height = max(0, cursorY)
         if let used = CSSLengthResolver.resolve(
             box.style.height, emBase: box.style.fontSize, remBase: rootFontSize, percentBase: 0,
@@ -370,6 +371,32 @@ enum TableLayout {
                 height: box.borders.vertical + box.padding.vertical + box.contentSize.height
             ))
         return box.contentSize.height
+    }
+
+    /// The first row's baseline from the table's border-box top (WebKit
+    /// `RenderTableSection::firstLineBaseline`): the lowest first-line
+    /// baseline of its cells aligned on the baseline; with none, the lowest
+    /// bottom of its cells' content; nil when no cell in it has content.
+    private static func firstRowBaseline(
+        of table: BlockBox, rows: [(row: BlockBox, group: BlockBox, isBare: Bool)], placed: [PlacedCell]
+    ) -> CGFloat? {
+        guard let first = rows.first else { return nil }
+        let rowTop = table.borders.top + table.padding.top + first.row.frame.minY
+            + (first.isBare ? 0 : first.group.frame.minY)
+        let cells = placed.filter { $0.row == 0 }
+        let aligned = cells.filter { isBaselineAligned($0.box, row: first.row) }.compactMap { cell in
+            cell.box.firstLineBaseline.map { rowTop + cell.box.frame.minY + $0 }
+        }
+        if let lowest = aligned.max() { return lowest }
+        return cells.filter { $0.contentHeight > 0 }
+            .map { rowTop + $0.box.frame.minY + $0.box.borders.top + $0.box.padding.top + $0.contentHeight }.max()
+    }
+
+    /// A cell whose alignment chain names no top, middle or bottom: CSS's
+    /// initial `baseline`, as on cells of rows made with `display`. HTML's rows
+    /// are middle.
+    private static func isBaselineAligned(_ cell: BlockBox, row: BlockBox) -> Bool {
+        ![cell.style.verticalAlign, row.style.verticalAlign].contains { [.top, .middle, .bottom].contains($0) }
     }
 
     /// Rows in paint order: header groups, body groups and bare rows, footer

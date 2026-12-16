@@ -56,6 +56,34 @@ struct BrowserTableNestingTests {
         }
     }
 
+    /// An inline-table with rows of its own is a table on the line: its
+    /// first row sits on the line's baseline, the rows below hang under it,
+    /// and the text after it follows on its right.
+    @Test func anInlineTableWithRowsSitsOnTheLineByItsFirstRow() async throws {
+        let css = """
+            .it { display: inline-table; border: 1px solid #060; vertical-align: baseline; }
+            .it .r { display: table-row; }
+            .it .c { display: table-cell; padding: 0 3px; border: 1px solid #060; }
+            """
+        let result = try await layout(
+            "<p>BEFORE <span class=\"it\"><span class=\"r\"><span class=\"c\">TA</span><span class=\"c\">TB</span></span>"
+                + "<span class=\"r\"><span class=\"c\">LA</span><span class=\"c\">LB</span></span></span> AFTER</p>",
+            css: css)
+        func baseline(_ text: String) throws -> CGFloat {
+            try #require(BrowserLayoutTestSupport.fragment(text, in: result), "\(text)").baselineY
+        }
+        let before = try rect("BEFORE", in: result), after = try rect("AFTER", in: result)
+        let ta = try rect("TA", in: result), tb = try rect("TB", in: result), la = try rect("LA", in: result)
+        #expect(abs(ta.minY - tb.minY) < 0.5 && tb.minX > ta.maxX, "\(ta) \(tb)")
+        #expect(la.minY >= ta.maxY - 0.5 && abs(la.minX - ta.minX) < 0.5, "\(ta) \(la)")
+        let line = try baseline("BEFORE"), first = try baseline("TA"), second = try baseline("LA")
+        let following = try baseline("AFTER")
+        #expect(abs(first - line) < 0.5, "first row on the baseline: \(line) \(first)")
+        #expect(second > line + 10, "the second row hangs below it: \(second)")
+        #expect(abs(following - line) < 0.5 && after.minX > tb.maxX, "\(tb) \(after)")
+        #expect(ta.minX > before.maxX, "\(before) \(ta)")
+    }
+
     /// An auto-width table in a block with side padding is at most what the
     /// padding leaves, not the width of the page.
     @Test func anAutoTableFitsThePaddingOfItsBlock() async throws {
