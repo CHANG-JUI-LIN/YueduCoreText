@@ -11,11 +11,13 @@ import UIKit
 struct BreakMarginTests {
     private static let page = CGSize(width: 300, height: 200)
 
-    private func pages(_ body: String, css: String) async throws -> [PageFragments] {
+    private func pages(_ body: String, css: String, paragraphSpacing: CGFloat = 0,
+                       pageHeight: CGFloat = page.height) async throws -> [PageFragments] {
         let image = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 20, height: 10), color: .gray)
-        let config = BrowserLayoutConfig(
-            renderWidth: Self.page.width, renderHeight: Self.page.height, rootFontSize: 17,
+        var config = BrowserLayoutConfig(
+            renderWidth: Self.page.width, renderHeight: pageHeight, rootFontSize: 17,
             fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.paragraphSpacing = paragraphSpacing
         let doc = HTMLLayoutDocument(
             input: .currentCompatibility(html: "<html><body>\(body)</body></html>",
                                          cssTexts: ["body { margin: 0; } " + css]),
@@ -114,6 +116,20 @@ struct BreakMarginTests {
         #expect(abs(text.rect.minY - 10) < 0.5, "the text starts \(text.rect.minY)pt down")
     }
 
+    @Test("an empty box taller than any length stops at the longest one")
+    func hugeHeightIsClampedEndToEnd() async throws {
+        // `height: 1e24px` resolves to WebKit's longest length, 33,554,431px; the text
+        // after it is laid out on the last page instead of overflowing the page index.
+        // (A tall page keeps the walk short: on a 200pt page it is 167,773 pages.)
+        let pageHeight: CGFloat = 20_000
+        let pages = try await pages("<div style='height: 1e24px; background: url(a.png)'></div><p>乙。</p>",
+                                    css: "p { margin: 0; }", pageHeight: pageHeight)
+        #expect(pages.count == Int((33_554_431 / pageHeight).rounded(.up)))
+        #expect(pages.map(\.index) == Array(0..<pages.count))
+        let last = try #require(pages.last)
+        #expect(BrowserLayoutTestSupport.allTextFragments([last]).count == 1)
+    }
+
     @Test("every page one step carries the walk over is delivered")
     func pagesCarriedOverAreDelivered() async throws {
         // The empty box runs over two whole pages; the session used to hand out the
@@ -121,6 +137,20 @@ struct BreakMarginTests {
         let pages = try await pages("<p>甲。</p><div style='height: 550px'></div><p>乙。</p>", css: "p { margin: 0; }")
         #expect(pages.map(\.index) == Array(0..<pages.count))
         #expect(pages.count == 3)
+    }
+
+    @Test("the reader's paragraph spacing crossing a break does not keep the next margin")
+    func paragraphSpacingAcrossBreakDiscardsNextMargin() async throws {
+        // The first paragraph's line ends near 175pt and the reader's 40pt of spacing
+        // under it runs onto the second page; the second paragraph's 30pt margin is
+        // discarded there, as it was before both sides of a break counted.
+        let pages = try await pages("""
+            <p><span style='display: inline-block; width: 10px; height: 170px'></span></p>\
+            <p style='margin-top: 30px'>乙。</p>
+            """, css: "p { margin: 0; }", paragraphSpacing: 40)
+        #expect(pages.count == 2)
+        let text = try #require(BrowserLayoutTestSupport.allTextFragments(Array(pages.dropFirst())).first)
+        #expect(text.rect.minY < 30, "the text starts \(text.rect.minY)pt down")
     }
 
     @Test("a margin taller than a page ends at the break")

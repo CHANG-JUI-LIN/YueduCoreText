@@ -458,6 +458,10 @@ struct PageWalker {
     /// carry the walk over several pages (a box of fixed height with nothing in
     /// it, a margin taller than a page), and each of them is still a page.
     private var undeliveredPages: [PageFragments] = []
+    /// The next of `undeliveredPages` to return: a box can carry the walk over
+    /// a hundred thousand pages, and taking each from the front would move the
+    /// rest every time.
+    private var undeliveredHead = 0
     /// Accumulated block-axis displacement for content not yet placed.
     ///
     /// Pagination relocates a fragment that would straddle a page boundary to
@@ -1181,8 +1185,22 @@ struct PageWalker {
                 if !isContinuous, ended.frame.height > 0.001 {
                     // Its own extent (content, border, padding, or a height it drew
                     // nothing in) lies between the margins before it and after it.
+                    // The reader's paragraph spacing under its last line, with no
+                    // padding or border after it, is a gap like the margin it joins:
+                    // the next box's margin is discarded across it as before.
                     let start = stack[index].borderY
-                    adjoiningExtents.append((start, start + ended.frame.height))
+                    var end = start + ended.frame.height
+                    let laidOutHeight: Bool
+                    switch ended.styleHeight {
+                    case .auto, .percent: laidOutHeight = true
+                    default: laidOutHeight = false
+                    }
+                    if !ended.lines.isEmpty, laidOutHeight,
+                       LogicalGeometry.blockEnd(edge: ended.padding, mode: writingMode)
+                        + LogicalGeometry.blockEnd(edge: ended.borders, mode: writingMode) == 0 {
+                        end = max(start, end - ended.styleParagraphSpacing)
+                    }
+                    adjoiningExtents.append((start, end))
                 }
             }
             stack.removeLast()
@@ -1327,7 +1345,16 @@ struct PageWalker {
     /// Where the margins were not what left the page empty — a box of fixed height painted
     /// with a background — the page stays as it was.
     mutating func layoutNextPage() -> PageFragments? {
-        if !undeliveredPages.isEmpty { return undeliveredPages.removeFirst() }
+        if undeliveredHead < undeliveredPages.count {
+            defer {
+                undeliveredHead += 1
+                if undeliveredHead == undeliveredPages.count {
+                    undeliveredPages.removeAll(keepingCapacity: true)
+                    undeliveredHead = 0
+                }
+            }
+            return undeliveredPages[undeliveredHead]
+        }
         while let step = nextStep() {
             guard let page = place(step) else { continue }
             if page.index == 0, keepsLeadingMargin, !Self.hasInk(page.fragments) {
