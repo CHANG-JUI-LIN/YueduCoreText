@@ -103,6 +103,13 @@ public struct BrowserLayoutConfig {
     public var defaultTextAlignment: NSTextAlignment = .natural
     /// Optional consumer text attributes, applied before shaping without changing UTF-16 content.
     public var textTransform: ((NSMutableAttributedString) -> Void)? = nil
+    /// Rewrites the chapter's text as the reader shows it (繁簡轉換). The body's text nodes,
+    /// joined in document order so a conversion reads across inline elements (`复<b>制</b>`),
+    /// are passed in one string, and the result is cut back into the nodes. Every character
+    /// must keep its UTF-16 width: reading positions, anchors and highlights are offsets into
+    /// this text. A result of another length lays the chapter out as written and reports it
+    /// through `onDiagnostic`.
+    public var textConversion: ((String) -> String)? = nil
     /// Opt-in local diagnostic sink. Contains CSS/geometry metadata, never chapter text.
     public var onDiagnostic: ((CSSFrontendDiagnostic) -> Void)? = nil
     /// CSS font-family resolver (embedded @font-face families). nil → UIFont(name:).
@@ -204,6 +211,9 @@ final class ComputedStyleTreeBuilder {
     /// The `<html>` element's style when it gives itself a box (`RootElementBox`),
     /// after `buildTree`. The tree's root is `<body>`.
     private(set) var rootElementStyle: [ComputedStyle] = []
+    /// Each body text node's text after `BrowserLayoutConfig.textConversion`, by node;
+    /// empty without a conversion.
+    private var convertedText: [ObjectIdentifier: String] = [:]
 
     init(rules: [CSSRule], config: BrowserLayoutConfig, firstLetterRules: [CSSRule] = []) {
         self.firstLetterRules = firstLetterRules
@@ -217,6 +227,7 @@ final class ComputedStyleTreeBuilder {
     }
 
     func buildTree(body: Element) -> ComputedStyleNode {
+        convertText(under: body)
         // The root body element goes through the SAME cascade as every other
         // element (author rules like `body { margin: 0 }` must apply).
         var defaultParent = ComputedStyle(
@@ -266,6 +277,39 @@ final class ComputedStyleTreeBuilder {
         return root
     }
 
+    /// Runs `textConversion` once over the body's text (`convertedText`).
+    private func convertText(under body: Element) {
+        guard let conversion = readerConfig.textConversion else { return }
+        var nodes: [TextNode] = []
+        func collect(_ element: Element) {
+            for node in element.getChildNodes() {
+                if let text = node as? TextNode {
+                    nodes.append(text)
+                } else if let child = node as? Element {
+                    collect(child)
+                }
+            }
+        }
+        collect(body)
+        let originals = nodes.map { $0.getWholeText() as NSString }
+        let joined = originals.map { $0 as String }.joined()
+        let length = (joined as NSString).length
+        guard length > 0 else { return }
+        let converted = conversion(joined) as NSString
+        guard converted.length == length else {
+            readerConfig.onDiagnostic?(CSSFrontendDiagnostic(
+                stage: .ingestion, stylesheet: nil, semanticPath: nil, property: nil,
+                message: "textConversion returned \(converted.length) UTF-16 units for \(length); laid out as written"))
+            return
+        }
+        var location = 0
+        for (node, original) in zip(nodes, originals) {
+            convertedText[ObjectIdentifier(node)] = converted.substring(
+                with: NSRange(location: location, length: original.length))
+            location += original.length
+        }
+    }
+
     // MARK: - Children
 
     /// `path` is `element`'s semantic path.
@@ -280,7 +324,7 @@ final class ComputedStyleTreeBuilder {
         var elementIndex = 0
         for node in element.getChildNodes() {
             if let text = node as? TextNode {
-                result.append(.text(text.getWholeText()))
+                result.append(.text(convertedText[ObjectIdentifier(text)] ?? text.getWholeText()))
             } else if let child = node as? Element {
                 let semanticElement = SwiftSoupHTMLSemanticAdapter.snapshot(child, parentPath: path,
                                                                             siblingIndex: elementIndex)
