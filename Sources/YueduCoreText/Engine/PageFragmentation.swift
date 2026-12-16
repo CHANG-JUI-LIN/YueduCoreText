@@ -431,6 +431,10 @@ struct PageWalker {
         /// Inside an inline-block, every line is part of the line the box sits
         /// on and shares its serial, so 底部對齊 moves the box as one line.
         var sharedLineSerial: Int? = nil
+        /// Where its last in-flow child with an extent ended, and the reader's
+        /// paragraph spacing at that child's bottom: the box inherits the gap
+        /// when it ends there too.
+        var lastChildGap: (end: CGFloat, gap: CGFloat)? = nil
     }
 
     /// Page block extent in DOCUMENT space (the content flow page height).
@@ -542,10 +546,6 @@ struct PageWalker {
     /// and the first of them that reaches onto the page; margins on the far side
     /// of a border, padding or box are not the break's. Paged walks only.
     private var adjoiningExtents: [(start: CGFloat, end: CGFloat)] = []
-    /// The box ended last: where its extent ended (walker document coordinates) and
-    /// the reader's paragraph spacing at its bottom, which a parent ending at the same
-    /// place, with no padding or border after it, ends with too.
-    private var lastEndedGap: (end: CGFloat, gap: CGFloat)?
     /// Defensive step budget: a corrupted box tree must never hang pagination
     /// forever. Each `nextStep` consumes one; exceeding the budget throws.
     private var stepBudget = 0
@@ -1206,11 +1206,11 @@ struct PageWalker {
                         + LogicalGeometry.blockEnd(edge: ended.borders, mode: writingMode) == 0 {
                         if !ended.lines.isEmpty {
                             gap = ended.styleParagraphSpacing
-                        } else if let last = lastEndedGap, abs(last.end - boxEnd) < 0.01 {
+                        } else if let last = stack[index].lastChildGap, abs(last.end - boxEnd) < 0.01 {
                             gap = last.gap
                         }
                     }
-                    lastEndedGap = (boxEnd, gap)
+                    if index > 0 { stack[index - 1].lastChildGap = (boxEnd, gap) }
                     adjoiningExtents.append((start, max(start, boxEnd - gap)))
                 }
             }
@@ -1881,7 +1881,8 @@ struct PageWalker {
         let fragmentEnd = min(max(endY, fragmentStart), pageEnd)
         guard fragmentEnd - fragmentStart > 0.0001 else { return nil }
 
-        let firstPage = max(0, Int(floor(decoration.startY / pageHeight)))
+        // The page its fill landed on (`placeFill`), by the same rule.
+        let firstPage = landingPage(at: decoration.startY)
         let isFirst = pageIndex == firstPage
         let isLast = isFinal && endY <= pageEnd + 0.001
         let position: BlockDecorationFragmentPosition

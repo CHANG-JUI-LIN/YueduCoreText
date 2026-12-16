@@ -167,6 +167,21 @@ struct BreakMarginTests {
         #expect(text.rect.minY < 30, "the text starts \(text.rect.minY)pt down")
     }
 
+    @Test("a sibling ending where a paragraph's spacing ends keeps the margin after it")
+    func siblingEndingWithTheSpacingKeepsTheNextMargin() async throws {
+        // A coloured box pulled up over the paragraph's spacing ends where the spacing
+        // ends, 10pt onto the second page. The spacing belongs to the paragraph, not to
+        // its sibling: the box reaches onto the page, so the 30pt margin after it stays.
+        let pages = try await pages("""
+            <p><span style='display: inline-block; width: 10px; height: 170px'></span></p>\
+            <div style='margin-top: -40px; min-height: 40px; background: #ccc'></div>\
+            <p style='margin-top: 30px'>乙。</p>
+            """, css: "p, div { margin-bottom: 0; } p { margin-top: 0; }", paragraphSpacing: 40)
+        #expect(pages.count == 2)
+        let text = try #require(BrowserLayoutTestSupport.allTextFragments(Array(pages.dropFirst())).first)
+        #expect(text.rect.minY > 35, "the text starts \(text.rect.minY)pt down")
+    }
+
     @Test("a margin taller than a page ends at the break")
     func marginTallerThanAPageEndsAtTheBreak() async throws {
         // 500pt of margin under the first paragraph: the second starts the next page,
