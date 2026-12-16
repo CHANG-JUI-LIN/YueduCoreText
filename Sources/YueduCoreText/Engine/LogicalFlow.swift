@@ -129,14 +129,18 @@ enum LogicalFlow {
                 turned.textEmphasis = t.textEmphasis
                 return .text(turned)
             case .fill(let f):
-                return .fill(FillFragment(
+                var turned = FillFragment(
                     rect: PageLocalRect(rawValue: rect(f.rect.rawValue, blockExtent: extent)),
                     documentRect: DocumentRect(rawValue: rect(f.documentRect.rawValue, blockExtent: documentBlockExtent)),
                     color: f.color, cornerRadius: f.cornerRadius,
                     borderTop: f.borderLeft, borderBottom: f.borderRight,
                     borderLeft: f.borderBottom, borderRight: f.borderTop,
                     nodeID: f.nodeID, writingMode: mode, fragmentPosition: f.fragmentPosition,
-                    isBackgroundPaint: f.isBackgroundPaint, followsTextColor: f.followsTextColor))
+                    isBackgroundPaint: f.isBackgroundPaint, followsTextColor: f.followsTextColor)
+                // CSS places a background by physical sides, so the layer turns with
+                // nothing: it is placed against the physical rect in the display list.
+                turned.backgroundLayer = f.backgroundLayer
+                return .fill(turned)
             case .image(let i):
                 return .image(ImageFragment(source: i.source, image: i.image, sourceRange: i.sourceRange,
                     nodeID: i.nodeID, linkTarget: i.linkTarget, writingMode: mode,

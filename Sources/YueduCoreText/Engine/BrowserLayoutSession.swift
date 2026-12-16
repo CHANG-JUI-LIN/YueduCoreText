@@ -135,8 +135,10 @@ public final class BrowserLayoutSession {
             walker = nil
             return nil
         }
-        let page = LogicalFlow.page(logicalPage, mode: config.writingMode,
-                                    documentBlockExtent: pipeline.map { LogicalFlow.documentExtent($0.rootBox) } ?? 0)
+        let page = BoxBackgroundLayer.resolvingImages(
+            LogicalFlow.page(logicalPage, mode: config.writingMode,
+                             documentBlockExtent: pipeline.map { LogicalFlow.documentExtent($0.rootBox) } ?? 0),
+            imageLoader: imageLoader, remBase: config.rootFontSize)
         BrowserLayoutDeviceDiagnostic.summary("\(BrowserLayoutDeviceDiagnostic.prefix) layoutNextPageCompleted spine=\(diagnosticSpine) gen=\(generation) page=\(page.index) fragments=\(page.fragments.count)")
         #if DEBUG
         // Image placement diagnostics (画册 regression): every image fragment's

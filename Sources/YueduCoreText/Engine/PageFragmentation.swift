@@ -196,6 +196,9 @@ public struct FillFragment {
     }
 
     var paintTransform: PaintTransform? = nil
+    /// The element's own background image, drawn over `color` and under the
+    /// borders (`BoxBackgroundLayer`).
+    var backgroundLayer: BoxBackgroundLayer? = nil
 }
 
 public struct ImageFragment {
@@ -361,6 +364,8 @@ struct PageWalker {
         /// A list marker's bullet, or a box with a `currentColor` border
         /// (`FillFragment.followsTextColor`).
         var followsTextColor = false
+        /// The box's own background image (`FillFragment.backgroundLayer`).
+        var backgroundLayer: BoxBackgroundLayer? = nil
     }
 
     struct StepFillEnd {
@@ -511,6 +516,19 @@ struct PageWalker {
     /// this under-counts, which is the safe direction: it can leave a gap but
     /// never eats a box's border or padding.
     private var adjoiningBlockStartMargin: CGFloat
+    /// Block-end margin of the boxes that ended since the last emitted fragment:
+    /// the box before the next content, collapsed through each ancestor that ended
+    /// where it ended (no block-end border, padding or height of its own between).
+    /// It adjoins a break as much as the next box's block-start margin does, and
+    /// collapses with it, so the margin a break discards is the larger of the two.
+    /// Without it, a page after a break began with the gap the previous box left
+    /// under itself: a paragraph styled `margin: 0 0 1em`, or `hr.transition`
+    /// (yesteryear), whose margin went unseen only while the hr drew nothing.
+    private var adjoiningBlockEndMargin: CGFloat = 0
+    /// Where the box that `adjoiningBlockEndMargin` belongs to ends (its border
+    /// box, in walker document coordinates): an ancestor ending at the same
+    /// position collapses its margin with it. Nil once content is placed.
+    private var adjoiningBlockEndEdge: CGFloat?
     /// Defensive step budget: a corrupted box tree must never hang pagination
     /// forever. Each `nextStep` consumes one; exceeding the budget throws.
     private var stepBudget = 0
@@ -797,12 +815,14 @@ struct PageWalker {
                         bottom: Self.edge(widths.bottom, style.borderBottomStyle, style.borderBottomColor, currentColor: style.color),
                         left: Self.edge(widths.left, style.borderLeftStyle, style.borderLeftColor, currentColor: style.color))
                 }
-                if let bg = frame.box.style.backgroundColor,
-                   !frame.isRoot || RootElementBox.bodyPaintsBackground(frame.box) {
+                let paintsOwnBackground = !frame.isRoot || RootElementBox.bodyPaintsBackground(frame.box)
+                let backgroundLayer = paintsOwnBackground ? BoxBackgroundLayer(style: frame.box.style) : nil
+                let color = paintsOwnBackground ? frame.box.style.backgroundColor : nil
+                if color != nil || backgroundLayer != nil {
                     stack[index].decorationStarted = true
                     return .fill(StepFill(
                         rect: boxRect,
-                        color: bg,
+                        color: color ?? .clear,
                         cornerRadius: frame.box.style.borderRadius,
                         borderTop: edges.top, borderBottom: edges.bottom,
                         borderLeft: edges.left, borderRight: edges.right,
@@ -810,7 +830,8 @@ struct PageWalker {
                         writingMode: writingMode,
                         rotation: frame.rotation,
                         lineSerial: frame.sharedLineSerial,
-                        followsTextColor: Self.bordersFollowTextColor(frame.box.style, widths: frame.box.borders)
+                        followsTextColor: Self.bordersFollowTextColor(frame.box.style, widths: frame.box.borders),
+                        backgroundLayer: backgroundLayer
                     ))
                 }
                 // A box with a border but no background still emits its full
@@ -948,7 +969,8 @@ struct PageWalker {
                                     rotation: frame.rotation,
                                     followsTextColor: Self.bordersFollowTextColor(style, widths: EdgeSizes(
                                         top: style.borderTopWidth, right: decoration.paintsEndEdge ? style.borderRightWidth : 0,
-                                        bottom: style.borderBottomWidth, left: decoration.paintsStartEdge ? style.borderLeftWidth : 0))
+                                        bottom: style.borderBottomWidth, left: decoration.paintsStartEdge ? style.borderLeftWidth : 0)),
+                                    backgroundLayer: BoxBackgroundLayer(style: style)
                                 )
                             },
                             lineSerial: currentLineSerial
@@ -1128,6 +1150,24 @@ struct PageWalker {
             }
             if let float = besideFloat?.inside, float == ObjectIdentifier(stack[index].box) {
                 besideFloat?.inside = nil
+            }
+            let ended = stack[index]
+            if !ended.box.isAbsolutelyPositioned, !ended.box.isFloated {
+                let margin = max(0, LogicalGeometry.blockEnd(edge: ended.box.margins, mode: writingMode))
+                let end = ended.borderY + ended.box.frame.height
+                if let edge = adjoiningBlockEndEdge, abs(end - edge) < 0.01 {
+                    // Ends where the box inside it ended: their margins collapse.
+                    adjoiningBlockEndMargin = max(adjoiningBlockEndMargin, margin)
+                } else if ended.box.frame.height > 0.001 {
+                    // Its own extent (a border, padding, or a height it drew nothing in)
+                    // lies between every margin seen so far and what follows it.
+                    adjoiningBlockStartMargin = 0
+                    adjoiningBlockEndMargin = margin
+                } else {
+                    // An empty box: its margins collapse through it.
+                    adjoiningBlockEndMargin = max(adjoiningBlockEndMargin, margin)
+                }
+                adjoiningBlockEndEdge = end
             }
             stack.removeLast()
         }
@@ -1350,8 +1390,9 @@ struct PageWalker {
         return flushed
     }
 
-    /// CSS Fragmentation §4.2 — discards the block-start margin adjoining an
-    /// UNFORCED fragmentainer break, returning the possibly-raised block
+    /// CSS Fragmentation §4.2 — discards the margin adjoining an UNFORCED
+    /// fragmentainer break (the next box's block-start margin collapsed with the
+    /// previous box's block-end margin), returning the possibly-raised block
     /// position. Applies to every step kind; call once per placed step, after
     /// `advanceToPage`, so the entry kind and ink state describe the page the
     /// content actually lands on.
@@ -1365,8 +1406,10 @@ struct PageWalker {
     ///   top, so border/padding are never eaten and content never rises above
     ///   the page top.
     private mutating func discardMarginAdjoiningBreak(_ blockStart: CGFloat, target: Int) -> CGFloat {
-        let margin = adjoiningBlockStartMargin
+        let margin = max(adjoiningBlockStartMargin, adjoiningBlockEndMargin)
         adjoiningBlockStartMargin = 0
+        adjoiningBlockEndMargin = 0
+        adjoiningBlockEndEdge = nil
         guard target == currentIndex, discardsAdjoiningMargin else { return blockStart }
         let pageTop = CGFloat(target) * pageHeight
         let discard = min(margin, blockStart - pageTop)
@@ -1422,6 +1465,7 @@ struct PageWalker {
                 followsTextColor: fill.followsTextColor
             )
             fragment.paintTransform = pageTransform(fill.rotation, displacementY: flowShift, pageIndex: currentIndex)
+            fragment.backgroundLayer = fill.backgroundLayer
             appendToCurrentPage(.fill(fragment), lineSerial: step.lineSerial)
         }
         return flushed
@@ -1624,6 +1668,7 @@ struct PageWalker {
                 followsTextColor: step.followsTextColor
             )
             fragment.paintTransform = pageTransform(step.rotation, displacementY: 0, pageIndex: 0)
+            fragment.backgroundLayer = step.backgroundLayer
             appendToCurrentPage(.fill(fragment), lineSerial: step.lineSerial)
             return nil
         }
@@ -1770,6 +1815,7 @@ struct PageWalker {
             decorationID: decoration.id,
             followsTextColor: decoration.step.followsTextColor
         )
+        fragment.backgroundLayer = decoration.step.backgroundLayer
         fragment.paintTransform = pageTransform(
             decoration.step.rotation,
             displacementY: decoration.startY - decoration.step.rect.minY,
@@ -2157,6 +2203,7 @@ extension FillFragment {
             followsTextColor: followsTextColor
         )
         moved.paintTransform = paintTransform?.offsetBy(dx: 0, dy: rect.rawValue.minY - self.rect.rawValue.minY)
+        moved.backgroundLayer = backgroundLayer
         return moved
     }
 }

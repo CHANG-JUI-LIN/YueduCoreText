@@ -63,7 +63,9 @@ public struct BrowserScrollDocument {
         pipeline: BrowserLayoutDocument.BrowserLayoutPipelineResult,
         contentWidth: CGFloat,
         contentInsets: PlatformEdgeInsets,
-        writingMode: ReaderWritingMode = .horizontal
+        writingMode: ReaderWritingMode = .horizontal,
+        imageLoader: ((String) -> PlatformImage?)? = nil,
+        rootFontSize: CGFloat = 16
     ) -> BrowserScrollDocument {
         let logicalInsets = LogicalFlow.insets(contentInsets, mode: writingMode)
         let inlineExtent = writingMode == .horizontal ? contentWidth : pipeline.contentSize.height
@@ -77,6 +79,9 @@ public struct BrowserScrollDocument {
         var fragments: [Fragment] = []
         while let page = walker.layoutNextPage() {
             fragments.append(contentsOf: page.fragments)
+        }
+        if let imageLoader {
+            fragments = BoxBackgroundLayer.resolvingImages(fragments, imageLoader: imageLoader, remBase: rootFontSize)
         }
 
         let list = DisplayListBuilder.build(
@@ -209,7 +214,7 @@ extension DisplayList {
                 result.append(.text(translated))
             case .fill(let f):
                 guard !filteringItems || f.rect.rawValue.intersects(documentRect) else { continue }
-                result.append(.fill(DisplayFillItem(
+                var item = DisplayFillItem(
                     rect: PageLocalRect(rawValue: f.rect.rawValue.offsetBy(
                         dx: -documentRect.minX, dy: -documentRect.minY
                     )),
@@ -220,7 +225,10 @@ extension DisplayList {
                     fragmentPosition: f.fragmentPosition,
                     isBackgroundPaint: f.isBackgroundPaint,
                     followsTextColor: f.followsTextColor
-                )))
+                )
+                item.backgroundImage = f.backgroundImage
+                item.backgroundTiling = f.backgroundTiling?.offsetBy(dx: -documentRect.minX, dy: -documentRect.minY)
+                result.append(.fill(item))
             case .image(let i):
                 guard !filteringItems || (i.tiling?.clip ?? i.rect.rawValue).intersects(documentRect) else { continue }
                 var item = DisplayImageItem(

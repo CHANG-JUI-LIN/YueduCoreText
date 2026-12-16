@@ -159,6 +159,12 @@ public struct DisplayFillItem {
     /// See `FillFragment.followsTextColor` — a list marker's bullet.
     public let followsTextColor: Bool
     public var paintTransform: PaintTransform? = nil
+    /// The element's own `background-image` and where its tiles go: drawn over
+    /// `color` and under the borders, inside `backgroundTiling.clip` (the
+    /// border box). nil for a box without one, and for the page canvas, whose
+    /// image is an `isBackgroundPaint` image item.
+    public var backgroundImage: PlatformImage? = nil
+    public var backgroundTiling: BackgroundTiling? = nil
 
     public init(
         rect: PageLocalRect,
@@ -209,6 +215,8 @@ public struct DisplayFillItem {
             isBackgroundPaint: isBackgroundPaint, followsTextColor: followsTextColor
         )
         resolved.paintTransform = paintTransform
+        resolved.backgroundImage = backgroundImage
+        resolved.backgroundTiling = backgroundTiling
         return resolved
     }
 }
@@ -304,7 +312,7 @@ public enum DisplayListBuilder {
     /// slices for text items (needed by the renderer / hit-testing).
     public static func build(for page: PageFragments, sourceText: String = "", themeTextColor: PlatformColor? = nil, oldThemeColor: PlatformColor? = nil) -> DisplayList {
         var items: [DisplayItem] = []
-        collect(page.fragments, into: &items, sourceText: sourceText)
+        collect(page.fragments, into: &items, sourceText: sourceText, pageRect: page.pageRect.rawValue)
         if let themeTextColor, let oldThemeColor {
             items = items.map { item in
                 switch item {
@@ -339,6 +347,8 @@ public enum DisplayListBuilder {
                         borderRight: recolor(fill.borderRight), nodeID: fill.nodeID, writingMode: fill.writingMode,
                         fragmentPosition: fill.fragmentPosition, isBackgroundPaint: fill.isBackgroundPaint,
                         followsTextColor: true)
+                    recolored.backgroundImage = fill.backgroundImage
+                    recolored.backgroundTiling = fill.backgroundTiling
                     recolored.paintTransform = fill.paintTransform
                     return .fill(recolored)
                 default:
@@ -349,7 +359,8 @@ public enum DisplayListBuilder {
         return DisplayList(items: items)
     }
 
-    private static func collect(_ fragments: [Fragment], into items: inout [DisplayItem], sourceText: String) {
+    private static func collect(_ fragments: [Fragment], into items: inout [DisplayItem], sourceText: String,
+                                pageRect: CGRect) {
         for fragment in fragments {
             switch fragment {
             case .text(let t):
@@ -383,6 +394,14 @@ public enum DisplayListBuilder {
                     followsTextColor: f.followsTextColor
                 )
                 item.paintTransform = f.paintTransform
+                if let layer = f.backgroundLayer {
+                    func width(_ edge: BorderEdge) -> CGFloat { edge.isVisible ? edge.width : 0 }
+                    item.backgroundTiling = layer.tiling(
+                        rect: f.rect.rawValue,
+                        borders: (width(f.borderTop), width(f.borderRight), width(f.borderBottom), width(f.borderLeft)),
+                        page: pageRect)
+                    item.backgroundImage = item.backgroundTiling == nil ? nil : layer.image
+                }
                 items.append(.fill(item))
             case .image(let i):
                 var item = DisplayImageItem(
@@ -395,7 +414,7 @@ public enum DisplayListBuilder {
                 item.tiling = i.tiling
                 items.append(.image(item))
             case .group(let children):
-                collect(children, into: &items, sourceText: sourceText)
+                collect(children, into: &items, sourceText: sourceText, pageRect: pageRect)
             }
         }
     }

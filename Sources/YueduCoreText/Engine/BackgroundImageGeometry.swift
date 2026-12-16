@@ -49,11 +49,11 @@ public struct BackgroundTiling: Equatable, Sendable {
 }
 
 enum BackgroundImageGeometry {
-    /// Sizes and places `style`'s image in `area`, which is both the
-    /// positioning area and the painting area. nil when there is nothing to
-    /// paint (an empty image or area, or a size that resolves to zero).
+    /// Sizes and places `style`'s image in `area`, the positioning area, and
+    /// clips it to `clip`, the painting area (`area` when nil). nil when there
+    /// is nothing to paint (an empty image or area, or a size that resolves to zero).
     static func tiling(for imageSize: CGSize, style: BackgroundImageStyle, area: CGRect,
-                       emBase: CGFloat, remBase: CGFloat) -> BackgroundTiling? {
+                       emBase: CGFloat, remBase: CGFloat, clip: CGRect? = nil) -> BackgroundTiling? {
         guard imageSize.width > 0, imageSize.height > 0, area.width > 0, area.height > 0 else { return nil }
         let size = tileSize(for: imageSize, size: style.size, area: area.size, emBase: emBase, remBase: remBase)
         guard size.width > 0, size.height > 0 else { return nil }
@@ -70,7 +70,7 @@ enum BackgroundImageGeometry {
         let x = origin(style.positionX, room: area.width - size.width)
         let y = origin(style.positionY, room: area.height - size.height)
         return BackgroundTiling(tile: CGRect(x: area.minX + x, y: area.minY + y, width: size.width, height: size.height),
-                                repeatsX: style.repeatsX, repeatsY: style.repeatsY, clip: area)
+                                repeatsX: style.repeatsX, repeatsY: style.repeatsY, clip: clip ?? area)
     }
 
     private static func tileSize(for image: CGSize, size: BackgroundImageStyle.BackgroundSize, area: CGSize,

@@ -92,7 +92,10 @@ public final class BrowserChapterDocument {
                                                    stages: parsed.parseStages.merging(metrics.stages) { $0 + $1 })
         }
         return BrowserChapterEvaluation(document: self, configuration: configuration, writingMode: mode,
-                                        capabilities: capabilities, preparedFrontend: prepared)
+                                        capabilities: capabilities, preparedFrontend: prepared,
+                                        backgroundImageSources: prepared.map {
+                                            BoxBackgroundLayer.sources(in: $0.result.rootNode)
+                                        } ?? [])
     }
 }
 
@@ -113,13 +116,22 @@ public final class BrowserChapterEvaluation {
     /// `nil` when the markup has no `<body>`.
     let preparedFrontend: BrowserLayoutDocument.PreparedFrontend?
 
+    /// Every `background-image` source the chapter's displayed elements name,
+    /// once each, in document order: the page's and the elements' own. The host
+    /// loads them with the chapter's pictures, before layout: a page or a scroll
+    /// document looks each one up in the image loader it was made with, and draws
+    /// what it finds. Collected with the style tree, so reading it costs nothing.
+    public let backgroundImageSources: [String]
+
     init(document: BrowserChapterDocument, configuration: BrowserLayoutConfig, writingMode: ReaderWritingMode,
-         capabilities: BrowserLayoutCapabilityResult, preparedFrontend: BrowserLayoutDocument.PreparedFrontend?) {
+         capabilities: BrowserLayoutCapabilityResult, preparedFrontend: BrowserLayoutDocument.PreparedFrontend?,
+         backgroundImageSources: [String]) {
         self.document = document
         self.configuration = configuration
         self.writingMode = writingMode
         self.capabilities = capabilities
         self.preparedFrontend = preparedFrontend
+        self.backgroundImageSources = backgroundImageSources
     }
 
     /// A configuration a session may use this evaluation's style tree with: the same
@@ -134,7 +146,8 @@ public final class BrowserChapterEvaluation {
     public func rebound(to configuration: BrowserLayoutConfig) -> BrowserChapterEvaluation? {
         guard accepts(configuration) else { return nil }
         return BrowserChapterEvaluation(document: document, configuration: configuration, writingMode: writingMode,
-                                        capabilities: capabilities, preparedFrontend: preparedFrontend)
+                                        capabilities: capabilities, preparedFrontend: preparedFrontend,
+                                        backgroundImageSources: backgroundImageSources)
     }
 }
 

@@ -123,7 +123,7 @@ Load resources before layout:
 
 - The convenience initializer accepts ordered external CSS strings and an image dictionary. Inline styles and `<style>` elements are parsed from HTML. It does not fetch `<link>` stylesheets or expand remote `@import` URLs for you.
 - Image lookup tries the literal `src` first. If `baseURL` is supplied, it also tries the absolute URL as a dictionary key. This convenience `baseURL` resolves image keys; it is not a general stylesheet or link rewriting service.
-- Use `CSSFrontendInput` and `AuthorStylesheet` when you need stylesheet source identities, ordering and load-failure information, plus `imageLoader` for explicit resource lookup. Resolve imports and stylesheet-relative URLs before handing resources to the engine.
+- Use `CSSFrontendInput` and `AuthorStylesheet` when you need stylesheet source identities, ordering and load-failure information, plus `imageLoader` for explicit resource lookup. Resolve imports and stylesheet-relative URLs before handing resources to the engine. An element's `background-image` is drawn from the same loader: `BrowserChapterEvaluation.backgroundImageSources` lists every source a chapter names, so load them before making its session.
 - Register custom or embedded fonts yourself, then supply `BrowserLayoutConfig.fontResolver` if CSS families need mapping. The engine does not download or register font files automatically.
 
 ## Text, links and selection

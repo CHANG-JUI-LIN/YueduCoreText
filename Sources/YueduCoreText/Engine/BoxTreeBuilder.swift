@@ -917,7 +917,7 @@ enum BoxTreeBuilder {
         let style = node.style
         let startEdge = opensBox && (style.paddingLeft != .px(0) || style.borderLeftWidth > 0)
         let endEdge = closesBox && (style.paddingRight != .px(0) || style.borderRightWidth > 0)
-        let hasPaint = style.backgroundColor != nil || style.borderTopWidth > 0
+        let hasPaint = style.backgroundColor != nil || style.backgroundImageSource != nil || style.borderTopWidth > 0
             || style.borderBottomWidth > 0 || startEdge || endEdge
         guard hasPaint else { return }
         let decoration = InlineDecoration(nodeID: node.nodeID, style: style,

@@ -73,6 +73,35 @@ public enum DisplayListDrawer {
         flushText()
     }
 
+    /// A box with a background image of its own: its colour, then the image,
+    /// then its borders, the order CSS paints them in (CSS 2.1 Appendix E). The
+    /// image is clipped to the border box, rounded like it.
+    private static func drawFillWithImage(_ item: DisplayFillItem, image: PlatformImage, tiling: BackgroundTiling,
+                                          sideOrder: [BoxSide], in context: CGContext) {
+        func part(color: PlatformColor, borders: Bool) -> DisplayFillItem {
+            DisplayFillItem(
+                rect: item.rect, color: color, cornerRadius: item.cornerRadius,
+                borderTop: borders ? item.borderTop : .zero, borderBottom: borders ? item.borderBottom : .zero,
+                borderLeft: borders ? item.borderLeft : .zero, borderRight: borders ? item.borderRight : .zero,
+                nodeID: item.nodeID, writingMode: item.writingMode, fragmentPosition: item.fragmentPosition,
+                isBackgroundPaint: item.isBackgroundPaint, followsTextColor: item.followsTextColor)
+        }
+        if item.color != .clear { drawFill(part(color: item.color, borders: false), sideOrder: sideOrder, in: context) }
+        context.saveGState()
+        let clip = tiling.clip
+        let radius = min(item.cornerRadius, clip.width / 2, clip.height / 2)
+        if radius > 0 {
+            context.addPath(CGPath(roundedRect: clip, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            context.clip()
+        } else {
+            context.clip(to: clip)
+        }
+        let dirty = context.boundingBoxOfClipPath
+        for tile in tiling.tiles(in: dirty) { image.draw(in: tile) }
+        context.restoreGState()
+        if item.hasVisibleBorder { drawFill(part(color: .clear, borders: true), sideOrder: sideOrder, in: context) }
+    }
+
     /// One bordered box: background (clipped to radius) + four border edges.
     /// `sideOrder` is the canonical sides in the order WebKit paints the
     /// physical top, bottom, left and right.
@@ -86,6 +115,10 @@ public enum DisplayListDrawer {
         defer { context.restoreGState() }
         if let rotation = item.paintTransform { context.concatenate(rotation.matrix) }
         guard !rect.isEmpty else { return }
+        if let image = item.backgroundImage, let tiling = item.backgroundTiling {
+            drawFillWithImage(item, image: image, tiling: tiling, sideOrder: sideOrder, in: context)
+            return
+        }
         // A collapsed table's borders are centred on the cell's edges: the
         // background fills the cell, then the borders are drawn in a box that
         // reaches half of each of them further out.

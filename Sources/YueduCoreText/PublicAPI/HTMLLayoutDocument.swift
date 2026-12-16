@@ -147,7 +147,8 @@ public final class BrowserContinuousLayout {
         let config = configuration
         let background = BrowserLayoutDocument.bodyBackground(rootBox: pipeline.rootBox)
         let flow = BrowserScrollDocument.make(pipeline: pipeline, contentWidth: config.renderWidth,
-                                             contentInsets: config.contentInsets, writingMode: config.writingMode)
+                                             contentInsets: config.contentInsets, writingMode: config.writingMode,
+                                             imageLoader: imageLoader, rootFontSize: config.rootFontSize)
         let hasBackdrop = background.color != nil || background.image != nil
         let extent = max(flow.contentHeight, estimatedContentHeight ?? 0)
         let height = hasBackdrop ? max(config.renderHeight, extent) : extent

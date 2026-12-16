@@ -377,8 +377,9 @@ final class BrowserLayoutDocument {
                 )
             }
         }
-        pages = pages.map { LogicalFlow.page($0, mode: config.writingMode,
-            documentBlockExtent: LogicalFlow.documentExtent(pipeline.rootBox)) }
+        pages = pages.map { BoxBackgroundLayer.resolvingImages(LogicalFlow.page($0, mode: config.writingMode,
+            documentBlockExtent: LogicalFlow.documentExtent(pipeline.rootBox)),
+            imageLoader: imageLoader, remBase: config.rootFontSize) }
         // Authored html/body background (paint-only): resolved through the
         // same imageLoader as <img>; injected as a FULL-CANVAS fragment at the
         // FRONT of EVERY page (cover/center semantics resolved below). The
