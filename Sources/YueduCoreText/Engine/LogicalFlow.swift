@@ -140,6 +140,9 @@ enum LogicalFlow {
                 // CSS places a background by physical sides, so the layer turns with
                 // nothing: it is placed against the physical rect in the display list.
                 turned.backgroundLayer = f.backgroundLayer
+                turned.backgroundArea = f.backgroundArea.map {
+                    PageLocalRect(rawValue: rect($0.rawValue, blockExtent: extent))
+                }
                 return .fill(turned)
             case .image(let i):
                 return .image(ImageFragment(source: i.source, image: i.image, sourceRange: i.sourceRange,

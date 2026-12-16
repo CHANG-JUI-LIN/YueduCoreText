@@ -73,6 +73,46 @@ struct BreakMarginTests {
         #expect(abs(second.rect.minY - 20) < 0.5, "the paragraph starts \(second.rect.minY)pt down")
     }
 
+    /// The text on the second page, and how far down it starts.
+    private func secondPageTop(_ body: String, css: String,
+                               sourceLocation: SourceLocation = #_sourceLocation) async throws -> CGFloat {
+        let pages = try await pages(body, css: css)
+        #expect(pages.count == 2, sourceLocation: sourceLocation)
+        let text = try #require(BrowserLayoutTestSupport.allTextFragments(Array(pages.dropFirst())).first,
+                                sourceLocation: sourceLocation)
+        return text.rect.minY
+    }
+
+    @Test("the next box's padding stays when the margin above it is discarded")
+    func paddingAfterDiscardedMarginIsKept() async throws {
+        // The margin runs from 170pt to 210pt, 10pt of it onto the second page; the
+        // padding below it puts the text 30pt down. Only the 10pt of margin goes.
+        let top = try await secondPageTop("""
+            <p style='height: 170px; margin: 0 0 40px'>第一段。</p><div style='padding-top: 20px'><p>第二段。</p></div>
+            """, css: "p { margin: 0; }")
+        #expect(abs(top - 20) < 0.5, "the text starts \(top)pt down")
+    }
+
+    @Test("a margin inside a padding left on the previous page is discarded")
+    func marginInsidePaddingOnPreviousPageIsDiscarded() async throws {
+        // The div's padding runs from 100pt to 180pt; the paragraph's 40pt margin runs
+        // onto the second page, where the text starts at the top.
+        let top = try await secondPageTop("""
+            <p style='height: 100px'>第一段。</p><div style='padding-top: 80px'><p style='margin-top: 40px'>第二段。</p></div>
+            """, css: "p { margin: 0; }")
+        #expect(abs(top) < 0.5, "the text starts \(top)pt down")
+    }
+
+    @Test("a box of fixed height keeps the margin of its last child inside")
+    func fixedHeightBoxKeepsItsChildsMargin() async throws {
+        // The child's margin does not leave a box whose height is set, so nothing adjoins
+        // the break: the next paragraph stays 20pt below the second page's top.
+        let top = try await secondPageTop("""
+            <div style='height: 220px'><p style='height: 220px; margin: 0 0 40px'>第一段。</p></div><p>第二段。</p>
+            """, css: "p { margin: 0; } div { margin: 0; }")
+        #expect(abs(top - 20) < 0.5, "the text starts \(top)pt down")
+    }
+
     /// yesteryear: `hr.transition` paints only a centred image; once it painted, the
     /// page after it began with its 0.5em block-end margin.
     @Test("a rule painted with an image does not push the next page down")

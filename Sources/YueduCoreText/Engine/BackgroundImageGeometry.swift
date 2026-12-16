@@ -23,20 +23,30 @@ public struct BackgroundTiling: Equatable, Sendable {
                          clip: clip.offsetBy(dx: dx, dy: dy))
     }
 
+    /// The most tiles `tiles(in:)` returns. A size an author made vanishingly
+    /// small (`background-size: 0.0001px`) would otherwise ask for more tiles
+    /// than memory holds, or than an `Int` counts; such a layer draws nothing.
+    public static let maximumTileCount = 16_384
+
     /// Every tile that shows inside `bounds` (the painting area when nil), in
     /// reading order. Tiles are whole: one that crosses the edge is returned
-    /// unclipped, for the caller to clip.
+    /// unclipped, for the caller to clip. Empty when more than
+    /// `maximumTileCount` would show.
     public func tiles(in bounds: CGRect? = nil) -> [CGRect] {
         let visible = (bounds ?? clip).intersection(clip)
         guard !visible.isNull, visible.width > 0, visible.height > 0, tile.width > 0, tile.height > 0 else { return [] }
         func steps(_ repeats: Bool, origin: CGFloat, size: CGFloat, from: CGFloat, to: CGFloat) -> ClosedRange<Int>? {
             guard repeats else { return origin < to && origin + size > from ? 0...0 : nil }
-            let first = Int(((from - origin) / size).rounded(.down))
-            let last = Int(((to - origin) / size).rounded(.up)) - 1
-            return first <= last ? first...last : nil
+            // Counted in floating point first: only a bounded range becomes `Int`.
+            let first = ((from - origin) / size).rounded(.down)
+            let last = ((to - origin) / size).rounded(.up) - 1
+            guard first.isFinite, last.isFinite, first <= last, last - first < CGFloat(Self.maximumTileCount),
+                  abs(first) < 1e12, abs(last) < 1e12 else { return nil }
+            return Int(first)...Int(last)
         }
         guard let columns = steps(repeatsX, origin: tile.minX, size: tile.width, from: visible.minX, to: visible.maxX),
-              let rows = steps(repeatsY, origin: tile.minY, size: tile.height, from: visible.minY, to: visible.maxY) else { return [] }
+              let rows = steps(repeatsY, origin: tile.minY, size: tile.height, from: visible.minY, to: visible.maxY),
+              columns.count * rows.count <= Self.maximumTileCount else { return [] }
         var result: [CGRect] = []
         result.reserveCapacity(columns.count * rows.count)
         for row in rows {

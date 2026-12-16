@@ -30,20 +30,16 @@ struct BoxBackgroundLayer {
         emBase = style.fontSize
     }
 
-    /// Where the image goes in a fill whose border box is `rect`: positioned in
-    /// the padding box (`background-origin: padding-box`) and clipped to the
+    /// Where the image goes in a fill: positioned in `paddingBox`
+    /// (`background-origin: padding-box`) and clipped to `clip`, the fill's
     /// border box (`background-clip: border-box`), the initial values. A
     /// `fixed` layer is positioned against the page instead, and still drawn
     /// only inside its box. nil when there is no bitmap or nothing to paint.
-    func tiling(rect: CGRect, borders: (top: CGFloat, right: CGFloat, bottom: CGFloat, left: CGFloat),
-                page: CGRect) -> BackgroundTiling? {
+    func tiling(paddingBox: CGRect, clip: CGRect, page: CGRect) -> BackgroundTiling? {
         guard let image else { return nil }
-        let padding = CGRect(x: rect.minX + borders.left, y: rect.minY + borders.top,
-                             width: rect.width - borders.left - borders.right,
-                             height: rect.height - borders.top - borders.bottom)
-        let area = style.attachment == .fixed ? page : padding
+        let area = style.attachment == .fixed ? page : paddingBox
         return BackgroundImageGeometry.tiling(for: image.size, style: style, area: area,
-                                              emBase: emBase, remBase: remBase, clip: rect)
+                                              emBase: emBase, remBase: remBase, clip: clip)
     }
 
     /// `fragments` with every box background's bitmap looked up in `imageLoader`.
@@ -74,9 +70,15 @@ struct BoxBackgroundLayer {
 
     /// Every background source in the style tree under `root`, once each, in
     /// document order. A hidden element's subtree displays nothing and names none.
-    static func sources(in root: ComputedStyleNode) -> [String] {
+    /// `rootElement` is the `html` element's style when it has a box or a
+    /// background (`CSSFrontendResult.rootElementStyle`): the tree starts at
+    /// `body`, and the page draws `html`'s image before `body`'s.
+    static func sources(rootElement: [ComputedStyle], in root: ComputedStyleNode) -> [String] {
         var sources: [String] = []
         var seen = Set<String>()
+        for style in rootElement {
+            if let source = style.backgroundImageSource, seen.insert(source).inserted { sources.append(source) }
+        }
         // Iterative: a deeply nested chapter must not cost stack here.
         var pending: [ComputedStyleNode] = [root]
         while let node = pending.popLast() {

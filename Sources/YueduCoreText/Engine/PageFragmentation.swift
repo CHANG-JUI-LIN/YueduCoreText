@@ -199,6 +199,12 @@ public struct FillFragment {
     /// The element's own background image, drawn over `color` and under the
     /// borders (`BoxBackgroundLayer`).
     var backgroundLayer: BoxBackgroundLayer? = nil
+    /// Where `backgroundLayer` is positioned when that is not this fill's own
+    /// padding box: the padding box of the whole box a page break sliced,
+    /// running past the page edge. A sliced box keeps one background, cut at
+    /// the break (`box-decoration-break: slice`, the initial value), instead
+    /// of starting it again on every page.
+    var backgroundArea: PageLocalRect? = nil
 }
 
 public struct ImageFragment {
@@ -516,19 +522,23 @@ struct PageWalker {
     /// this under-counts, which is the safe direction: it can leave a gap but
     /// never eats a box's border or padding.
     private var adjoiningBlockStartMargin: CGFloat
-    /// Block-end margin of the boxes that ended since the last emitted fragment:
-    /// the box before the next content, collapsed through each ancestor that ended
-    /// where it ended (no block-end border, padding or height of its own between).
-    /// It adjoins a break as much as the next box's block-start margin does, and
-    /// collapses with it, so the margin a break discards is the larger of the two.
-    /// Without it, a page after a break began with the gap the previous box left
-    /// under itself: a paragraph styled `margin: 0 0 1em`, or `hr.transition`
-    /// (yesteryear), whose margin went unseen only while the hr drew nothing.
+    /// Block-end margin of the box that ended last since the last emitted
+    /// fragment. `BlockLayout` has already folded into it the margin of a last
+    /// child that leaves through its end (CSS 2.1 §8.3.1), so it is the margin
+    /// under the previous content. It adjoins a break as much as the next box's
+    /// block-start margin does, and collapses with it: the margin a break
+    /// discards is the larger of the two. Without it, a page after a break began
+    /// with the gap the previous box left under itself: a paragraph styled
+    /// `margin: 0 0 1em`, or `hr.transition` (yesteryear), whose margin went
+    /// unseen only while the hr drew nothing.
     private var adjoiningBlockEndMargin: CGFloat = 0
-    /// Where the box that `adjoiningBlockEndMargin` belongs to ends (its border
-    /// box, in walker document coordinates): an ancestor ending at the same
-    /// position collapses its margin with it. Nil once content is placed.
-    private var adjoiningBlockEndEdge: CGFloat?
+    /// What lies between the margins walked since the last placed step, in
+    /// document order and walker document coordinates (before `flowShift`): the
+    /// block-start border and padding of each box entered, and the whole extent
+    /// of each box ended. A break discards only the margin between the page top
+    /// and the first of them that reaches onto the page; margins on the far side
+    /// of a border, padding or box are not the break's. Paged walks only.
+    private var adjoiningExtents: [(start: CGFloat, end: CGFloat)] = []
     /// Defensive step budget: a corrupted box tree must never hang pagination
     /// forever. Each `nextStep` consumes one; exceeding the budget throws.
     private var stepBudget = 0
@@ -616,6 +626,15 @@ struct PageWalker {
     /// Maps a document-absolute rect to page canvas-local coordinates for page
     /// `pageIndex`: subtract the page block offset, add the content insets so
     /// content lands inside the viewport margins.
+    /// `style`'s own background image. A continuous walk has no screen to fix
+    /// a `fixed` layer to when its display list is made, so the layer is placed
+    /// against its own box there, as `scroll` places it.
+    private func backgroundLayer(for style: ComputedStyle) -> BoxBackgroundLayer? {
+        guard var layer = BoxBackgroundLayer(style: style) else { return nil }
+        if isContinuous { layer.style.attachment = .scroll }
+        return layer
+    }
+
     func canvasRect(forDocument doc: DocumentRect, pageIndex: Int) -> PageLocalRect {
         PageLocalRect(rawValue: CGRect(
             x: doc.minX + contentInsets.left,
@@ -816,7 +835,7 @@ struct PageWalker {
                         left: Self.edge(widths.left, style.borderLeftStyle, style.borderLeftColor, currentColor: style.color))
                 }
                 let paintsOwnBackground = !frame.isRoot || RootElementBox.bodyPaintsBackground(frame.box)
-                let backgroundLayer = paintsOwnBackground ? BoxBackgroundLayer(style: frame.box.style) : nil
+                let backgroundLayer = paintsOwnBackground ? backgroundLayer(for: frame.box.style) : nil
                 let color = paintsOwnBackground ? frame.box.style.backgroundColor : nil
                 if color != nil || backgroundLayer != nil {
                     stack[index].decorationStarted = true
@@ -890,10 +909,15 @@ struct PageWalker {
                 // margin adjoining the next content. Reset by `place`, so this
                 // only ever accumulates across boxes entered back-to-back with
                 // nothing emitted between them.
+                var childFrame = Self.makeFrame(child, contentOrigin: childOrigin, parentRotation: parent.rotation)
                 if !child.isAbsolutelyPositioned {
                     adjoiningBlockStartMargin += LogicalGeometry.blockStart(edge: child.margins, mode: writingMode)
+                    let opening = LogicalGeometry.blockStart(edge: child.borders, mode: writingMode)
+                        + LogicalGeometry.blockStart(edge: child.padding, mode: writingMode)
+                    if !isContinuous, opening > 0 {
+                        adjoiningExtents.append((childFrame.borderY, childFrame.borderY + opening))
+                    }
                 }
-                var childFrame = Self.makeFrame(child, contentOrigin: childOrigin, parentRotation: parent.rotation)
                 childFrame.sharedLineSerial = parent.sharedLineSerial
                 stack.append(childFrame)
                 continue
@@ -970,7 +994,7 @@ struct PageWalker {
                                     followsTextColor: Self.bordersFollowTextColor(style, widths: EdgeSizes(
                                         top: style.borderTopWidth, right: decoration.paintsEndEdge ? style.borderRightWidth : 0,
                                         bottom: style.borderBottomWidth, left: decoration.paintsStartEdge ? style.borderLeftWidth : 0)),
-                                    backgroundLayer: BoxBackgroundLayer(style: style)
+                                    backgroundLayer: backgroundLayer(for: style)
                                 )
                             },
                             lineSerial: currentLineSerial
@@ -1151,23 +1175,23 @@ struct PageWalker {
             if let float = besideFloat?.inside, float == ObjectIdentifier(stack[index].box) {
                 besideFloat?.inside = nil
             }
-            let ended = stack[index]
-            if !ended.box.isAbsolutelyPositioned, !ended.box.isFloated {
-                let margin = max(0, LogicalGeometry.blockEnd(edge: ended.box.margins, mode: writingMode))
-                let end = ended.borderY + ended.box.frame.height
-                if let edge = adjoiningBlockEndEdge, abs(end - edge) < 0.01 {
-                    // Ends where the box inside it ended: their margins collapse.
-                    adjoiningBlockEndMargin = max(adjoiningBlockEndMargin, margin)
-                } else if ended.box.frame.height > 0.001 {
-                    // Its own extent (a border, padding, or a height it drew nothing in)
-                    // lies between every margin seen so far and what follows it.
+            let ended = stack[index].box
+            if !ended.isAbsolutelyPositioned, !ended.isFloated {
+                let margin = max(0, LogicalGeometry.blockEnd(edge: ended.margins, mode: writingMode))
+                if ended.frame.height > 0.001 {
+                    // Its own extent (content, border, padding, or a height it drew
+                    // nothing in) lies between every margin seen before it and what
+                    // follows it.
                     adjoiningBlockStartMargin = 0
                     adjoiningBlockEndMargin = margin
+                    if !isContinuous {
+                        let start = stack[index].borderY
+                        adjoiningExtents.append((start, start + ended.frame.height))
+                    }
                 } else {
-                    // An empty box: its margins collapse through it.
+                    // A box of no extent: the margins on both sides of it adjoin.
                     adjoiningBlockEndMargin = max(adjoiningBlockEndMargin, margin)
                 }
-                adjoiningBlockEndEdge = end
             }
             stack.removeLast()
         }
@@ -1402,17 +1426,26 @@ struct PageWalker {
     ///   and `forcedBreak` keeps the margin the author put after the break;
     /// - only while the page carries no ink, so a page with content on it can
     ///   never have a later margin swallowed;
-    /// - bounded by the margin itself AND by the distance to the fragmentainer
-    ///   top, so border/padding are never eaten and content never rises above
-    ///   the page top.
+    /// - bounded by the margin itself AND by the distance from the fragmentainer
+    ///   top to the first border, padding, box or content on the page
+    ///   (`adjoiningExtents`), so border/padding are never eaten and content
+    ///   never rises above the page top.
     private mutating func discardMarginAdjoiningBreak(_ blockStart: CGFloat, target: Int) -> CGFloat {
         let margin = max(adjoiningBlockStartMargin, adjoiningBlockEndMargin)
+        let extents = adjoiningExtents
         adjoiningBlockStartMargin = 0
         adjoiningBlockEndMargin = 0
-        adjoiningBlockEndEdge = nil
+        adjoiningExtents.removeAll(keepingCapacity: true)
         guard target == currentIndex, discardsAdjoiningMargin else { return blockStart }
         let pageTop = CGFloat(target) * pageHeight
-        let discard = min(margin, blockStart - pageTop)
+        // The margin adjoining the break ends where the first border, padding or
+        // box reaching onto this page begins (the page top, for one cut by the
+        // break).
+        var limit = blockStart
+        if let first = extents.first(where: { $0.end + flowShift > pageTop + 0.001 }) {
+            limit = min(limit, max(pageTop, first.start + flowShift))
+        }
+        let discard = min(margin, limit - pageTop)
         guard discard > 0 else { return blockStart }
         // The discarded margin is removed from the flow, so later content moves
         // up with it — same mechanism as any other displacement.
@@ -1816,6 +1849,17 @@ struct PageWalker {
             followsTextColor: decoration.step.followsTextColor
         )
         fragment.backgroundLayer = decoration.step.backgroundLayer
+        if fragment.backgroundLayer != nil, position != .single {
+            // The box as laid out, unbroken, from where its first slice starts.
+            let step = decoration.step
+            func width(_ edge: BorderEdge) -> CGFloat { edge.isVisible ? edge.width : 0 }
+            let top = width(step.borderTop), bottom = width(step.borderBottom)
+            let left = width(step.borderLeft), right = width(step.borderRight)
+            fragment.backgroundArea = canvasRect(forDocument: DocumentRect(rawValue: CGRect(
+                x: step.rect.minX + left, y: decoration.startY + top,
+                width: step.rect.width - left - right, height: step.rect.height - top - bottom
+            )), pageIndex: pageIndex)
+        }
         fragment.paintTransform = pageTransform(
             decoration.step.rotation,
             displacementY: decoration.startY - decoration.step.rect.minY,
@@ -2204,6 +2248,9 @@ extension FillFragment {
         )
         moved.paintTransform = paintTransform?.offsetBy(dx: 0, dy: rect.rawValue.minY - self.rect.rawValue.minY)
         moved.backgroundLayer = backgroundLayer
+        moved.backgroundArea = backgroundArea.map {
+            PageLocalRect(rawValue: $0.rawValue.offsetBy(dx: 0, dy: rect.rawValue.minY - self.rect.rawValue.minY))
+        }
         return moved
     }
 }

@@ -94,7 +94,8 @@ public final class BrowserChapterDocument {
         return BrowserChapterEvaluation(document: self, configuration: configuration, writingMode: mode,
                                         capabilities: capabilities, preparedFrontend: prepared,
                                         backgroundImageSources: prepared.map {
-                                            BoxBackgroundLayer.sources(in: $0.result.rootNode)
+                                            BoxBackgroundLayer.sources(rootElement: $0.result.rootElementStyle,
+                                                                       in: $0.result.rootNode)
                                         } ?? [])
     }
 }

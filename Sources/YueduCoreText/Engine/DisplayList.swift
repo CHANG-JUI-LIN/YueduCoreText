@@ -396,10 +396,12 @@ public enum DisplayListBuilder {
                 item.paintTransform = f.paintTransform
                 if let layer = f.backgroundLayer {
                     func width(_ edge: BorderEdge) -> CGFloat { edge.isVisible ? edge.width : 0 }
-                    item.backgroundTiling = layer.tiling(
-                        rect: f.rect.rawValue,
-                        borders: (width(f.borderTop), width(f.borderRight), width(f.borderBottom), width(f.borderLeft)),
-                        page: pageRect)
+                    let rect = f.rect.rawValue
+                    let padding = f.backgroundArea?.rawValue ?? CGRect(
+                        x: rect.minX + width(f.borderLeft), y: rect.minY + width(f.borderTop),
+                        width: rect.width - width(f.borderLeft) - width(f.borderRight),
+                        height: rect.height - width(f.borderTop) - width(f.borderBottom))
+                    item.backgroundTiling = layer.tiling(paddingBox: padding, clip: rect, page: pageRect)
                     item.backgroundImage = item.backgroundTiling == nil ? nil : layer.image
                 }
                 items.append(.fill(item))
