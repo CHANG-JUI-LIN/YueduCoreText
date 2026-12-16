@@ -915,23 +915,25 @@ enum InlineLayout {
     /// its advance in `line`, which the line's start leaves out.
     ///
     /// An inline box's start edge is no content: spaces after a box that opens the line
-    /// are at its start too, and its margin, padding and border stay there. The edges
-    /// before the spaces move right by the advance removed, so shifting the line back by
-    /// it puts them at the line's start and the text right after them.
+    /// are at its start too, and its margin, padding and border stay there. Each edge
+    /// moves right by the advance removed after it, so shifting the line back by all that
+    /// was removed puts it where the spaces before it end: at the line's start, with the
+    /// text right after it.
     private static func trimLineLeadingWhitespace(from runs: inout [LineRun], line: CTLine, sourceText: String) -> CGFloat {
-        var edges = 0
+        var edges: [(index: Int, removedBeforeIt: CGFloat)] = []
         let removed = trimLeadingWhitespace(from: &runs, edges: &edges, line: line, sourceText: sourceText)
-        for index in 0..<edges { runs[index].x += removed }
+        for edge in edges { runs[edge.index].x += removed - edge.removedBeforeIt }
         return removed
     }
 
-    private static func trimLeadingWhitespace(from runs: inout [LineRun], edges: inout Int, line: CTLine,
-                                              sourceText: String) -> CGFloat {
+    private static func trimLeadingWhitespace(from runs: inout [LineRun], edges: inout [(index: Int, removedBeforeIt: CGFloat)],
+                                              line: CTLine, sourceText: String) -> CGFloat {
         let ns = sourceText as NSString
         var removed: CGFloat = 0
-        while edges < runs.count {
-            var first = runs[edges]
-            if first.isDecorationEdge { edges += 1; continue }
+        var next = 0
+        while next < runs.count {
+            var first = runs[next]
+            if first.isDecorationEdge { edges.append((next, removed)); next += 1; continue }
             if first.isAtomicUnit { return removed }
             let mode = first.style.whiteSpace
             guard mode == .normal || mode == .nowrap || mode == .preLine else { return removed }
@@ -968,13 +970,13 @@ enum InlineLayout {
                     combined: first.combined,
                     inlineBlock: first.inlineBlock
                 )
-                first.inlineDecorations = runs[edges].inlineDecorations
-                runs[edges] = first
+                first.inlineDecorations = runs[next].inlineDecorations
+                runs[next] = first
                 return removed + spaceWidth
             }
             // The first run was entirely whitespace: drop it and re-check.
             removed += first.width
-            runs.remove(at: edges)
+            runs.remove(at: next)
         }
         return removed
     }

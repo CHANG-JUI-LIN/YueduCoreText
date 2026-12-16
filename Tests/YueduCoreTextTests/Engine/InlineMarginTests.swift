@@ -55,6 +55,11 @@ struct InlineMarginTests {
         #expect(abs(try rect("bb", in: padding).minX - 20) < 0.01)
         let fill = try #require(fills(padding.pages).first)
         #expect(abs(fill.rect.rawValue.minX) < 0.01)
+        // A space before the box, outside it, goes the same way, and leaves the box where it was.
+        let outside = try await layout(
+            "<p>aa<br/> <span style='padding-left: 20px; background: #ccc'>bb</span></p>")
+        #expect(abs(try rect("bb", in: outside).minX - 20) < 0.01)
+        #expect(abs(try #require(fills(outside.pages).first).rect.rawValue.minX) < 0.01)
         let source = padding.doc.lastSourceText as NSString
         let shown = BrowserLayoutTestSupport.allTextFragments(padding.pages)
             .filter { $0.rect.rawValue.minY > 1 }.map { source.substring(with: $0.sourceRange) }.joined()
