@@ -542,6 +542,10 @@ struct PageWalker {
     /// and the first of them that reaches onto the page; margins on the far side
     /// of a border, padding or box are not the break's. Paged walks only.
     private var adjoiningExtents: [(start: CGFloat, end: CGFloat)] = []
+    /// The box ended last: where its extent ended (walker document coordinates) and
+    /// the reader's paragraph spacing at its bottom, which a parent ending at the same
+    /// place, with no padding or border after it, ends with too.
+    private var lastEndedGap: (end: CGFloat, gap: CGFloat)?
     /// Defensive step budget: a corrupted box tree must never hang pagination
     /// forever. Each `nextStep` consumes one; exceeding the budget throws.
     private var stepBudget = 0
@@ -1187,20 +1191,27 @@ struct PageWalker {
                     // nothing in) lies between the margins before it and after it.
                     // The reader's paragraph spacing under its last line, with no
                     // padding or border after it, is a gap like the margin it joins:
-                    // the next box's margin is discarded across it as before.
+                    // the next box's margin is discarded across it as before. So is
+                    // that spacing at the bottom of a box that ends with the
+                    // paragraph (a blockquote around a letter's last line).
                     let start = stack[index].borderY
-                    var end = start + ended.frame.height
+                    let boxEnd = start + ended.frame.height
                     let laidOutHeight: Bool
                     switch ended.styleHeight {
                     case .auto, .percent: laidOutHeight = true
                     default: laidOutHeight = false
                     }
-                    if !ended.lines.isEmpty, laidOutHeight,
-                       LogicalGeometry.blockEnd(edge: ended.padding, mode: writingMode)
+                    var gap: CGFloat = 0
+                    if laidOutHeight, LogicalGeometry.blockEnd(edge: ended.padding, mode: writingMode)
                         + LogicalGeometry.blockEnd(edge: ended.borders, mode: writingMode) == 0 {
-                        end = max(start, end - ended.styleParagraphSpacing)
+                        if !ended.lines.isEmpty {
+                            gap = ended.styleParagraphSpacing
+                        } else if let last = lastEndedGap, abs(last.end - boxEnd) < 0.01 {
+                            gap = last.gap
+                        }
                     }
-                    adjoiningExtents.append((start, end))
+                    lastEndedGap = (boxEnd, gap)
+                    adjoiningExtents.append((start, max(start, boxEnd - gap)))
                 }
             }
             stack.removeLast()
@@ -1317,7 +1328,7 @@ struct PageWalker {
         guard !isContinuous else { return nil }
 
         let shiftedY = step.marginRect.minY + flowShift
-        var target = max(0, Int(floor(shiftedY / pageHeight)))
+        var target = landingPage(at: shiftedY)
         let pageLocalY = shiftedY - CGFloat(target) * pageHeight
         let mustFit = step.marginRect.height <= pageHeight
             ? step.marginRect.height
@@ -1412,6 +1423,16 @@ struct PageWalker {
     ///   `target` because it no longer fits —
     ///   the page ends because its column is full of text, the one case 底部對齊
     ///   stretches. nil when an image, a float or a box start leaves the page.
+    /// The page a step at `shiftedY` (walker document coordinates, after `flowShift`)
+    /// starts on, a step a rounding error above a page's top counting as on that page.
+    /// A float moved to the next page puts its picture at that page's top less such an
+    /// error (2099.99999 on 700pt pages); counted on the page before, the picture had no
+    /// room left there, shrank to a point, and the text beside it rose above the page by
+    /// the picture's height.
+    private func landingPage(at shiftedY: CGFloat) -> Int {
+        max(0, Int(floor((shiftedY + 0.001) / pageHeight)))
+    }
+
     private mutating func advanceToPage(_ target: Int, overflowLineHeight: CGFloat? = nil) -> PageFragments? {
         var flushed: PageFragments? = nil
         while target > currentIndex {
@@ -1519,7 +1540,7 @@ struct PageWalker {
         if !isContinuous {
             discardMarginBeforeChoosingPage(step.placementRect.minY + flowShift)
             let shiftedY = step.placementRect.minY + flowShift
-            var target = max(0, Int(floor(shiftedY / pageHeight)))
+            var target = landingPage(at: shiftedY)
             if step.placementRect.height <= pageHeight,
                shiftedY - CGFloat(target) * pageHeight + step.placementRect.height > pageHeight + 0.001 {
                 target += 1
@@ -1589,7 +1610,7 @@ struct PageWalker {
         }
         discardMarginBeforeChoosingPage(step.rect.minY + flowShift)
         let shiftedY = step.rect.minY + flowShift
-        var target = max(0, Int(floor(shiftedY / pageHeight)))
+        var target = landingPage(at: shiftedY)
         let pageLocalY = shiftedY - CGFloat(target) * pageHeight
         var adjustedDocY = shiftedY
         // Line boxes never split: a line that fits a page but not the
@@ -1642,7 +1663,7 @@ struct PageWalker {
 
         discardMarginBeforeChoosingPage(step.placementRect.minY + flowShift)
         let shiftedY = step.placementRect.minY + flowShift
-        var target = max(0, Int(floor(shiftedY / pageHeight)))
+        var target = landingPage(at: shiftedY)
         let pageLocalY = shiftedY - CGFloat(target) * pageHeight
         var adjustedDocY = shiftedY
         if step.placementRect.height <= pageHeight,
@@ -1748,7 +1769,7 @@ struct PageWalker {
         }
         discardMarginBeforeChoosingPage(step.rect.minY + flowShift)
         let shiftedStartY = step.rect.minY + flowShift
-        let target = max(0, Int(floor(shiftedStartY / pageHeight)))
+        let target = landingPage(at: shiftedStartY)
         let flushed = advanceToPage(target)
         let adjustedStartY = discardMarginAdjoiningBreak(shiftedStartY, target: target)
         let decoration = ActiveDecoration(
@@ -1939,7 +1960,7 @@ struct PageWalker {
         }
         discardMarginBeforeChoosingPage(step.rect.minY + flowShift)
         let shiftedY = step.rect.minY + flowShift
-        var target = max(0, Int(floor(shiftedY / pageHeight)))
+        var target = landingPage(at: shiftedY)
         let pageLocalY = shiftedY - CGFloat(target) * pageHeight
         var adjustedDocY = shiftedY
         var adjustedDocRect = step.rect.rawValue

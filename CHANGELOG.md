@@ -2,6 +2,27 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.33.0] - 2026-12-16
+
+### Added
+
+- An element's own `background-image` is drawn. Only the page's (html/body) was; every other element's image was dropped. A block's or an inline box's image is positioned in its padding box, sized and repeated as authored, and clipped to its border box and corner radius, over its background colour and under its border. A block that a page break slices keeps one image, cut at the break; an inline box that wraps starts it again on each line. In a continuous chapter a `fixed` image is placed against the element's own box, as `scroll` places it: the display list is made before there is a screen to fix it to. The bitmap comes from the image loader; a source the loader does not return leaves the element its colour.
+- `BrowserChapterEvaluation.backgroundImageSources`: every background image source a chapter's displayed elements name, the `html` element's included, in document order, so a host loads them before making the session.
+- `BackgroundTiling.forEachTile(in:_:)` walks the tiles without collecting them, and `BackgroundTiling.maximumTileCount` (1,048,576) is the most one layer draws.
+
+### Changed
+
+- `BackgroundTiling.tiles(in:)` returns no tiles when more than `maximumTileCount` would show: a vanishingly small `background-size` asked for more than an `Int` counts. A 4pt texture over a phone page is about twenty thousand.
+- A resolved CSS length is clamped to WebKit's longest, 33,554,431px, as a browser clamps it. `height: 1e24px` overflowed the page index of the content after it.
+
+### Fixed
+
+- A page break discards the previous box's block-end margin as well as the next box's block-start margin (CSS Fragmentation §4.2). Only the block-start margin was discarded, so a page after a break began with the gap the previous box left under itself: a paragraph styled `margin: 0 0 1em`, or Yesteryear's `hr.transition` once it drew its image. The margins discarded are those between the page top and the first border, padding or box reaching onto the page: the next box's padding stays, and a box of fixed height keeps its last child's margin inside it. The reader's paragraph spacing under a paragraph, and at the bottom of a box that ends with that paragraph (a blockquote around a letter's last line), is a gap like the margin it joins. In the app's corpus, laid out as three page shapes (13,841 chapters, 41,523 layouts), the release against 0.32.0 leaves 32,362 layouts unchanged, moves content within the same number of pages in 8,965 (in 2,609 a page starts elsewhere), and takes a page from 179. Sixteen gain a page, each because something the page before slices onto this one — a box's bottom padding or background, the rest of a picture — keeps the margin after it: a margin is cut at a break only where it crosses the break, as WebKit cuts it.
+- Content that margins carry past the page in progress starts the next page. The margin went on being counted from the page the content would have reached, so a margin taller than a page left a page that held nothing.
+- A page session delivers every page. When one step carried the walk over several pages (a box of fixed height with nothing in it, taller than a page), the session returned the first and skipped the rest; `PageFragmentation`'s batch result had them.
+- An absolutely positioned box with a background that ends below the page no longer carries the page cursor past the text after it, which was drawn above the next page.
+- A float moved to the next page keeps its picture. The picture landed a rounding error above that page's top (2099.99999 on 700pt pages), was counted on the page before, found no room left there and shrank to a point, and the text beside it was drawn above the page by the picture's height. A step within 0.001pt of a page's top now lands on that page. Six layouts in the corpus drew text outside the page this way under 0.32.0; none do.
+
 ## [0.32.0] - 2026-12-14
 
 ### Added
