@@ -82,7 +82,9 @@ struct LineRun {
     /// whole on this line. Its `sourceRange` spans the box's own content.
     let inlineBlock: BlockBox?
     var inlineDecorations: [InlineDecoration] = []
-    var isDecorationEdge = false
+    /// `true` for an inline box's start edge, `false` for its end edge (`InlineRun.decorationEdge`).
+    var decorationEdge: Bool? = nil
+    var isDecorationEdge: Bool { decorationEdge != nil }
     /// What a generated run draws; its `sourceRange` is empty.
     var generatedText: String? = nil
     /// The text decorations a text run draws (`TextDecorationLayout`).

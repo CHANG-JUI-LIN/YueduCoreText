@@ -579,7 +579,7 @@ enum InlineLayout {
                     inlineBlock: run.inlineBlock
                 )
                 laidOutRun.inlineDecorations = run.inlineDecorations
-                laidOutRun.isDecorationEdge = run.decorationEdge != nil
+                laidOutRun.decorationEdge = run.decorationEdge
                 if run.isGeneratedText {
                     laidOutRun.generatedText = (run.text as NSString).substring(
                         with: NSRange(location: intersectStart - runStart, length: intersectEnd - intersectStart))
@@ -1160,11 +1160,20 @@ enum InlineLayout {
         edgeAdvance(style, isStart: isStart, rootFontSize: context.rootFontSize, percentBase: context.containingInlineSize)
     }
 
-    /// The room an inline box's start or end takes on its line: border and padding on that side.
+    /// The room an inline box's start or end takes on its line: margin, border and padding
+    /// on that side. A negative margin counts as zero: pulling the text back is not supported.
     static func edgeAdvance(_ style: ComputedStyle, isStart: Bool, rootFontSize: CGFloat, percentBase: CGFloat) -> CGFloat {
-        max(0, CSSLengthResolver.resolve(isStart ? style.paddingLeft : style.paddingRight, emBase: style.fontSize,
-                                         remBase: rootFontSize, percentBase: percentBase) ?? 0)
+        inlineMargin(isStart ? style.marginLeft : style.marginRight, style: style,
+                     rootFontSize: rootFontSize, percentBase: percentBase)
+            + max(0, CSSLengthResolver.resolve(isStart ? style.paddingLeft : style.paddingRight, emBase: style.fontSize,
+                                               remBase: rootFontSize, percentBase: percentBase) ?? 0)
             + (isStart ? style.borderLeftWidth : style.borderRightWidth)
+    }
+
+    /// An inline box's used horizontal margin: `auto` is zero (CSS 2.1 §10.3.1), and so is a
+    /// negative one (not supported).
+    static func inlineMargin(_ margin: CSSLength, style: ComputedStyle, rootFontSize: CGFloat, percentBase: CGFloat) -> CGFloat {
+        max(0, CSSLengthResolver.resolve(margin, emBase: style.fontSize, remBase: rootFontSize, percentBase: percentBase) ?? 0)
     }
 
     /// A run as the intrinsic-size measurements see it: an inline box's edge is the room it
@@ -1193,9 +1202,14 @@ enum InlineLayout {
             let font = resolvedFont(for: style, resolver: context.fontResolver)
             let top = resolvedPadding(style.paddingTop, style: style, context: context) + style.borderTopWidth
             let bottom = resolvedPadding(style.paddingBottom, style: style, context: context) + style.borderBottomWidth
+            // The box's own edges hold its margins, which paint nothing.
+            let start = first.x + (first.decorationEdge == true && first.nodeID == owner.nodeID
+                ? resolvedPadding(style.marginLeft, style: style, context: context) : 0)
+            let end = last.x + last.width - (last.decorationEdge == false && last.nodeID == owner.nodeID
+                ? resolvedPadding(style.marginRight, style: style, context: context) : 0)
             return InlineLineDecoration(
-                rect: CGRect(x: first.x, y: baseline - font.ascender - top,
-                    width: last.x + last.width - first.x,
+                rect: CGRect(x: start, y: baseline - font.ascender - top,
+                    width: max(0, end - start),
                     height: font.ascender - font.descender + top + bottom),
                 owner: owner,
                 paintsStartEdge: first.sourceRange.location == owner.sourceRange.location,
@@ -1213,7 +1227,7 @@ enum InlineLayout {
         }
     }
 
-    /// An inline box's edge as it is shaped. U+FFFC holds its border and padding; a
+    /// An inline box's edge as it is shaped. U+FFFC holds its margin, border and padding; a
     /// word joiner (U+2060) ties it to the box's own text so it never stands alone on a line.
     /// U+FFFC is a break opportunity on its other side as well, so that side is joined too
     /// when the text on either side of the edge has none between them: `foo<span>bar</span>`

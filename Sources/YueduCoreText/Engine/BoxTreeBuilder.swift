@@ -806,7 +806,8 @@ enum BoxTreeBuilder {
         func closePiece(closesBox: Bool, runs: inout [InlineRun], sourceEnd: Int) {
             guard runs.count > firstRun else { return }
             preserveInlineDecoration(node, firstRun: firstRun, sourceStart: sourceStart,
-                sourceEnd: sourceEnd, runs: &runs, opensBox: opensBox, closesBox: closesBox)
+                sourceEnd: sourceEnd, runs: &runs, opensBox: opensBox, closesBox: closesBox,
+                rootFontSize: config.rootFontSize, containerWidth: containerWidth)
             opensBox = false
         }
         func split(
@@ -914,31 +915,41 @@ enum BoxTreeBuilder {
 
     private static func preserveInlineDecoration(
         _ node: ComputedStyleNode, firstRun: Int, sourceStart: Int,
-        sourceEnd: Int, runs: inout [InlineRun], opensBox: Bool = true, closesBox: Bool = true
+        sourceEnd: Int, runs: inout [InlineRun], opensBox: Bool = true, closesBox: Bool = true,
+        rootFontSize: CGFloat, containerWidth: CGFloat
     ) {
         let style = node.style
         let startEdge = opensBox && (style.paddingLeft != .px(0) || style.borderLeftWidth > 0)
         let endEdge = closesBox && (style.paddingRight != .px(0) || style.borderRightWidth > 0)
+        // A horizontal margin takes room on the line and paints nothing (CSS 2.1 §10.3.1,
+        // §8.3); it sits on the box's first and last pieces only.
+        func takesRoom(_ margin: CSSLength) -> Bool {
+            InlineLayout.inlineMargin(margin, style: style, rootFontSize: rootFontSize, percentBase: containerWidth) > 0
+        }
+        let startMargin = opensBox && takesRoom(style.marginLeft)
+        let endMargin = closesBox && takesRoom(style.marginRight)
         let hasPaint = style.backgroundColor != nil || style.backgroundImageSource != nil || style.borderTopWidth > 0
             || style.borderBottomWidth > 0 || startEdge || endEdge
-        guard hasPaint else { return }
-        let decoration = InlineDecoration(nodeID: node.nodeID, style: style,
-            sourceRange: NSRange(location: sourceStart, length: sourceEnd - sourceStart))
-        for index in firstRun..<runs.count {
-            runs[index].inlineDecorations.insert(decoration, at: 0)
+        guard hasPaint || startMargin || endMargin else { return }
+        let decoration = hasPaint ? InlineDecoration(nodeID: node.nodeID, style: style,
+            sourceRange: NSRange(location: sourceStart, length: sourceEnd - sourceStart)) : nil
+        if let decoration {
+            for index in firstRun..<runs.count {
+                runs[index].inlineDecorations.insert(decoration, at: 0)
+            }
         }
-        // U+FFFC reserves shaped-only padding. U+2060 joins each edge to
-        // its adjacent glyph so padding cannot be orphaned on a wrapped line.
+        // U+FFFC reserves the shaped-only margin, border and padding. U+2060 joins each
+        // edge to its adjacent glyph so the edge cannot be orphaned on a wrapped line.
         func edge(_ isStart: Bool) -> InlineRun {
             var run = InlineRun(text: isStart ? "\u{FFFC}\u{2060}" : "\u{2060}\u{FFFC}", style: style,
                 sourceRange: NSRange(location: isStart ? sourceStart : sourceEnd, length: 0),
                 nodeID: node.nodeID, linkTarget: node.linkTarget)
-            run.inlineDecorations = [decoration]
+            run.inlineDecorations = decoration.map { [$0] } ?? []
             run.decorationEdge = isStart
             return run
         }
-        if endEdge { runs.append(edge(false)) }
-        if startEdge { runs.insert(edge(true), at: firstRun) }
+        if endEdge || endMargin { runs.append(edge(false)) }
+        if startEdge || startMargin { runs.insert(edge(true), at: firstRun) }
     }
 
     // MARK: - Anchor registration
