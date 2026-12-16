@@ -1156,8 +1156,26 @@ enum InlineLayout {
     }
 
     private static func edgeAdvance(_ style: ComputedStyle, isStart: Bool, context: InlineFormattingContext) -> CGFloat {
-        resolvedPadding(isStart ? style.paddingLeft : style.paddingRight, style: style, context: context)
+        edgeAdvance(style, isStart: isStart, rootFontSize: context.rootFontSize, percentBase: context.containingInlineSize)
+    }
+
+    /// The room an inline box's start or end takes on its line: border and padding on that side.
+    static func edgeAdvance(_ style: ComputedStyle, isStart: Bool, rootFontSize: CGFloat, percentBase: CGFloat) -> CGFloat {
+        max(0, CSSLengthResolver.resolve(isStart ? style.paddingLeft : style.paddingRight, emBase: style.fontSize,
+                                         remBase: rootFontSize, percentBase: percentBase) ?? 0)
             + (isStart ? style.borderLeftWidth : style.borderRightWidth)
+    }
+
+    /// A run as the intrinsic-size measurements see it: an inline box's edge is the room it
+    /// takes, not the advance of its placeholder characters.
+    static func measuredText(
+        of run: InlineRun, rootFontSize: CGFloat, percentBase: CGFloat,
+        resolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?
+    ) -> NSAttributedString {
+        if let isStart = run.decorationEdge {
+            return placeholder(width: edgeAdvance(run.style, isStart: isStart, rootFontSize: rootFontSize, percentBase: percentBase))
+        }
+        return NSAttributedString(string: run.shapedText, attributes: textAttributes(for: run.style, resolver: resolver))
     }
 
     private static func decorations(for runs: [LineRun], baseline: CGFloat, context: InlineFormattingContext) -> [InlineLineDecoration] {

@@ -567,6 +567,12 @@ enum FlexLayout {
                 widest = max(widest, content)
                 continue
             }
+            if run.decorationEdge != nil {
+                // Joined to the word beside it (U+2060), so it widens that word.
+                token.append(InlineLayout.measuredText(of: run, rootFontSize: env.rootFontSize,
+                                                       percentBase: 0, resolver: env.fontResolver))
+                continue
+            }
             let attributes = InlineLayout.textAttributes(for: run.style, resolver: env.fontResolver)
             if run.style.whiteSpace == .nowrap || run.style.whiteSpace == .pre {
                 token.append(NSAttributedString(string: run.shapedText, attributes: attributes))

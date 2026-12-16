@@ -232,7 +232,8 @@ enum BoxTreeBuilder {
         if node.tag == "::first-letter", boxStyle.isFloated, boxStyle.width == .auto {
             let attributed = NSMutableAttributedString()
             for run in pendingInline {
-                attributed.append(NSAttributedString(string: run.shapedText, attributes: InlineLayout.textAttributes(for: run.style, resolver: config.fontResolver)))
+                attributed.append(InlineLayout.measuredText(of: run, rootFontSize: config.rootFontSize,
+                    percentBase: containerWidth, resolver: config.fontResolver))
             }
             let line = CTLineCreateWithAttributedString(attributed)
             boxStyle.width = .px(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
@@ -508,7 +509,8 @@ enum BoxTreeBuilder {
                     cjkTypographyStyle: config.cjkTypographyStyle).advance))
                 continue
             }
-            segment.append(NSAttributedString(string: run.shapedText, attributes: InlineLayout.textAttributes(for: run.style, resolver: config.fontResolver)))
+            segment.append(InlineLayout.measuredText(of: run, rootFontSize: config.rootFontSize,
+                percentBase: available, resolver: config.fontResolver))
         }
         flushSegment()
         return maxWidth
