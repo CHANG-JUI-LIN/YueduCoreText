@@ -79,13 +79,20 @@ struct BrowserTableAdmissionTests {
         #expect(result.unsupportedFeatures.contains(.table))
     }
 
-    @Test func captionIsRejected() {
+    @Test func captionIsAdmitted() {
         let result = scan("<html><body><table><caption>C</caption><tr><td>A</td></tr></table></body></html>")
-        #expect(!result.supported)
-        #expect(result.unsupportedFeatures.contains(.table))
+        #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
-    /// Column elements take no part in the layout: cells size the columns.
+    /// A caption, a column or a column group outside a table has no table to
+    /// belong to.
+    @Test func tablePartsOutsideATableAreRejected() {
+        for display in ["table-caption", "table-column", "table-column-group"] {
+            let result = scan("<html><body><div style=\"display: \(display)\">C</div></body></html>")
+            #expect(result.unsupportedFeatures.contains(.table), "\(display)")
+        }
+    }
+
     @Test func colgroupIsAdmitted() {
         let result = scan("<html><body><table><colgroup><col/></colgroup><tr><td>A</td></tr></table></body></html>")
         #expect(result.supported, "\(result.unsupportedFeatures)")

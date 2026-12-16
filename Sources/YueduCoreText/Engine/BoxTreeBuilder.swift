@@ -558,9 +558,20 @@ enum BoxTreeBuilder {
         var headers: [BlockBox] = []
         var bodies: [BlockBox] = []
         var footers: [BlockBox] = []
+        var captions: [(box: BlockBox, bottom: Bool)] = []
+        var columnStyles: [TableColumnStyle] = []
         for child in node.children {
             guard case .element(let element) = child else { continue }
             switch element.style.display {
+            case .tableCaption:
+                captions.append((buildTableCaption(
+                    for: element, config: config, containerWidth: containerWidth,
+                    sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount
+                ), element.style.captionSideBottom))
+            case .tableColumnGroup:
+                columnStyles += tableColumns(ofGroup: element)
+            case .tableColumn:
+                columnStyles += tableColumns(of: element, group: nil)
             case .tableHeaderGroup:
                 headers.append(buildTableRowGroup(
                     for: element, config: config, containerWidth: containerWidth,
@@ -599,7 +610,8 @@ enum BoxTreeBuilder {
 
         let extras = horizontalExtras(of: tableStyle, percentBase: containerWidth, config: config)
         let available = max(0, containerWidth - extras)
-        let measured = measureTableColumns(groups: groups, available: available, config: config)
+        let measured = measureTableColumns(groups: groups, columnStyles: columnStyles,
+                                           available: available, config: config)
         let columns = measured.widths
 
         var boxStyle = tableStyle
@@ -610,10 +622,99 @@ enum BoxTreeBuilder {
         }
         let box = BlockBox(style: boxStyle, boxType: .block, children: groups)
         box.tableColumnMaxContent = columns
-        box.tableColumnHasWidth = measured.explicit
+        box.tableColumnKinds = measured.kinds
+        box.tableColumnStyles = columnStyles
         box.collapsedBorders = collapsed
         Self.attachDebugIdentity(box, node: node)
-        return box
+        guard !captions.isEmpty else { return box }
+        return tableWrapper(around: box, captions: captions, containerWidth: containerWidth, config: config)
+    }
+
+    /// A table with captions is a wrapper box holding the captions and the
+    /// table box (CSS 2.1 §17.4): the wrapper takes the table's margins, the
+    /// table box keeps its borders, padding and background, and the captions
+    /// are as wide as the table box, above it or below it by `caption-side`.
+    /// The table box's width is pinned in pixels here, as an auto width is
+    /// above, so that a percentage keeps meaning the table's containing block
+    /// and the wrapper can be exactly as wide.
+    private static func tableWrapper(
+        around table: BlockBox,
+        captions: [(box: BlockBox, bottom: Bool)],
+        containerWidth: CGFloat,
+        config: BrowserLayoutConfig
+    ) -> BlockBox {
+        let style = table.style
+        var wrapperStyle = anonymousBlockStyle(inheriting: style)
+        wrapperStyle.marginTop = style.marginTop; wrapperStyle.marginRight = style.marginRight
+        wrapperStyle.marginBottom = style.marginBottom; wrapperStyle.marginLeft = style.marginLeft
+        table.style.marginTop = .px(0); table.style.marginRight = .px(0)
+        table.style.marginBottom = .px(0); table.style.marginLeft = .px(0)
+        // Where the box goes is the wrapper's too.
+        wrapperStyle.cssFloat = style.cssFloat; wrapperStyle.cssClear = style.cssClear
+        table.style.cssFloat = .none; table.style.cssClear = .none
+        if let content = CSSLengthResolver.resolve(style.width, emBase: style.fontSize,
+                                                   remBase: config.rootFontSize, percentBase: containerWidth) {
+            table.style.width = .px(content)
+            let chrome = table.style.boxSizingBorderBox
+                ? 0 : horizontalExtras(of: table.style, percentBase: containerWidth, config: config)
+            wrapperStyle.width = .px(content + chrome)
+        }
+        let children = captions.filter { !$0.bottom }.map(\.box) + [table] + captions.filter(\.bottom).map(\.box)
+        // From outside it is the table (`TableLayout.layOut` lays it out).
+        wrapperStyle.display = .table
+        let wrapper = BlockBox(style: wrapperStyle, boxType: .block, children: children)
+        wrapper.isTableWrapper = true
+        wrapper.debugNodeID = table.debugNodeID
+        return wrapper
+    }
+
+    /// A caption is a block container of its own (CSS 2.1 §17.4).
+    private static func buildTableCaption(
+        for node: ComputedStyleNode,
+        config: BrowserLayoutConfig,
+        containerWidth: CGFloat,
+        sourceText: inout SourceTextBuilder,
+        anchors: inout [String: Int],
+        imageLoader: (String) -> PlatformImage?,
+        boxCount: inout Int
+    ) -> BlockBox {
+        var style = node.style
+        style.display = .block
+        let block = ComputedStyleNode(
+            tag: node.tag, semanticElement: node.semanticElement,
+            style: style, children: node.children, nodeID: node.nodeID,
+            linkTarget: node.linkTarget, anchorID: node.anchorID,
+            listItemOrdinal: node.listItemOrdinal
+        )
+        return buildBlockInternal(
+            for: block, config: config, containerWidth: containerWidth,
+            sourceText: &sourceText, anchors: &anchors, imageLoader: imageLoader, boxCount: &boxCount
+        )
+    }
+
+    /// The columns a column group gives the table: one per column element in
+    /// it, as many as each one's `span`, or as many as its own `span` when it
+    /// holds none (HTML §4.9.3, §4.9.4).
+    private static func tableColumns(ofGroup group: ComputedStyleNode) -> [TableColumnStyle] {
+        let columns = group.children.compactMap { child -> ComputedStyleNode? in
+            guard case .element(let element) = child, element.style.display == .tableColumn else { return nil }
+            return element
+        }
+        guard !columns.isEmpty else {
+            return Array(repeating: TableColumnStyle(column: nil, group: group.style), count: columnSpan(of: group))
+        }
+        return columns.flatMap { tableColumns(of: $0, group: group.style) }
+    }
+
+    private static func tableColumns(of column: ComputedStyleNode, group: ComputedStyle?) -> [TableColumnStyle] {
+        Array(repeating: TableColumnStyle(column: column.style, group: group), count: columnSpan(of: column))
+    }
+
+    /// `span`: a valid integer from 1 to 1000, else 1 (HTML §4.9.4).
+    private static func columnSpan(of node: ComputedStyleNode) -> Int {
+        guard let raw = node.semanticElement?.attribute("span"),
+              let value = Int(raw.trimmingCharacters(in: .whitespaces)), value > 0 else { return 1 }
+        return min(value, 1000)
     }
 
     private static func buildTableRowGroup(
@@ -726,12 +827,16 @@ enum BoxTreeBuilder {
     /// Per-column max-content widths on the cell border-box basis (CSS 2.1
     /// §17.5.2.2 automatic layout). Single-column cells contribute their
     /// explicit width or their measured content width; spanning cells then
-    /// distribute any deficit equally across their non-explicit columns.
+    /// distribute any deficit equally across their non-explicit columns. A
+    /// column element's `width` is the width of the column's cells (WebKit
+    /// `RenderTableCell::styleOrColLogicalWidth`), border box included: the
+    /// column is at least that wide, and sized by it.
     private static func measureTableColumns(
         groups: [BlockBox],
+        columnStyles: [TableColumnStyle],
         available: CGFloat,
         config: BrowserLayoutConfig
-    ) -> (widths: [CGFloat], explicit: [Bool]) {
+    ) -> (widths: [CGFloat], kinds: [TableColumnKind]) {
         var rows: [BlockBox] = []
         for group in groups {
             if group.style.display == .tableRow {
@@ -746,7 +851,22 @@ enum BoxTreeBuilder {
         }
         guard columnCount > 0 else { return ([], []) }
         var columns = [CGFloat](repeating: 0, count: columnCount)
-        var explicit = [Bool](repeating: false, count: columnCount)
+        var kinds = [TableColumnKind](repeating: .auto, count: columnCount)
+        func kind(of width: CSSLength) -> TableColumnKind? {
+            switch width {
+            case .auto: return nil
+            case .percent(let fraction): return .percent(fraction)
+            default: return .fixed
+            }
+        }
+        for (index, style) in columnStyles.prefix(columnCount).enumerated() {
+            guard let width = style.width, let sized = kind(of: width),
+                  let resolved = CSSLengthResolver.resolve(
+                    width, emBase: (style.column ?? style.group)?.fontSize ?? config.rootFontSize,
+                    remBase: config.rootFontSize, percentBase: available) else { continue }
+            columns[index] = max(0, resolved)
+            kinds[index] = sized
+        }
         var spanned: [(column: Int, span: Int, width: CGFloat)] = []
         for row in rows {
             var cursor = 0
@@ -754,8 +874,16 @@ enum BoxTreeBuilder {
                 let span = min(cell.tableColspan, columnCount - cursor)
                 let width = tableCellMaxContentWidth(of: cell, available: available, config: config)
                 if span == 1 {
-                    columns[cursor] = max(columns[cursor], width)
-                    if case .auto = cell.style.width {} else { explicit[cursor] = true }
+                    if let sized = kind(of: cell.style.width) {
+                        // A cell's own width sizes the column over its column element's.
+                        columns[cursor] = max(columns[cursor], width)
+                        kinds[cursor] = sized
+                    } else if kinds[cursor] == .auto {
+                        columns[cursor] = max(columns[cursor], width)
+                    }
+                    // In a column a column element sized, a cell of no width of its own
+                    // is as wide as the column: WebKit gives the column the larger of that
+                    // width and the cell's min-content width, which is not measured here.
                 } else if span > 1 {
                     spanned.append((cursor, span, width))
                 }
@@ -765,12 +893,12 @@ enum BoxTreeBuilder {
         for entry in spanned.sorted(by: { $0.span < $1.span }) {
             let current = (entry.column..<(entry.column + entry.span)).reduce(0) { $0 + columns[$1] }
             guard entry.width > current else { continue }
-            let autoColumns = (entry.column..<(entry.column + entry.span)).filter { !explicit[$0] }
+            let autoColumns = (entry.column..<(entry.column + entry.span)).filter { kinds[$0] == .auto }
             guard !autoColumns.isEmpty else { continue }
             let share = (entry.width - current) / CGFloat(autoColumns.count)
             for column in autoColumns { columns[column] += share }
         }
-        return (columns, explicit)
+        return (columns, kinds)
     }
 
     // MARK: - Inline gathering

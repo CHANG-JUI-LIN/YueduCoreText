@@ -75,6 +75,9 @@ enum CSSPosition: Equatable, Sendable {
 enum CSSDisplay: Equatable {
     case block, inline, inlineBlock, none
     case table, tableRowGroup, tableHeaderGroup, tableFooterGroup, tableRow, tableCell
+    /// A table's caption, column and column group (CSS 2.1 §17.2). Only a
+    /// table's own children take these roles in layout (`BoxTreeBuilder.buildTable`).
+    case tableCaption, tableColumn, tableColumnGroup
 
     /// Roles inside a table box (everything but the table box itself). A cell is
     /// a block container; groups and rows are pure structure.
@@ -386,6 +389,8 @@ struct ComputedStyle: Equatable {
 
     /// Table `border-collapse`; layout only ever runs on `.separate`.
     var borderCollapse: CSSBorderCollapse = .separate
+    /// `caption-side: bottom`. Inherited.
+    var captionSideBottom = false
     /// `display: inline-table`. The box is laid out as an inline-block
     /// (`display` says so); `TableSupport` uses this to turn away one that
     /// holds table rows or cells of its own. Not inherited.
@@ -735,6 +740,12 @@ enum UserAgentStyle {
         case "td", "th":
             style.display = .tableCell
             if tag == "th" { style.fontWeight = 700; style.textAlign = .center }
+        case "caption":
+            style.display = .tableCaption
+        case "colgroup":
+            style.display = .tableColumnGroup
+        case "col":
+            style.display = .tableColumn
         case "img", "svg", "canvas":
             style.display = .inlineBlock
         case "head", "script", "style", "title", "meta", "link", "template",
@@ -834,7 +845,7 @@ enum UserAgentStyle {
         case "sup": return [("vertical-align", "super"), ("font-size", "smaller")]
         case "cite", "var", "dfn", "address": return [("font-style", "italic")]
         case "nobr": return [("white-space", "nowrap")]
-        case "center": return [("text-align", "-webkit-center")]
+        case "center", "caption": return [("text-align", "-webkit-center")]
         case "u", "ins": return [("text-decoration", "underline")]
         case "s", "strike", "del": return [("text-decoration", "line-through")]
         case "dl": return block(nestedInList ? "0" : "1em")

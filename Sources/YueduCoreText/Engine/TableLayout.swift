@@ -6,6 +6,35 @@ import AppKit
 #endif
 import YueduCoreTextTypography
 
+/// What sized a table column (`TableLayout.distribute`).
+enum TableColumnKind: Equatable {
+    /// Its cells' content.
+    case auto
+    /// A length `width` on a cell or a column element.
+    case fixed
+    /// A percentage `width` (0…1), of the table's width less its border
+    /// spacing (WebKit `AutoTableLayout`).
+    case percent(CGFloat)
+}
+
+/// A column's column element and the group around it (CSS 2.1 §17.3). They
+/// take no room and draw no text; their widths size the column and their
+/// backgrounds paint under its cells.
+struct TableColumnStyle {
+    var column: ComputedStyle?
+    var group: ComputedStyle?
+
+    /// The column element's `width`, else its group's.
+    var width: CSSLength? {
+        for style in [column, group] {
+            guard let style else { continue }
+            if case .auto = style.width { continue }
+            return style.width
+        }
+        return nil
+    }
+}
+
 /// Automatic table layout for the separated-borders model (CSS 2.1 §17.5).
 ///
 /// Column max-content widths are measured by BoxTreeBuilder (it owns the font
@@ -32,6 +61,12 @@ enum TableLayout {
         viewportWidth: CGFloat? = nil,
         viewport: BrowserViewportLayoutState? = nil
     ) -> CGFloat {
+        if box.isTableWrapper {
+            return layOutWrapper(
+                box, containerWidth: containerWidth, rootFontSize: rootFontSize, sourceText: sourceText,
+                fontResolver: fontResolver, cjkTypographyStyle: cjkTypographyStyle, fragmentHeight: fragmentHeight,
+                viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport)
+        }
         let sides = BlockLayout.resolveSides(
             box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal
         )
@@ -55,7 +90,7 @@ enum TableLayout {
 
         let spacing = borderSpacing(of: box.style, rootFontSize: rootFontSize)
         let columns = distribute(
-            bases: bases, hasWidth: box.tableColumnHasWidth,
+            bases: bases, kinds: box.tableColumnKinds,
             spacingH: spacing.horizontal, contentWidth: box.contentSize.width
         )
 
@@ -90,6 +125,7 @@ enum TableLayout {
                         fragmentHeight: fragmentHeight,
                         viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport
                     )
+                    cell.tableUnderlays = underlays(at: columnCursor, of: box)
                     cells.append((cell, x, width, contentHeight))
                     x += width + spacing.horizontal
                     columnCursor += span
@@ -204,22 +240,115 @@ enum TableLayout {
     }
 
     /// Grows or shrinks the measured columns into the table's final content
-    /// width. A column a cell gave a `width` keeps it; the others share what
-    /// is left, proportionally to their max-content bases. When every column
-    /// has a width, or the sized ones alone do not fit, all of them scale.
-    private static func distribute(bases: [CGFloat], hasWidth: [Bool], spacingH: CGFloat, contentWidth: CGFloat) -> [CGFloat] {
-        let baseSum = bases.reduce(0, +)
+    /// width. A column a `width` sized keeps it while the others take up the
+    /// difference, proportionally to their bases. Room left over goes as WebKit
+    /// gives it (`AutoTableLayout::layout`): to the columns sized by their
+    /// content, else to the ones sized by a length, else to the percentages.
+    /// When the sized ones alone do not fit, all of them scale.
+    static func distribute(bases: [CGFloat], kinds: [TableColumnKind], spacingH: CGFloat, contentWidth: CGFloat) -> [CGFloat] {
         let available = contentWidth - spacingH * CGFloat(bases.count + 1)
+        func kind(_ index: Int) -> TableColumnKind { kinds.indices.contains(index) ? kinds[index] : .auto }
+        // A percentage is of the width the table has now.
+        let bases = bases.indices.map { index -> CGFloat in
+            if case .percent(let fraction) = kind(index) { return max(0, fraction * available) }
+            return bases[index]
+        }
+        let baseSum = bases.reduce(0, +)
         let slack = available - baseSum
         guard abs(slack) > 0.001, baseSum > 0 else { return bases }
-        let sized = bases.indices.filter { hasWidth.indices.contains($0) && hasWidth[$0] }
-        let sizedSum = sized.reduce(0) { $0 + bases[$1] }
-        let autoSum = baseSum - sizedSum
-        if !sized.isEmpty, autoSum > 0, sizedSum < available {
-            let scale = (available - sizedSum) / autoSum
-            return bases.indices.map { sized.contains($0) ? bases[$0] : bases[$0] * scale }
+        func isPercent(_ index: Int) -> Bool {
+            if case .percent = kind(index) { return true }
+            return false
+        }
+        func scaled(_ takers: [Int], into room: CGFloat) -> [CGFloat] {
+            let takerSum = takers.reduce(0) { $0 + bases[$1] }
+            let scale = room / takerSum
+            return bases.indices.map { takers.contains($0) ? bases[$0] * scale : bases[$0] }
+        }
+        if slack > 0 {
+            let order: [(Int) -> Bool] = [{ kind($0) == .auto }, { kind($0) == .fixed }, isPercent]
+            for taking in order {
+                let takers = bases.indices.filter { taking($0) && bases[$0] > 0 }
+                let takerSum = takers.reduce(0) { $0 + bases[$1] }
+                if takerSum > 0 { return scaled(takers, into: takerSum + slack) }
+            }
+        } else {
+            let autos = bases.indices.filter { kind($0) == .auto }
+            let autoSum = autos.reduce(0) { $0 + bases[$1] }
+            let sizedSum = baseSum - autoSum
+            if autoSum > 0, autos.count < bases.count, sizedSum < available {
+                return scaled(autos, into: available - sizedSum)
+            }
         }
         return bases.map { max(0, $0 + slack * $0 / baseSum) }
+    }
+
+    /// What paints under a cell in its first column: the column's group, then
+    /// the column, where they have a background.
+    private static func underlays(at column: Int, of table: BlockBox) -> [ComputedStyle] {
+        guard table.tableColumnStyles.indices.contains(column) else { return [] }
+        let styles = table.tableColumnStyles[column]
+        return [styles.group, styles.column].compactMap { style in
+            guard let style, style.backgroundColor != nil || style.backgroundImage != nil else { return nil }
+            return style
+        }
+    }
+
+    /// A table with captions (`BoxTreeBuilder.tableWrapper`): the table box
+    /// and the captions stacked in the wrapper, each as wide as it. The
+    /// wrapper establishes a block formatting context, so its children's
+    /// margins stay inside it and collapse only with each other.
+    @inline(never)
+    private static func layOutWrapper(
+        _ wrapper: BlockBox,
+        containerWidth: CGFloat,
+        rootFontSize: CGFloat,
+        sourceText: String,
+        fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?,
+        cjkTypographyStyle: CJKTypographyStyle?,
+        fragmentHeight: CGFloat?,
+        viewportHeight: CGFloat?,
+        viewportWidth: CGFloat?,
+        viewport: BrowserViewportLayoutState?
+    ) -> CGFloat {
+        let sides = BlockLayout.resolveSides(
+            wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal
+        )
+        wrapper.margins = sides.margins
+        wrapper.padding = sides.padding
+        wrapper.borders = sides.borders
+        wrapper.contentSize.width = sides.contentWidth
+        let width = sides.contentWidth
+        var cursor: CGFloat = 0
+        var previousMarginBottom: CGFloat?
+        for child in wrapper.children {
+            let contentHeight: CGFloat
+            if child.styleIsTable {
+                contentHeight = layOut(
+                    table: child, containerWidth: width, rootFontSize: rootFontSize, sourceText: sourceText,
+                    fontResolver: fontResolver, cjkTypographyStyle: cjkTypographyStyle,
+                    fragmentHeight: fragmentHeight, viewportHeight: viewportHeight,
+                    viewportWidth: viewportWidth, viewport: viewport)
+            } else {
+                contentHeight = BlockLayout.layOut(
+                    root: child, containerWidth: width, rootFontSize: rootFontSize, writingMode: .horizontal,
+                    floatContext: nil, sourceText: sourceText, fontResolver: fontResolver,
+                    cjkTypographyStyle: cjkTypographyStyle, fragmentHeight: fragmentHeight,
+                    viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport)
+            }
+            let top = previousMarginBottom.map { Margins.collapse($0, child.margins.top) - $0 } ?? child.margins.top
+            cursor += top
+            let height = child.borders.vertical + child.padding.vertical + contentHeight
+            child.logicalInlineOrigin = child.margins.left
+            child.logicalBlockOrigin = cursor
+            child.frame = ParentLocalRect(rawValue: CGRect(
+                x: child.margins.left, y: cursor, width: child.borderBoxWidth, height: height))
+            cursor += height + child.margins.bottom
+            previousMarginBottom = child.margins.bottom
+        }
+        wrapper.contentSize.height = cursor
+        wrapper.frame = ParentLocalRect(rawValue: CGRect(x: 0, y: 0, width: sides.borderBoxWidth, height: cursor))
+        return cursor
     }
 
     /// `vertical-align` is not inherited, so the UA chain (rows middle, cells

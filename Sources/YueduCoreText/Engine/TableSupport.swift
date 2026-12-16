@@ -1,18 +1,18 @@
 import Foundation
 
 /// Admission boundary for the table subset (CSS 2.1 §17, separated borders
-/// only). Anything BoxTreeBuilder/TableLayout cannot honor exactly keeps the
-/// chapter on the webview path. The validator mirrors the structure buildTable
-/// consumes: table → (row groups | rows) → cells, horizontal only, no nesting,
-/// no rowspan, no foster-parented text.
+/// and collapsed borders). Anything BoxTreeBuilder/TableLayout cannot honor
+/// exactly keeps the chapter on the webview path. The validator mirrors the
+/// structure buildTable consumes: table → (captions | column groups | columns |
+/// row groups | rows) → cells, horizontal only, no nesting, no rowspan, no
+/// foster-parented text.
 enum TableSupport {
 
-    /// Raw `display` values that compute into the layout. `inline-table` and
-    /// the column/caption roles are rejected by the scanner from the raw
-    /// declaration, before the cascade ever runs.
+    /// Raw `display` values that compute into the layout.
     static let supportedDisplayValues: Set<String> = [
         "table", "table-row-group", "table-header-group",
         "table-footer-group", "table-row", "table-cell",
+        "table-caption", "table-column", "table-column-group",
         // Laid out as an inline-block when it holds no table structure of its
         // own (`ComputedStyle.isInlineTable`); `validate` rejects the rest.
         "inline-table",
@@ -52,7 +52,8 @@ enum TableSupport {
                 return
             }
             for child in node.children {
-                if !acceptable(child, roles: [.tableRowGroup, .tableHeaderGroup, .tableFooterGroup, .tableRow]) {
+                if !acceptable(child, roles: [.tableRowGroup, .tableHeaderGroup, .tableFooterGroup, .tableRow,
+                                              .tableCaption, .tableColumnGroup, .tableColumn]) {
                     rejected = true
                     return
                 }
@@ -75,6 +76,15 @@ enum TableSupport {
                 rejected = true
                 return
             }
+        } else if display == .tableCaption || display == .tableColumn || display == .tableColumnGroup {
+            // Only a table's own child takes these roles; anywhere else CSS
+            // wraps it in an anonymous table, which the box tree does not build.
+            guard insideTable else {
+                rejected = true
+                return
+            }
+            // Columns are no boxes: what they hold is never rendered.
+            if display != .tableCaption { return }
         } else if display == .tableCell {
             guard insideTable else {
                 rejected = true
@@ -107,10 +117,8 @@ enum TableSupport {
         case .text(let raw):
             return InlineLayout.collapseText(raw, mode: .normal).allSatisfy { $0 == " " || $0 == "\t" }
         case .element(let element):
-            // Column elements take no part in this layout: columns are sized
-            // by their cells.
-            if roles.contains(.tableRow), ["colgroup", "col"].contains(element.tag) { return true }
-            return roles.contains(element.style.display)
+            // An element that is not displayed makes no box at all.
+            return element.style.display == .none || roles.contains(element.style.display)
         }
     }
 

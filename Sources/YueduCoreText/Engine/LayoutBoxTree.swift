@@ -197,11 +197,23 @@ final class BlockBox {
     /// per-column max-content widths (border-box basis, colspan deficits
     /// already distributed); on a cell box, its column span.
     var tableColumnMaxContent: [CGFloat]? = nil
-    /// On the table box, beside `tableColumnMaxContent`: whether a cell gave
-    /// the column a `width`. Such a column keeps it when the table is wider or
-    /// narrower than its content; the others take up the difference.
-    var tableColumnHasWidth: [Bool] = []
+    /// On the table box, beside `tableColumnMaxContent`: what sized each
+    /// column, a cell's or a column element's `width` or its content
+    /// (`TableLayout.distribute`).
+    var tableColumnKinds: [TableColumnKind] = []
     var tableColspan: Int = 1
+    /// On the table box: the column elements' styles, per column
+    /// (`<colgroup>`/`<col>`, CSS 2.1 §17.3). Their backgrounds paint under
+    /// the cells (`tableUnderlays`).
+    var tableColumnStyles: [TableColumnStyle] = []
+    /// On a cell: the styles whose backgrounds paint under it, bottom first —
+    /// its first column's group and column (CSS 2.1 §17.5.1, as WebKit paints
+    /// them: each over the whole cell). Written by `TableLayout`.
+    var tableUnderlays: [ComputedStyle] = []
+    /// The anonymous box around a table with captions (CSS 2.1 §17.4): it takes
+    /// the table's margins and holds the captions and the table box, which
+    /// keeps its borders, padding and background.
+    var isTableWrapper = false
     /// In a `border-collapse: collapse` table: what this box paints for
     /// borders instead of its own (`CollapsedTableBorders`). A cell paints the
     /// grid edges it owns at their full width; the table, rows and row groups

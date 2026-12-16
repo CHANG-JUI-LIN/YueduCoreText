@@ -914,6 +914,9 @@ enum ComputedStylePropertyApplier {
             case "table-footer-group": display = .tableFooterGroup
             case "table-row": display = .tableRow
             case "table-cell": display = .tableCell
+            case "table-caption": display = .tableCaption
+            case "table-column": display = .tableColumn
+            case "table-column-group": display = .tableColumnGroup
             // `display` is not inherited: `unset` is its initial value, inline.
             case "initial", "unset": display = .inline
             case "inherit":
@@ -921,9 +924,7 @@ enum ComputedStylePropertyApplier {
                 if ctx.parent.display == .none { style.isHidden = true }
                 style.isListItem = ctx.parent.isListItem
                 return
-            // The column/caption roles stay unparsed: the admission scanner
-            // rejects them from the raw declaration. An unparsed value is
-            // dropped and changes nothing, list item included.
+            // An unparsed value is dropped and changes nothing, list item included.
             default: return
             }
             style.display = display
@@ -1075,6 +1076,14 @@ enum ComputedStylePropertyApplier {
             case "bottom":
                 style.verticalAlign = .bottom
                 style.verticalAlignOffset = parentShift
+            default: break
+            }
+        case "caption-side":
+            switch value {
+            case "bottom": style.captionSideBottom = true
+            case "top": style.captionSideBottom = false
+            case "inherit": style.captionSideBottom = ctx.parent.captionSideBottom
+            case "initial", "unset": style.captionSideBottom = value == "unset" ? ctx.parent.captionSideBottom : false
             default: break
             }
         case "border-collapse":

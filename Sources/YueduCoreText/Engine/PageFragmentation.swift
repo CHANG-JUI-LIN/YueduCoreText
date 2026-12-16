@@ -417,6 +417,8 @@ struct PageWalker {
         var listMarkerIndex = 0
         var unanchoredListMarkerEmitted = false
         var fillsEmitted = false
+        /// How many of a table cell's underlays (`BlockBox.tableUnderlays`) are out.
+        var underlaysEmitted = 0
         var decorationStarted = false
         var decorationEndEmitted = false
         var imageEmitted = false
@@ -809,6 +811,26 @@ struct PageWalker {
                 stack[index].pendingLineBox = nil
                 return .monolith(StepMonolith(marginRect: lineBox, nodeID: stack[index].box.debugNodeID,
                                               overflowLineHeight: lineBox.height))
+            }
+            if stack[index].underlaysEmitted < stack[index].box.tableUnderlays.count {
+                // A column's and its group's backgrounds, under the cell's own.
+                let frame = stack[index]
+                let style = frame.box.tableUnderlays[frame.underlaysEmitted]
+                stack[index].underlaysEmitted += 1
+                stack[index].decorationStarted = true
+                return .fill(StepFill(
+                    rect: DocumentRect(rawValue: CGRect(
+                        x: frame.borderX, y: frame.borderY,
+                        width: frame.box.frame.width, height: frame.box.frame.height)),
+                    color: style.backgroundColor ?? .clear,
+                    cornerRadius: 0,
+                    borderTop: .zero, borderBottom: .zero, borderLeft: .zero, borderRight: .zero,
+                    nodeID: frame.box.debugNodeID,
+                    writingMode: writingMode,
+                    rotation: frame.rotation,
+                    lineSerial: frame.sharedLineSerial,
+                    backgroundLayer: backgroundLayer(for: style)
+                ))
             }
             if !stack[index].fillsEmitted {
                 stack[index].fillsEmitted = true
