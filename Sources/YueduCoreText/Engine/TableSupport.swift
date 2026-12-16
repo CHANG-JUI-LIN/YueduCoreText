@@ -98,10 +98,14 @@ enum TableSupport {
             }
         }
 
-        let entersTable = display == .table
+        // What a cell or a caption holds is flow content again: a table in it
+        // is a table of its own, laid out in the cell's width; a row or a cell
+        // there would need a table around it.
+        let holdsFlow = display == .tableCell || display == .tableCaption
+        let inside = holdsFlow ? false : insideTable || display == .table
         for child in node.children {
             guard case .element(let element) = child else { continue }
-            walk(element, insideTable: insideTable || entersTable, writingMode: writingMode, rejected: &rejected)
+            walk(element, insideTable: inside, writingMode: writingMode, rejected: &rejected)
         }
     }
 

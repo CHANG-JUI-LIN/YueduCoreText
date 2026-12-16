@@ -448,8 +448,10 @@ final class ComputedStyleTreeBuilder {
             rowStyle.display = .tableRow
             let row = ComputedStyleNode(tag: "", semanticElement: nil, style: rowStyle, children: cells,
                                         nodeID: first.nodeID, linkTarget: nil, anchorID: nil)
-            // Straight inside a table or a row group, only the row is missing.
-            if parent.display == .table || parent.display.isTableInternal {
+            // Straight inside a table or a row group, only the row is missing. A
+            // cell's content is flow again: cells in it get a table of their own.
+            if parent.display == .table || parent.display == .tableRowGroup
+                || parent.display == .tableHeaderGroup || parent.display == .tableFooterGroup {
                 result.append(.element(row))
                 cells = []
                 return

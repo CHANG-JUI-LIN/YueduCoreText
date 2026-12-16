@@ -38,6 +38,52 @@ struct TableColumnStyle {
 /// A table's column elements in order, each kept once with the columns it
 /// covers: `span="1000"` on two thousand of them is two thousand entries, not
 /// two million copies of a style.
+/// How wide a table with captions and its wrapper are (CSS 2.1 §17.4): the
+/// table's `width` (an auto width is its columns' preferred width, at most
+/// what the containing block leaves), then `max-width`, then at least its
+/// captions' narrowest, then `min-width` (WebKit `RenderTable::
+/// updateLogicalWidth` and `computePreferredLogicalWidths`). Lengths are of
+/// the containing block, decided where the wrapper is laid out: a percentage
+/// table in a padded block is a share of what the padding leaves.
+struct TableWrapperSizing {
+    var width: CSSLength
+    var minWidth: CSSLength?
+    var maxWidth: CSSLength?
+    /// The widest caption's narrowest border box.
+    var narrowest: CGFloat
+
+    /// The table box's `width` as it is to be laid out (its own box-sizing)
+    /// and the wrapper's content width.
+    func widths(table: ComputedStyle, preferred: CGFloat?, wrapperMargins: CGFloat, containerWidth: CGFloat,
+                rootFontSize: CGFloat, viewportWidth: CGFloat? = nil, viewportHeight: CGFloat? = nil)
+        -> (table: CGFloat, wrapper: CGFloat)?
+    {
+        func resolve(_ length: CSSLength?) -> CGFloat? {
+            length.flatMap {
+                CSSLengthResolver.resolve($0, emBase: table.fontSize, remBase: rootFontSize, percentBase: containerWidth,
+                                          viewportHeight: viewportHeight, viewportWidth: viewportWidth)
+            }
+        }
+        let chrome = (resolve(table.paddingLeft) ?? 0) + (resolve(table.paddingRight) ?? 0)
+            + table.borderLeftWidth + table.borderRightWidth
+        // What a declared length measures beyond the content box.
+        let declaredExtras = table.boxSizingBorderBox ? chrome : 0
+        var content: CGFloat
+        if let declared = resolve(width) {
+            content = declared - declaredExtras
+        } else if let preferred {
+            content = min(preferred, max(0, containerWidth - wrapperMargins - chrome))
+        } else {
+            return nil
+        }
+        if let most = resolve(maxWidth) { content = min(content, most - declaredExtras) }
+        content = max(content, narrowest - chrome)
+        if let least = resolve(minWidth) { content = max(content, least - declaredExtras) }
+        content = max(0, content)
+        return (content + declaredExtras, content + chrome)
+    }
+}
+
 struct TableColumnStyles {
     /// Each element's style and the column after its last.
     private var runs: [(style: TableColumnStyle, end: Int)] = []
@@ -437,6 +483,19 @@ enum TableLayout {
         viewportWidth: CGFloat?,
         viewport: BrowserViewportLayoutState?
     ) -> CGFloat {
+        if let sizing = wrapper.tableWrapperSizing, let table = wrapper.children.first(where: \.styleIsTable) {
+            let margins = [wrapper.style.marginLeft, wrapper.style.marginRight].reduce(CGFloat(0)) {
+                $0 + (CSSLengthResolver.resolve($1, emBase: wrapper.style.fontSize, remBase: rootFontSize,
+                                                percentBase: containerWidth) ?? 0)
+            }
+            if let widths = sizing.widths(table: table.style, preferred: table.shrinkToFitContentWidth,
+                                          wrapperMargins: margins, containerWidth: containerWidth,
+                                          rootFontSize: rootFontSize, viewportWidth: viewportWidth,
+                                          viewportHeight: viewportHeight) {
+                table.style.width = .px(widths.table)
+                wrapper.style.width = .px(widths.wrapper)
+            }
+        }
         let sides = BlockLayout.resolveSides(
             wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal
         )

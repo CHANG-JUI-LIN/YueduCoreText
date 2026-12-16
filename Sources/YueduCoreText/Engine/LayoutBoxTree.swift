@@ -227,6 +227,10 @@ final class BlockBox {
     /// the table's margins and holds the captions and the table box, which
     /// keeps its borders, padding and background.
     var isTableWrapper = false
+    /// On the wrapper: the table's own width and limits and its captions'
+    /// narrowest, decided against the containing block it is laid out in
+    /// (`TableWrapperSizing.widths`).
+    var tableWrapperSizing: TableWrapperSizing? = nil
     /// In a `border-collapse: collapse` table: what this box paints for
     /// borders instead of its own (`CollapsedTableBorders`). A cell paints the
     /// grid edges it owns at their full width; the table, rows and row groups

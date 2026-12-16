@@ -73,9 +73,20 @@ struct BrowserTableAdmissionTests {
         #expect(result.unsupportedFeatures.contains(.table))
     }
 
-    @Test func nestedTableIsRejected() {
-        let result = scan(
+    /// A table in a cell is a table of its own (`BrowserTableNestingTests`);
+    /// so is a cell standing alone in a cell, in the table CSS puts around it.
+    @Test func aTableInACellIsAdmitted() {
+        let nested = scan(
             "<html><body><table><tr><td><table><tr><td>N</td></tr></table></td></tr></table></body></html>")
+        #expect(nested.supported, "\(nested.unsupportedFeatures)")
+        let stray = scan("<html><body><table><tr><td><div style=\"display: table-cell\">N</div></td></tr></table></body></html>")
+        #expect(stray.supported, "\(stray.unsupportedFeatures)")
+    }
+
+    /// A row in a cell's content would need a table around it, which the box
+    /// tree does not build.
+    @Test func aRowInACellIsRejected() {
+        let result = scan("<html><body><table><tr><td><div style=\"display: table-row\">N</div></td></tr></table></body></html>")
         #expect(!result.supported)
         #expect(result.unsupportedFeatures.contains(.table))
     }

@@ -442,9 +442,20 @@ enum BoxTreeBuilder {
         return maxContentWidth(of: box, available: available, config: config) + extras
     }
 
+    /// A table box's preferred content width: its columns' (`TableLayout.
+    /// preferredWidth`) and the spacing around them. Nil for any other box and
+    /// for a table of no columns.
+    private static func tablePreferredContentWidth(of box: BlockBox, config: BrowserLayoutConfig) -> CGFloat? {
+        guard box.styleIsTable, let columns = box.tableColumnMaxContent, !columns.isEmpty else { return nil }
+        let spacing = TableLayout.borderSpacing(of: box.style, rootFontSize: config.rootFontSize).horizontal
+        return spacing * CGFloat(columns.count + 1) + TableLayout.preferredWidth(bases: columns, kinds: box.tableColumnKinds)
+    }
+
     /// A box's max-content width, content box only: its widest unwrapped line
     /// or its widest child's margin box.
     private static func maxContentWidth(of box: BlockBox, available: CGFloat, config: BrowserLayoutConfig) -> CGFloat {
+        // A table's is its columns', not its widest cell's.
+        if let preferred = tablePreferredContentWidth(of: box, config: config) { return preferred }
         let style = box.style
         var indent: CGFloat = 0
         if box.ownsFirstFormattedLine, case .length(let length) = style.textIndent {
@@ -615,16 +626,15 @@ enum BoxTreeBuilder {
                                            columnStyles: columnStyles, available: available, config: config)
         let columns = measured.widths
 
-        var boxStyle = tableStyle
-        if case .auto = boxStyle.width, !columns.isEmpty {
-            let spacingH = TableLayout.borderSpacing(of: boxStyle, rootFontSize: config.rootFontSize).horizontal
-            let total = spacingH * CGFloat(columns.count + 1)
-                + TableLayout.preferredWidth(bases: columns, kinds: measured.kinds)
-            boxStyle.width = .px(min(total, available))
-        }
-        let box = BlockBox(style: boxStyle, boxType: .block, children: groups)
+        let box = BlockBox(style: tableStyle, boxType: .block, children: groups)
         box.tableColumnMaxContent = columns
         box.tableColumnKinds = measured.kinds
+        if case .auto = tableStyle.width {
+            // An auto width is the columns' preferred width, at most what the
+            // containing block leaves where the table is laid out (BlockLayout's
+            // shrink-to-fit): a table in a cell fits the cell's width.
+            box.shrinkToFitContentWidth = tablePreferredContentWidth(of: box, config: config)
+        }
         box.tableColumnStyles = columnStyles
         box.collapsedBorders = collapsed
         Self.attachDebugIdentity(box, node: node)
@@ -636,9 +646,11 @@ enum BoxTreeBuilder {
     /// table box (CSS 2.1 §17.4): the wrapper takes the table's margins, the
     /// table box keeps its borders, padding and background, and the captions
     /// are as wide as the table box, above it or below it by `caption-side`.
-    /// The table box's width is pinned in pixels here, as an auto width is
-    /// above, so that a percentage keeps meaning the table's containing block
-    /// and the wrapper can be exactly as wide.
+    /// The table box's width and the wrapper's are decided together
+    /// (`TableWrapperSizing`), so that a percentage keeps meaning the table's
+    /// containing block and the wrapper is exactly as wide; here against the
+    /// width the tree is built for, which measures the wrapper, and again
+    /// where it is laid out.
     private static func tableWrapper(
         around table: BlockBox,
         captions: [(box: BlockBox, bottom: Bool)],
@@ -654,37 +666,34 @@ enum BoxTreeBuilder {
         // Where the box goes is the wrapper's too.
         wrapperStyle.cssFloat = style.cssFloat; wrapperStyle.cssClear = style.cssClear
         table.style.cssFloat = .none; table.style.cssClear = .none
-        if var content = CSSLengthResolver.resolve(style.width, emBase: style.fontSize,
-                                                   remBase: config.rootFontSize, percentBase: containerWidth) {
-            let chrome = table.style.boxSizingBorderBox
-                ? 0 : horizontalExtras(of: table.style, percentBase: containerWidth, config: config)
-            // A table is at least as wide as its captions' narrowest (WebKit
-            // `RenderTable::computePreferredLogicalWidths`): S025's two one-letter
-            // cells under a long caption widen to its longest word, sharing the
-            // room by their content (`TableLayout.distribute`).
-            let narrowest = captions.map { captionMinimumWidth(of: $0.box, containerWidth: containerWidth, config: config) }
-                .max() ?? 0
-            func limit(_ length: CSSLength?) -> CGFloat? {
-                length.flatMap { CSSLengthResolver.resolve($0, emBase: style.fontSize, remBase: config.rootFontSize,
-                                                           percentBase: containerWidth) }
-            }
-            // `max-width`, then the captions, then `min-width` (WebKit
-            // `RenderTable::updateLogicalWidth`), all of the box `width` is of.
-            // The wrapper and the captions take the width that results, so the
-            // table keeps no limits of its own to apply again.
-            if let most = limit(style.maxWidth) { content = min(content, most) }
-            // The table's margins are the wrapper's now: `chrome` is its padding and border.
-            content = max(content, narrowest - chrome)
-            if let least = limit(style.minWidth) { content = max(content, least) }
-            table.style.minWidth = nil; table.style.maxWidth = nil
-            table.style.width = .px(content)
-            wrapperStyle.width = .px(content + chrome)
+        // A table is at least as wide as its captions' narrowest (WebKit
+        // `RenderTable::computePreferredLogicalWidths`): S025's two one-letter
+        // cells under a long caption widen to its longest word, sharing the
+        // room by their content (`TableLayout.distribute`).
+        let sizing = TableWrapperSizing(
+            width: style.width, minWidth: style.minWidth, maxWidth: style.maxWidth,
+            narrowest: captions.map { captionMinimumWidth(of: $0.box, containerWidth: containerWidth, config: config) }
+                .max() ?? 0)
+        let margins = [wrapperStyle.marginLeft, wrapperStyle.marginRight].reduce(CGFloat(0)) {
+            $0 + (CSSLengthResolver.resolve($1, emBase: style.fontSize, remBase: config.rootFontSize,
+                                            percentBase: containerWidth) ?? 0)
+        }
+        // The wrapper and the captions take the width that results, so the
+        // table keeps no limits of its own to apply again.
+        table.style.minWidth = nil; table.style.maxWidth = nil
+        var wrapperSizing: TableWrapperSizing?
+        if let widths = sizing.widths(table: style, preferred: table.shrinkToFitContentWidth, wrapperMargins: margins,
+                                      containerWidth: containerWidth, rootFontSize: config.rootFontSize) {
+            table.style.width = .px(widths.table)
+            wrapperStyle.width = .px(widths.wrapper)
+            wrapperSizing = sizing
         }
         let children = captions.filter { !$0.bottom }.map(\.box) + [table] + captions.filter(\.bottom).map(\.box)
         // From outside it is the table (`TableLayout.layOut` lays it out).
         wrapperStyle.display = .table
         let wrapper = BlockBox(style: wrapperStyle, boxType: .block, children: children)
         wrapper.isTableWrapper = true
+        wrapper.tableWrapperSizing = wrapperSizing
         wrapper.debugNodeID = table.debugNodeID
         return wrapper
     }
@@ -924,6 +933,13 @@ enum BoxTreeBuilder {
         let extras = horizontalExtras(of: style, percentBase: available, config: config)
         if let attachment = box.imageAttachment {
             return attachment.usedSize.width + extras
+        }
+        // A table in the cell: its columns' preferred width, a percentage
+        // being of the cell this measure decides.
+        switch style.width {
+        case .auto, .percent:
+            if let preferred = tablePreferredContentWidth(of: box, config: config) { return preferred + extras }
+        default: break
         }
         // A percentage is of the table's width, which this measure decides: the
         // box counts as wide as its content (WebKit `AutoTableLayout`).
