@@ -623,7 +623,8 @@ enum InlineLayout {
 
             // The FINAL line of the whole text stream also trims trailing whitespace.
             if breakInfo.range.location + breakInfo.range.length >= attributed.length {
-                trimLineTrailingWhitespace(from: &lineRuns, sourceText: sourceText)
+                trimLineTrailingWhitespace(from: &lineRuns, sourceText: sourceText,
+                                           measuredIn: rightToLeft ? shapedLine : nil)
             }
 
             let metrics = measuredMetrics ?? lineMetrics(breakInfo)
@@ -1069,7 +1070,10 @@ enum InlineLayout {
     }
 
     /// Removes trailing whitespace from the last run of a line for collapsing whitespace modes.
-    private static func trimLineTrailingWhitespace(from runs: inout [LineRun], sourceText: String) {
+    /// `line`, for a right-to-left line: the spaces' advance leaves the run with them, as the
+    /// run's width places its text from the right (`mirror`). A left-to-right run keeps it.
+    private static func trimLineTrailingWhitespace(from runs: inout [LineRun], sourceText: String,
+                                                   measuredIn line: CTLine? = nil) {
         guard !runs.isEmpty else { return }
         let last = trimFacts(runs, runs.count - 1)
         guard !last.isAtomicUnit, last.collapsesSpaces else { return }
@@ -1083,7 +1087,12 @@ enum InlineLayout {
         }
         guard tail > 0 else { return }
         if last.sourceRange.length - tail > 0 {
-            runs[runs.count - 1].dropTrailing(tail, advance: 0)
+            let kept = last.sourceRange.length - tail
+            let advance = line.map {
+                shapedAdvance(in: $0, range: NSRange(location: (last.shapedRange ?? last.sourceRange).location + kept,
+                                                     length: tail))
+            } ?? 0
+            runs[runs.count - 1].dropTrailing(tail, advance: advance)
         } else {
             runs.removeLast()
         }
@@ -1227,11 +1236,20 @@ enum InlineLayout {
     /// The room an inline box's start or end takes on its line: margin, border and padding
     /// on that side. A negative margin counts as zero: pulling the text back is not supported.
     static func edgeAdvance(_ style: ComputedStyle, isStart: Bool, rootFontSize: CGFloat, percentBase: CGFloat) -> CGFloat {
-        inlineMargin(isStart ? style.marginLeft : style.marginRight, style: style,
-                     rootFontSize: rootFontSize, percentBase: percentBase)
-            + max(0, CSSLengthResolver.resolve(isStart ? style.paddingLeft : style.paddingRight, emBase: style.fontSize,
+        let left = edgeIsLeft(style, isStart: isStart)
+        return inlineMargin(left ? style.marginLeft : style.marginRight, style: style,
+                            rootFontSize: rootFontSize, percentBase: percentBase)
+            + max(0, CSSLengthResolver.resolve(left ? style.paddingLeft : style.paddingRight, emBase: style.fontSize,
                                                remBase: rootFontSize, percentBase: percentBase) ?? 0)
-            + (isStart ? style.borderLeftWidth : style.borderRightWidth)
+            + (left ? style.borderLeftWidth : style.borderRightWidth)
+    }
+
+    /// The side an inline box's start or end edge stands on: a right-to-left box starts at
+    /// the right, where its line's runs start (`mirror`). Its own direction stands for its
+    /// paragraph's: an inline box opens no bidi embedding of its own.
+    @inline(never)
+    static func edgeIsLeft(_ style: ComputedStyle, isStart: Bool) -> Bool {
+        isStart != style.isRightToLeft
     }
 
     /// An inline box's used horizontal margin: `auto` is zero (CSS 2.1 §10.3.1), and so is a
@@ -1268,22 +1286,44 @@ enum InlineLayout {
             let top = resolvedPadding(style.paddingTop, style: style, context: context) + style.borderTopWidth
             let bottom = resolvedPadding(style.paddingBottom, style: style, context: context) + style.borderBottomWidth
             // The box's own edges hold its margins, which paint nothing. A right-to-left
-            // line's runs run from the right: the box spans them, its edges' sides kept.
-            let start = rightToLeft ? owned.map(\.x).min() ?? first.x
-                : first.x + (first.decorationEdge == true && first.nodeID == owner.nodeID
+            // line's runs run from the right: its last run is the box's left.
+            let opens = first.sourceRange.location == owner.sourceRange.location
+            let closes = NSMaxRange(last.sourceRange) == NSMaxRange(owner.sourceRange)
+            if rightToLeft {
+                return rightToLeftDecoration(owner, first: first, last: last, opens: opens, closes: closes,
+                                             top: baseline - font.ascender - top,
+                                             height: font.ascender - font.descender + top + bottom, context: context)
+            }
+            let start = first.x + (first.decorationEdge == true && first.nodeID == owner.nodeID
                     ? resolvedPadding(style.marginLeft, style: style, context: context) : 0)
-            let end = rightToLeft ? owned.map { $0.x + $0.width }.max() ?? last.x + last.width
-                : last.x + last.width - (last.decorationEdge == false && last.nodeID == owner.nodeID
+            let end = last.x + last.width - (last.decorationEdge == false && last.nodeID == owner.nodeID
                     ? resolvedPadding(style.marginRight, style: style, context: context) : 0)
             return InlineLineDecoration(
                 rect: CGRect(x: start, y: baseline - font.ascender - top,
                     width: max(0, end - start),
                     height: font.ascender - font.descender + top + bottom),
                 owner: owner,
-                paintsStartEdge: first.sourceRange.location == owner.sourceRange.location,
-                paintsEndEdge: NSMaxRange(last.sourceRange) == NSMaxRange(owner.sourceRange)
+                paintsStartEdge: opens,
+                paintsEndEdge: closes
             )
         }
+    }
+
+    /// A right-to-left box's piece of a line: its first run at the right, its last at the left,
+    /// each edge less the margin it holds. Its left border is its end's (`paintsStartEdge`
+    /// names the left, as the painter reads it), its right border its start's.
+    @inline(never)
+    private static func rightToLeftDecoration(
+        _ owner: InlineDecoration, first: LineRun, last: LineRun, opens: Bool, closes: Bool,
+        top: CGFloat, height: CGFloat, context: InlineFormattingContext
+    ) -> InlineLineDecoration {
+        let style = owner.style
+        let left = last.x + (last.decorationEdge == false && last.nodeID == owner.nodeID
+            ? resolvedPadding(style.marginLeft, style: style, context: context) : 0)
+        let right = first.x + first.width - (first.decorationEdge == true && first.nodeID == owner.nodeID
+            ? resolvedPadding(style.marginRight, style: style, context: context) : 0)
+        return InlineLineDecoration(rect: CGRect(x: left, y: top, width: max(0, right - left), height: height),
+                                    owner: owner, paintsStartEdge: closes, paintsEndEdge: opens)
     }
 
     /// `.natural` is the line's start, as is a justified line that is not stretched (a
@@ -1318,7 +1358,7 @@ enum InlineLayout {
     /// that starts with Latin letters or digits still reads from the right, and so does
     /// each piece of it drawn alone (`DisplayTextItem.attributedText` keeps the attribute).
     @inline(never)
-    private static func setRightToLeftBase(of attributed: NSMutableAttributedString) {
+    static func setRightToLeftBase(of attributed: NSMutableAttributedString) {
         var pieces: [(NSRange, NSParagraphStyle?)] = []
         attributed.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
             pieces.append((range, value as? NSParagraphStyle))

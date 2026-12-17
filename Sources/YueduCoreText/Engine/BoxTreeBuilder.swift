@@ -1235,15 +1235,21 @@ enum BoxTreeBuilder {
         rootFontSize: CGFloat, containerWidth: CGFloat
     ) {
         let style = node.style
-        let startEdge = opensBox && (style.paddingLeft != .px(0) || style.borderLeftWidth > 0)
-        let endEdge = closesBox && (style.paddingRight != .px(0) || style.borderRightWidth > 0)
+        // A right-to-left box starts at the right (`InlineLayout.edgeIsLeft`).
+        let startLeft = InlineLayout.edgeIsLeft(style, isStart: true)
+        func paints(left: Bool) -> Bool {
+            left ? style.paddingLeft != .px(0) || style.borderLeftWidth > 0
+                : style.paddingRight != .px(0) || style.borderRightWidth > 0
+        }
+        let startEdge = opensBox && paints(left: startLeft)
+        let endEdge = closesBox && paints(left: !startLeft)
         // A horizontal margin takes room on the line and paints nothing (CSS 2.1 §10.3.1,
         // §8.3); it sits on the box's first and last pieces only.
         func takesRoom(_ margin: CSSLength) -> Bool {
             InlineLayout.inlineMargin(margin, style: style, rootFontSize: rootFontSize, percentBase: containerWidth) > 0
         }
-        let startMargin = opensBox && takesRoom(style.marginLeft)
-        let endMargin = closesBox && takesRoom(style.marginRight)
+        let startMargin = opensBox && takesRoom(startLeft ? style.marginLeft : style.marginRight)
+        let endMargin = closesBox && takesRoom(startLeft ? style.marginRight : style.marginLeft)
         let hasPaint = style.backgroundColor != nil || style.backgroundImageSource != nil || style.borderTopWidth > 0
             || style.borderBottomWidth > 0 || startEdge || endEdge
         guard hasPaint || startMargin || endMargin else { return }

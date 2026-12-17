@@ -130,6 +130,9 @@ final class ListMarker {
             // Latin numerals and ". " lie on their side, ideographs stand, and
             // 「、」 takes its vertical form, as on the line (measured).
             if vertical { InlineLayout.applyVerticalOrientation(to: attributed) }
+            // A right-to-left item's marker reads from the right, as its lines do: `1. `
+            // puts its period between the number and the text.
+            if style.isRightToLeft { InlineLayout.setRightToLeftBase(of: attributed) }
             let line = CTLineCreateWithAttributedString(attributed)
             content = .text(line: line, string: string,
                             width: CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))

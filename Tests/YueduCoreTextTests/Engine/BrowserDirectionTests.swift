@@ -213,6 +213,70 @@ struct BrowserDirectionTests {
         #expect(plain == rtl)
     }
 
+    @Test("an inline box's start padding stands at its right in a right-to-left line")
+    func inlineStartPaddingAtRight() async throws {
+        let rects = Self.texts(try await Self.pages(
+            "<p dir=\"rtl\"><span style=\"padding-inline-start:30px\">אב</span></p>"))
+        let text = try #require(rects.first)
+        #expect(abs(text.maxX - (Self.width - 30)) < 0.5)
+    }
+
+    @Test("a right-to-left inline background covers the padding and leaves the margins bare")
+    func inlineBackgroundLeavesMarginsBare() async throws {
+        let pages = try await Self.pages("<p dir=\"rtl\">אא<span style=\"background-color:#f00; "
+            + "margin:0 10px 0 16px; padding:0 4px 0 6px\">בב</span>גג</p>")
+        let words = BrowserLayoutTestSupport.allTextFragments(pages)
+            .filter { $0.sourceRange.length > 0 && $0.rect.rawValue.width > 0.5 }
+            .map(\.rect.rawValue).sorted { $0.minX < $1.minX }
+        #expect(words.count == 3)
+        guard words.count == 3 else { return }
+        let (cc, bb, aa) = (words[0], words[1], words[2])
+        var fills: [CGRect] = []
+        func walk(_ fragments: [Fragment]) {
+            for fragment in fragments {
+                switch fragment {
+                case .fill(let fill) where !fill.isBackgroundPaint: fills.append(fill.rect.rawValue)
+                case .group(let children): walk(children)
+                default: break
+                }
+            }
+        }
+        pages.forEach { walk($0.fragments) }
+        let fill = try #require(fills.first)
+        #expect(abs(aa.minX - fill.maxX - 10) < 0.5)
+        #expect(abs(fill.maxX - bb.maxX - 4) < 0.5)
+        #expect(abs(bb.minX - fill.minX - 6) < 0.5)
+        #expect(abs(fill.minX - cc.maxX - 16) < 0.5)
+    }
+
+    @Test("a right-to-left paragraph's trailing space leaves its text at the right edge")
+    func trailingSpaceKeepsRightEdge() async throws {
+        for body in ["<p dir=\"rtl\">אב </p>", "<p dir=\"rtl\"><span>אב </span></p>",
+                     "<p dir=\"rtl\">אב <b>גד</b> </p>"] {
+            let rects = Self.texts(try await Self.pages(body))
+            #expect(abs((rects.map(\.maxX).max() ?? 0) - Self.width) < 0.5, "\(body)")
+        }
+    }
+
+    @Test("a right-to-left list's number reads from the right: its period faces the text")
+    func markerReadsFromRight() async throws {
+        let pages = try await Self.pages("<ol dir=\"rtl\"><li>אב</li></ol>")
+        let marker = try #require(BrowserLayoutTestSupport.allTextFragments(pages)
+            .first { $0.sourceRange.length == 0 && $0.rect.rawValue.width > 0.5 })
+        let line = try #require(marker.ctLine)
+        var xs: [Int: CGFloat] = [:]
+        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+            let count = CTRunGetGlyphCount(run)
+            var indices = [CFIndex](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+            CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+            for index in 0..<count { xs[indices[index]] = positions[index].x }
+        }
+        let number = try #require(xs[0]), period = try #require(xs[1])
+        #expect(period < number)
+    }
+
     @Test("a left-to-right document is laid out as before")
     func leftToRightUnchanged() async throws {
         let rects = Self.texts(try await Self.pages("<p>Short line.</p>", lang: "en"))
