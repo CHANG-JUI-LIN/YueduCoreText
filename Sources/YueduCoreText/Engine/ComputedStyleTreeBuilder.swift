@@ -615,6 +615,32 @@ final class ComputedStyleTreeBuilder {
 
     // MARK: - Cascade for one element
 
+    // The two table helpers below stay out of `resolvedStyle`: an unoptimized
+    // build gives each read of the parent style a copy of the whole style in
+    // the frame of the function that reads it, and `resolvedStyle` is on the
+    // deepest path of a nested chapter's stack (`NestingStackTests`).
+
+    /// html.css: `tr, td, th { vertical-align: inherit }`, and `table > tr
+    /// { vertical-align: middle }` for a row written straight in a table, as
+    /// XHTML leaves it: a cell takes its row's alignment, a row its group's.
+    @inline(never)
+    private static func inheritTableAlignment(tag: String, parent: ComputedStyle, parentElement: Element?,
+                                              to style: inout ComputedStyle) {
+        let inTable = tag == "tr" && parentElement?.tagName().lowercased() == "table"
+        style.verticalAlign = inTable ? .middle : parent.verticalAlign
+    }
+
+    /// `valign` on a table part is a hint for `vertical-align` (HTML §15.3.8;
+    /// WebKit `HTMLTablePartElement`). Read here rather than through the public
+    /// hint types, which the app's own paginator switches over exhaustively.
+    @inline(never)
+    fileprivate static func applyValign(of semanticElement: HTMLDOMElementSnapshot, to style: inout ComputedStyle,
+                                        ctx: ApplyContext) {
+        guard let raw = semanticElement.htmlSemanticElement.attribute(named: "valign")?.lowercased(),
+              ["top", "middle", "bottom", "baseline"].contains(raw) else { return }
+        ComputedStylePropertyApplier.apply(key: "vertical-align", value: raw, to: &style, ctx: ctx)
+    }
+
     private func resolvedStyle(
         for element: Element,
         semanticElement: HTMLDOMElementSnapshot,
@@ -625,12 +651,8 @@ final class ComputedStyleTreeBuilder {
         let tag = element.tagName().lowercased()
         let ua = UserAgentStyle.basis(for: tag)
         style = style.applyingUA(ua)
-        // html.css: `tr, td, th { vertical-align: inherit }`, and `table > tr
-        // { vertical-align: middle }` for a row written straight in a table, as
-        // XHTML leaves it: a cell takes its row's alignment, a row its group's.
         if tag == "tr" || tag == "td" || tag == "th" {
-            let inTable = tag == "tr" && parentElement?.tagName().lowercased() == "table"
-            style.verticalAlign = inTable ? .middle : parent.verticalAlign
+            Self.inheritTableAlignment(tag: tag, parent: parent, parentElement: parentElement, to: &style)
         }
         if tag == "rt" {
             style.fontSize = parent.fontSize * 0.5
@@ -668,14 +690,8 @@ final class ComputedStyleTreeBuilder {
             to: &style,
             rootFontSize: rootFontSize
         )
-        // `valign` on a table part is a hint for `vertical-align` (HTML
-        // §15.3.8; WebKit `HTMLTablePartElement`). Read here rather than
-        // through the public hint types, which the app's own paginator
-        // switches over exhaustively.
-        if ["thead", "tbody", "tfoot", "tr", "td", "th"].contains(tag),
-           let raw = semanticElement.htmlSemanticElement.attribute(named: "valign")?.lowercased(),
-           ["top", "middle", "bottom", "baseline"].contains(raw) {
-            ComputedStylePropertyApplier.apply(key: "vertical-align", value: raw, to: &style, ctx: ctx)
+        if ["thead", "tbody", "tfoot", "tr", "td", "th"].contains(tag) {
+            Self.applyValign(of: semanticElement, to: &style, ctx: ctx)
         }
 
         let matchedIndices = rules.indices.filter { rules[$0].selector.matches(element: element, parent: parentElement) }
