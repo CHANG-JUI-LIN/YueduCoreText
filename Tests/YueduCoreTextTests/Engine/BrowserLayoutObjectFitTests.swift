@@ -77,6 +77,25 @@ struct BrowserLayoutObjectFitTests {
         Self.expectRect(tiling.tile, 8, 8 + (784 - 350 * 1556.0 / 1000) / 2, 350, 350 * 1556.0 / 1000)
     }
 
+    @Test("the scroll reader's viewport session paints the cover the same way")
+    func coverPageInViewportSession() throws {
+        let config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 800, rootFontSize: 17,
+                                         fontFamilies: [], textColor: .black, backgroundColor: .white)
+        let document = HTMLLayoutDocument(
+            input: .currentCompatibility(
+                html: "<html><body><div class='height_100'><img class='fill_height' src='cover.png'/></div></body></html>",
+                cssTexts: ["body { margin: 8px }", Self.coverCSS]),
+            configuration: config, imageLoader: { Self.image($0) })
+        let scroll = try document.makeViewportSession().layout(in: CGRect(x: 0, y: 0, width: 366, height: 100_000))
+        let picture = try #require(scroll.displayList.items.compactMap { item -> DisplayImageItem? in
+            if case .image(let image) = item, !image.isBackgroundPaint { return image }
+            return nil
+        }.first)
+        Self.expectRect(picture.rect.rawValue, 8, 8, 350, 784)
+        let tiling = try #require(picture.tiling)
+        Self.expectRect(tiling.tile, 8, 8 + (784 - 350 * 1556.0 / 1000) / 2, 350, 350 * 1556.0 / 1000)
+    }
+
     @Test("each object-fit value places the picture in a 200 × 100 box", arguments: [
         // value, picture, painted rect relative to the box (nil: the box itself)
         ("fill", "wide.png", nil as CGRect?),

@@ -49,6 +49,37 @@ struct BrowserBlockExplicitHeightTests {
         #expect(abs(layout.rootBox.children[0].frame.height - 400) < 0.5)
     }
 
+    /// The scroll reader lays a chapter out through a viewport session: its viewport
+    /// units resolve against the scroll column, the same lengths a page gives them.
+    @Test func viewportSessionResolvesViewportUnits() throws {
+        let config = BrowserLayoutConfig(
+            renderWidth: 390, renderHeight: 800, rootFontSize: 16,
+            fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white
+        )
+        let html = """
+            <html><body style="margin: 0;">
+            <div style="height: 50vh;"><p style="margin: 0;">a</p></div>
+            <div style="height: 10vw;"><p style="margin: 0;">b</p></div>
+            <p style="margin: 0;">end</p>
+            </body></html>
+            """
+        let session = try HTMLLayoutDocument(html: html, configuration: config).makeViewportSession()
+        let document = try session.layout(in: CGRect(x: 0, y: 0, width: 390, height: 100_000))
+        func top(_ text: String) -> CGFloat? {
+            let source = document.sourceText as NSString
+            for item in document.displayList.items {
+                guard case .text(let found) = item, found.sourceRange.length > 0,
+                      NSMaxRange(found.sourceRange) <= source.length,
+                      source.substring(with: found.sourceRange) == text else { continue }
+                return found.rect.rawValue.minY
+            }
+            return nil
+        }
+        let a = try #require(top("a")), b = try #require(top("b")), end = try #require(top("end"))
+        #expect(abs(b - a - 400) < 0.5)
+        #expect(abs(end - b - 39) < 0.5, "a=\(a) b=\(b) end=\(end)")
+    }
+
     @Test func percentHeightStaysAuto() throws {
         let layout = try makeLayout("""
             <html><body style="margin: 0;">

@@ -97,6 +97,8 @@ public final class BrowserViewportSession {
     }
 
     /// Resolve geometry without imposing the paged engine's image-fitting rules.
+    /// Viewport units resolve against the scroll column, as a paged layout resolves
+    /// them against its page: a cover's `height: 98vh` is a length here too.
     private func resolveGeometry() {
         geometryPassCount += 1
         let trace = ReaderPerfTrace.begin(.viewportGeometry, metadata: .init(generation: geometryPassCount))
@@ -107,6 +109,7 @@ public final class BrowserViewportSession {
                                                         rootFontSize: config.rootFontSize),
             rootFontSize: config.rootFontSize, sourceText: pipeline.sourceText,
             fontResolver: config.fontResolver, cjkTypographyStyle: config.cjkTypographyStyle,
+            viewportHeight: config.renderHeight, viewportWidth: config.renderWidth,
             viewport: state)
         RootElementBox.addInsets(to: pipeline.rootBox, pageWidth: config.renderWidth, rootFontSize: config.rootFontSize)
         state.updateGeometry(root: pipeline.rootBox, origin: CGPoint(x: config.contentInsets.left, y: config.contentInsets.top))
