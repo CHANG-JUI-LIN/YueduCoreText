@@ -2,6 +2,21 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.36.0] - 2026-12-18
+
+### Added
+
+- A table in a cell is laid out in it: a cell holds block flow of its own, so a table, or a cell standing alone, inside it starts a table of its own (an anonymous one around the stray cell). A table's width is decided where it is laid out, against its containing block's real width, so an auto or percentage table in a padded block or a narrow cell fits it; a table in a cell measures as its columns' preferred width. A table goes at most one table deep: a third table inside keeps the chapter off the engine (`TableSupport.maximumTableNesting`), which bounds the stack and the re-layout nested cells take.
+- An inline-table holding rows, row groups, columns or captions of its own is laid out as a table and placed on its line as one box, on its first row's baseline (CSS 2.1 §10.8.1; WebKit `RenderTableSection::firstLineBaseline`). Cells standing alone in it get their row. Around plain content it stays an inline-block.
+- Cells aligned on the baseline, as cells of rows made with `display` are and `super` and `sub` cells, put their first line's baseline on the row's, the row tall enough for the deepest of them below it (CSS 2.1 §17.5.3). They were centred. A cell whose content starts with a table takes that table's first row's baseline. In scroll mode such a cell is laid out whole, so its row's height does not depend on which of its lines are in view.
+
+### Fixed
+
+- `valign` on `thead`, `tbody`, `tfoot`, `tr`, `td` and `th` aligns its cells (HTML §15.3.8). Rows and cells inherit `vertical-align` from their parent, as WebKit's html.css makes them: a row group's middle, or a row's own value, reaches its cells. A row written straight in a table, as XHTML leaves it with no `tbody`, is middle-aligned (`table > tr`).
+- An anonymous box no longer inherits the inline-table flag, which made an inline-table's anonymous row another inline-table.
+- An unoptimized build takes about 130 KB less stack on the deepest path of a paragraph: trimming a line's spaces no longer copies its runs at every read (measured on CI's Xcode 16.4; 39 KB to 4 KB a trim on Xcode 27). Content nested as deep as the engine takes keeps within a 512 KB thread.
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 4): in the app's test book of table structures, a table in a cell goes from 26.8 to 100.0 and an inline-table with rows of its own from 48.9 to 98.2, both laid out by the app's legacy engine before. One chapter of the app's 36-book corpus gains 0.1, the other 566 score as before, and every chapter stays on the engine.
+
 ## [0.35.0] - 2026-12-17
 
 ### Added
