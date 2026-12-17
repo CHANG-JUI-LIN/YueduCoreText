@@ -126,6 +126,21 @@ struct BrowserTableLayoutTests {
         #expect(abs(unknown[2] - 8.5) < 0.75, "\(unknown)")
     }
 
+    /// XHTML gives a row written straight in a table no tbody; WebKit's
+    /// html.css centres its cells all the same (`table > tr { vertical-align:
+    /// middle }`). S027 chapter 1.
+    @Test func cellsOfARowStraightInAnXHTMLTableAreCentred() async throws {
+        let found = try await texts(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\">"
+                + "<head><title>t</title></head><body><table><tr><td>L1<br/>L2</td><td>M</td></tr></table>"
+                + "<table><tr valign=\"bottom\"><td>L1<br/>L2</td><td>B</td></tr></table></body></html>",
+            css: resetCSS + "\ntable > tr > td + td { color: red; }")
+        let visible = found.filter { $0.rect.rawValue.width > 0 }
+        #expect(visible.count == 6)
+        #expect(abs(visible[2].rect.rawValue.minY - 8.5) < 0.75, "\(visible[2].rect)")
+        #expect(abs(visible[5].rect.rawValue.minY - visible[3].rect.rawValue.minY - 17) < 0.5, "\(visible[5].rect)")
+    }
+
     @Test func superAndSubCellsAlignLikeBaseline() async throws {
         // On a cell, super/sub act as baseline (CSS 2.1 §17.5.3): a line of
         // text starts at the row's top beside a middle-aligned two-line cell,
