@@ -134,7 +134,9 @@ struct ConsumerTests {
     }
 
     @Test func unsupportedIsDistinctFromEmptySuccess() throws {
-        let doc = HTMLLayoutDocument(html: "<table><caption>Outside the subset</caption><tr><td>Unsupported</td></tr></table>")
+        // Tables three deep: outside the subset.
+        let cell = "<table><tr><td>", close = "</td></tr></table>"
+        let doc = HTMLLayoutDocument(html: cell + cell + cell + "Unsupported" + close + close + close)
         do { _ = try doc.makePageSession(); Issue.record("Unsupported table accepted") }
         catch HTMLLayoutError.unsupported(let reasons) { #expect(reasons.contains(.table)) }
     }
