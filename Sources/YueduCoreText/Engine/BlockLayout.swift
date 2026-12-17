@@ -451,7 +451,8 @@ enum BlockLayout {
                         percentBase: inlineFormattingSize
                     ) ?? 0
                     firstLineConstraint = InlineFirstLineConstraint(
-                        textIndent: usedTextIndent
+                        textIndent: usedTextIndent,
+                        rightToLeft: box.styleIsRightToLeft
                     )
                 case .unsupported:
                     assertionFailure("unsupported text-indent reached BlockLayout")

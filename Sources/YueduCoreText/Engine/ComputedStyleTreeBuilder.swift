@@ -630,6 +630,19 @@ final class ComputedStyleTreeBuilder {
         style.verticalAlign = inTable ? .middle : parent.verticalAlign
     }
 
+    /// The HTML `dir` attribute: `rtl` and `ltr` set `direction`, as the HTML rendering
+    /// section's `[dir=rtl i] { direction: rtl }` does, ahead of author CSS. `auto` keeps
+    /// the inherited direction: picking one from the text is not supported.
+    /// Read here rather than through the public hint types, as `valign` is.
+    @inline(never)
+    fileprivate static func applyDirAttribute(of semanticElement: HTMLDOMElementSnapshot, to style: inout ComputedStyle) {
+        switch semanticElement.htmlSemanticElement.attribute(named: "dir")?.lowercased() {
+        case "rtl": style.isRightToLeft = true
+        case "ltr": style.isRightToLeft = false
+        default: break
+        }
+    }
+
     /// `valign` on a table part is a hint for `vertical-align` (HTML §15.3.8;
     /// WebKit `HTMLTablePartElement`). Read here rather than through the public
     /// hint types, which the app's own paginator switches over exhaustively.
@@ -693,6 +706,7 @@ final class ComputedStyleTreeBuilder {
         if ["thead", "tbody", "tfoot", "tr", "td", "th"].contains(tag) {
             Self.applyValign(of: semanticElement, to: &style, ctx: ctx)
         }
+        Self.applyDirAttribute(of: semanticElement, to: &style)
 
         let matchedIndices = rules.indices.filter { rules[$0].selector.matches(element: element, parent: parentElement) }
         matchedRuleIndices.formUnion(matchedIndices)
@@ -919,6 +933,18 @@ enum ComputedStylePropertyApplier {
         case "top": style.captionSideBottom = false
         case "inherit", "unset": style.captionSideBottom = ctx.parent.captionSideBottom
         case "initial": style.captionSideBottom = false
+        default: break
+        }
+    }
+
+    /// `direction`, kept out of `apply` as `applyCaptionSide` is. Inherited: `unset` and
+    /// `inherit` take the parent's.
+    @inline(never)
+    fileprivate static func applyDirection(_ value: String, to style: inout ComputedStyle, ctx: ApplyContext) {
+        switch value {
+        case "rtl": style.isRightToLeft = true
+        case "ltr", "initial": style.isRightToLeft = false
+        case "inherit", "unset": style.isRightToLeft = ctx.parent.isRightToLeft
         default: break
         }
     }
@@ -1205,9 +1231,10 @@ enum ComputedStylePropertyApplier {
             style.fontWeight = cssFontWeight(value, current: style.fontWeight)
         case "font-style":
             style.isItalic = value.contains("italic") || value.contains("oblique")
+        case "direction": applyDirection(value, to: &style, ctx: ctx)
         case "text-align":
             if ["left", "right", "center", "justify", "start", "end"].contains(value) {
-                style.textAlign = cssAlignment(value)
+                style.textAlign = cssAlignment(value, rightToLeft: style.isRightToLeft)
                 style.blockAlignment = nil
             } else if value == "-webkit-center" || value == "-webkit-left" || value == "-webkit-right" {
                 // WebKit's legacy alignments (html.css `center`, `<div
@@ -1233,7 +1260,9 @@ enum ComputedStylePropertyApplier {
             if ["normal", "break-all", "keep-all", "break-word"].contains(value) { style.wordBreak = value }
         case "text-align-last":
             if value == "auto" { style.textAlignLast = nil }
-            else if ["left", "right", "center", "justify", "start", "end"].contains(value) { style.textAlignLast = cssAlignment(value) }
+            else if ["left", "right", "center", "justify", "start", "end"].contains(value) {
+                style.textAlignLast = cssAlignment(value, rightToLeft: style.isRightToLeft)
+            }
         case "text-indent":
             switch value {
             case "inherit", "unset": style.textIndent = ctx.parent.textIndent
@@ -1950,10 +1979,14 @@ enum ComputedStylePropertyApplier {
         }
     }
 
-    fileprivate static func cssAlignment(_ raw: String) -> NSTextAlignment {
+    /// `start` stays `.natural`, which each line resolves against its block's direction.
+    /// `end` takes the side its element's direction gives it where it is declared: a child
+    /// of the other direction inherits that side, not its own end.
+    fileprivate static func cssAlignment(_ raw: String, rightToLeft: Bool = false) -> NSTextAlignment {
         switch raw {
         case "left": return .left
-        case "right", "end": return .right
+        case "end": return rightToLeft ? .left : .right
+        case "right": return .right
         case "center": return .center
         case "justify": return .justified
         default: return .natural

@@ -1,0 +1,138 @@
+import CoreGraphics
+import CoreText
+import Foundation
+import Testing
+#if canImport(UIKit)
+import UIKit
+#endif
+@testable import YueduCoreText
+
+/// `direction` and the HTML `dir` attribute: a right-to-left block's lines start at the
+/// right and read from there.
+@MainActor
+struct BrowserDirectionTests {
+    static let width: CGFloat = 300
+
+    static func pages(_ body: String, css: String = "", lang: String = "he") async throws -> [PageFragments] {
+        var config = BrowserLayoutConfig(renderWidth: width, renderHeight: 600, rootFontSize: 17,
+                                         fontFamilies: [], textColor: .black, backgroundColor: .white)
+        config.contentInsets = .zero
+        let image = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 40, height: 20), color: .gray)
+        let document = BrowserLayoutDocument(
+            html: "<html lang=\"\(lang)\"><body>\(body)</body></html>",
+            cssTexts: ["body { margin: 0 } p { margin: 0 }", css], config: config, imageLoader: { _ in image })
+        return try await document.renderPages(containerSize: CGSize(width: width, height: 600))
+    }
+
+    static func texts(_ pages: [PageFragments]) -> [CGRect] {
+        BrowserLayoutTestSupport.allTextFragments(pages).map(\.rect.rawValue).filter { $0.width > 0.5 }
+    }
+
+    @Test("a short line in a dir=rtl block ends at the right edge")
+    func shortLineStartsAtRight() async throws {
+        let rects = Self.texts(try await Self.pages("<div dir=\"rtl\"><p>שורה קצרה.</p></div>"))
+        let line = try #require(rects.first)
+        #expect(abs(line.maxX - Self.width) < 0.5)
+        #expect(line.minX > 100)
+    }
+
+    @Test("a line that starts with Latin letters still starts at the right")
+    func latinLeadingLineStartsAtRight() async throws {
+        let rects = Self.texts(try await Self.pages("<div dir=\"rtl\"><p>Yuedu הוא קורא.</p></div>"))
+        let line = try #require(rects.first)
+        #expect(abs(line.maxX - Self.width) < 0.5)
+    }
+
+    @Test("runs of a right-to-left line follow one another from the right")
+    func runsFollowFromRight() async throws {
+        let rects = Self.texts(try await Self.pages("<div dir=\"rtl\"><p>עברית <b>מודגש</b> סוף</p></div>"))
+        #expect(rects.count == 3)
+        guard rects.count == 3 else { return }
+        #expect(abs(rects[0].maxX - Self.width) < 0.5)
+        #expect(rects[1].maxX <= rects[0].minX + 0.5)
+        #expect(rects[2].maxX <= rects[1].minX + 0.5)
+    }
+
+    @Test("text-align start is the right, end and left the left, in a right-to-left block")
+    func alignmentKeywords() async throws {
+        let start = Self.texts(try await Self.pages("<p dir=\"rtl\" style=\"text-align:start\">התחלה</p>"))
+        let end = Self.texts(try await Self.pages("<p dir=\"rtl\" style=\"text-align:end\">סוף</p>"))
+        let left = Self.texts(try await Self.pages("<p dir=\"rtl\" style=\"text-align:left\">שמאל</p>"))
+        #expect(abs((start.first?.maxX ?? 0) - Self.width) < 0.5)
+        #expect(abs(end.first?.minX ?? -1) < 0.5)
+        #expect(abs(left.first?.minX ?? -1) < 0.5)
+    }
+
+    @Test("a justified right-to-left paragraph's last line sits at the right")
+    func justifiedLastLineAtRight() async throws {
+        let text = String(repeating: "מילה ארוכה ועוד מילה ", count: 6) + "סוף"
+        let rects = Self.texts(try await Self.pages("<p dir=\"rtl\" style=\"text-align:justify\">\(text)</p>"))
+        let last = try #require(rects.last)
+        #expect(abs(last.maxX - Self.width) < 0.5)
+        #expect(last.minX > 1)
+    }
+
+    @Test("text-indent is taken at the right of a right-to-left block's first line")
+    func indentAtRight() async throws {
+        let rects = Self.texts(try await Self.pages("<p dir=\"rtl\" style=\"text-indent:34px\">פסקה</p>"))
+        let line = try #require(rects.first)
+        #expect(abs(line.maxX - (Self.width - 34)) < 0.5)
+    }
+
+    @Test("direction from CSS, and dir=ltr inside a right-to-left block")
+    func cssDirectionAndLtrInside() async throws {
+        let css = Self.texts(try await Self.pages("<p style=\"direction:rtl\">כיוון</p>"))
+        #expect(abs((css.first?.maxX ?? 0) - Self.width) < 0.5)
+        let inner = Self.texts(try await Self.pages("<div dir=\"rtl\"><p dir=\"ltr\">Left to right</p></div>", lang: "en"))
+        #expect(abs(inner.first?.minX ?? -1) < 0.5)
+    }
+
+    @Test("a picture on a right-to-left line sits at the right")
+    func pictureAtRight() async throws {
+        let pages = try await Self.pages("<div dir=\"rtl\"><img src=\"a.png\"/></div>")
+        let picture = try #require(BrowserLayoutTestSupport.allImageFragments(pages).first)
+        #expect(abs(picture.rect.rawValue.maxX - Self.width) < 0.5)
+    }
+
+    @Test("each piece of a right-to-left line is drawn in that base direction")
+    func drawnPiecesKeepBaseDirection() async throws {
+        let pages = try await Self.pages("<div dir=\"rtl\"><p>Yuedu הוא קורא.</p></div>")
+        let fragment = try #require(BrowserLayoutTestSupport.allTextFragments(pages).first { $0.rect.rawValue.width > 0.5 })
+        let line = try #require(fragment.ctLine)
+        let paragraph = (CTLineGetGlyphRuns(line) as! [CTRun]).compactMap {
+            (CTRunGetAttributes($0) as! [NSAttributedString.Key: Any])[.paragraphStyle] as? NSParagraphStyle
+        }.first
+        #expect(paragraph?.baseWritingDirection == .rightToLeft)
+    }
+
+    @Test("a tap at the right end of a right-to-left line finds its first character")
+    func hitTestingReadsFromRight() throws {
+        var config = BrowserLayoutConfig(renderWidth: Self.width, renderHeight: 600, rootFontSize: 17,
+                                         fontFamilies: [], textColor: .black, backgroundColor: .white)
+        config.contentInsets = .zero
+        let document = BrowserLayoutDocument(
+            html: "<html lang=\"he\"><body><p dir=\"rtl\">אבג דהו</p></body></html>",
+            cssTexts: ["body { margin: 0 } p { margin: 0 }"], config: config)
+        let result = try document.makeLayout(containerSize: CGSize(width: Self.width, height: 600))
+        let scroll = BrowserScrollDocument.make(pipeline: result, contentWidth: Self.width, contentInsets: .zero)
+        let source = scroll.sourceText as NSString
+        let line = try #require(scroll.displayList.items.compactMap { item -> CGRect? in
+            guard case .text(let text) = item, text.rect.width > 0.5 else { return nil }
+            return text.rect.rawValue
+        }.first)
+        let right = try #require(BrowserTextGeometry.range(at: CGPoint(x: line.maxX - 2, y: line.midY),
+                                                           in: scroll.displayList, source: source))
+        let left = try #require(BrowserTextGeometry.range(at: CGPoint(x: line.minX + 2, y: line.midY),
+                                                          in: scroll.displayList, source: source))
+        #expect(source.substring(with: right) == "א")
+        #expect(source.substring(with: left) == "ו")
+        let first = try #require(BrowserTextGeometry.rects(in: scroll.displayList, range: right).first)
+        #expect(abs(first.maxX - line.maxX) < 0.5)
+    }
+
+    @Test("a left-to-right document is laid out as before")
+    func leftToRightUnchanged() async throws {
+        let rects = Self.texts(try await Self.pages("<p>Short line.</p>", lang: "en"))
+        #expect(abs(rects.first?.minX ?? -1) < 0.5)
+    }
+}

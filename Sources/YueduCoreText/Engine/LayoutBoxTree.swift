@@ -440,4 +440,5 @@ extension BlockBox {
         writingMode == .horizontal && imageAttachment != nil
     }
     var styleObjectFit: CSSObjectFit { style.objectFit }
+    var styleIsRightToLeft: Bool { style.isRightToLeft }
 }

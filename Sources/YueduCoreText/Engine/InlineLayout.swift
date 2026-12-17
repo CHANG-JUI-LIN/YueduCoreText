@@ -283,6 +283,8 @@ enum InlineLayout {
         if context.writingMode == .verticalRTL {
             applyVerticalOrientation(to: attributed)
         }
+        let rightToLeft = paragraphIsRightToLeft(context, runs)
+        if rightToLeft { setRightToLeftBase(of: attributed) }
 
         let cssHeight = lineHeight ?? runs.first?.style.lineHeight
         let lineSpacing = runs.first?.style.configLineSpacing ?? 0
@@ -628,8 +630,12 @@ enum InlineLayout {
             let height = metrics.height
             let baselineOffset = metrics.baseline
             let top = yTop
+            if rightToLeft {
+                mirror(&lineRuns, contentStart: hangingStart, contentWidth: usedWidth - hangingStart - hangingEnd)
+            }
             let alignSlack = alignmentOffset(
                 alignment: alignment,
+                rightToLeft: rightToLeft,
                 lineWidth: usedWidth - hangingStart - hangingEnd,
                 maxWidth: interval.lineWidth
             )
@@ -650,7 +656,7 @@ enum InlineLayout {
                 contentX: contentX,
                 ctLine: shapedLine,
                 inlineDecorations: decorations(
-                    for: lineRuns, baseline: top + baselineOffset, context: context
+                    for: lineRuns, baseline: top + baselineOffset, context: context, rightToLeft: rightToLeft
                 )
             )
             if lineRange.location == 0 {
@@ -1246,7 +1252,8 @@ enum InlineLayout {
         return NSAttributedString(string: run.shapedText, attributes: textAttributes(for: run.style, resolver: resolver))
     }
 
-    private static func decorations(for runs: [LineRun], baseline: CGFloat, context: InlineFormattingContext) -> [InlineLineDecoration] {
+    private static func decorations(for runs: [LineRun], baseline: CGFloat, context: InlineFormattingContext,
+                                    rightToLeft: Bool) -> [InlineLineDecoration] {
         var owners: [InlineDecoration] = []
         for run in runs {
             for owner in run.inlineDecorations where !owners.contains(where: { $0.nodeID == owner.nodeID }) {
@@ -1260,11 +1267,14 @@ enum InlineLayout {
             let font = resolvedFont(for: style, resolver: context.fontResolver)
             let top = resolvedPadding(style.paddingTop, style: style, context: context) + style.borderTopWidth
             let bottom = resolvedPadding(style.paddingBottom, style: style, context: context) + style.borderBottomWidth
-            // The box's own edges hold its margins, which paint nothing.
-            let start = first.x + (first.decorationEdge == true && first.nodeID == owner.nodeID
-                ? resolvedPadding(style.marginLeft, style: style, context: context) : 0)
-            let end = last.x + last.width - (last.decorationEdge == false && last.nodeID == owner.nodeID
-                ? resolvedPadding(style.marginRight, style: style, context: context) : 0)
+            // The box's own edges hold its margins, which paint nothing. A right-to-left
+            // line's runs run from the right: the box spans them, its edges' sides kept.
+            let start = rightToLeft ? owned.map(\.x).min() ?? first.x
+                : first.x + (first.decorationEdge == true && first.nodeID == owner.nodeID
+                    ? resolvedPadding(style.marginLeft, style: style, context: context) : 0)
+            let end = rightToLeft ? owned.map { $0.x + $0.width }.max() ?? last.x + last.width
+                : last.x + last.width - (last.decorationEdge == false && last.nodeID == owner.nodeID
+                    ? resolvedPadding(style.marginRight, style: style, context: context) : 0)
             return InlineLineDecoration(
                 rect: CGRect(x: start, y: baseline - font.ascender - top,
                     width: max(0, end - start),
@@ -1276,12 +1286,59 @@ enum InlineLayout {
         }
     }
 
-    private static func alignmentOffset(alignment: NSTextAlignment, lineWidth: CGFloat, maxWidth: CGFloat) -> CGFloat {
+    /// `.natural` is the line's start, as is a justified line that is not stretched (a
+    /// paragraph's last line, a line before a forced break): the right in a right-to-left
+    /// block.
+    private static func alignmentOffset(alignment: NSTextAlignment, rightToLeft: Bool,
+                                        lineWidth: CGFloat, maxWidth: CGFloat) -> CGFloat {
         let slack = max(0, maxWidth - lineWidth)
         switch alignment {
         case .center: return slack / 2
         case .right: return slack
+        case .natural, .justified: return rightToLeft ? slack : 0
         default: return 0
+        }
+    }
+
+    /// The block's direction sets its lines' (`ComputedStyle.isRightToLeft`). Horizontal
+    /// writing only: a vertical line's direction is its writing mode's. Out of
+    /// `layoutLines`, whose frame holds no style of its own for this.
+    @inline(never)
+    private static func paragraphIsRightToLeft(_ context: InlineFormattingContext, _ runs: [InlineRun]) -> Bool {
+        guard context.writingMode == .horizontal else { return false }
+        if let style = context.paragraphStyle { return style.isRightToLeft }
+        return runs.first?.style.isRightToLeft ?? false
+    }
+
+    /// Core Text lays a paragraph out in the base direction its paragraph style names, or
+    /// the one its first strong character gives: a right-to-left block names it, so a line
+    /// that starts with Latin letters or digits still reads from the right, and so does
+    /// each piece of it drawn alone (`DisplayTextItem.attributedText` keeps the attribute).
+    @inline(never)
+    private static func setRightToLeftBase(of attributed: NSMutableAttributedString) {
+        var pieces: [(NSRange, NSParagraphStyle?)] = []
+        attributed.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
+            pieces.append((range, value as? NSParagraphStyle))
+        }
+        for (range, existing) in pieces {
+            let paragraph = (existing?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            paragraph.baseWritingDirection = .rightToLeft
+            attributed.addAttribute(.paragraphStyle, value: paragraph, range: range)
+        }
+    }
+
+    /// A right-to-left line: its runs, laid out from the left in logical order, run from
+    /// the right. The content between the spaces that hang at each end keeps its place, so
+    /// the alignment that follows treats it as in a left-to-right line; the start's spaces
+    /// end up past its right end and the end's past its left. Runs hold one direction's
+    /// text each in order; a left-to-right phrase that spans several runs is laid out run
+    /// by run from the right (inline bidi reordering is not supported).
+    @inline(never)
+    private static func mirror(_ runs: inout [LineRun], contentStart: CGFloat, contentWidth: CGFloat) {
+        let axis = 2 * contentStart + contentWidth
+        for index in runs.indices {
+            let width = runs[index].width
+            runs[index].x = axis - runs[index].x - width
         }
     }
 

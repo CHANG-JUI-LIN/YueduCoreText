@@ -315,6 +315,7 @@ struct Positioning: Equatable {
     var captionSideBottom = false
     var objectFit: CSSObjectFit = .fill
     var heightIsPresentational = false
+    var isRightToLeft = false
 }
 
 struct ComputedStyle: Equatable {
@@ -417,6 +418,14 @@ struct ComputedStyle: Equatable {
     var captionSideBottom: Bool {
         get { positioning.captionSideBottom }
         set { positioning.captionSideBottom = newValue }
+    }
+    /// `direction: rtl`, from CSS or the HTML `dir` attribute. Inherited. A block's
+    /// value sets its lines' base direction and which side they start from
+    /// (`InlineLayout`); inline elements do not open bidi embeddings of their own.
+    /// Out of line (`positioningStorage`).
+    var isRightToLeft: Bool {
+        get { positioning.isRightToLeft }
+        set { positioning.isRightToLeft = newValue }
     }
     /// `display: inline-table`. The box is laid out as an inline-block
     /// (`display` says so); `TableSupport` uses this to turn away one that
@@ -721,6 +730,7 @@ extension ComputedStyle {
         style.listStyleType = parent.listStyleType
         style.listStylePosition = parent.listStylePosition
         style.captionSideBottom = parent.captionSideBottom
+        style.isRightToLeft = parent.isRightToLeft
         style.pendingLineHeightLength = nil
         return style
     }

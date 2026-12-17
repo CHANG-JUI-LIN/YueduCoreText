@@ -12,6 +12,8 @@ import YueduCoreTextTypography
 /// InlineLayout then emits one overflowing atomic/grapheme unit to progress.
 struct InlineFirstLineConstraint: Equatable {
     let textIndent: CGFloat
+    /// The block's lines start at the right: the indent is taken there.
+    var rightToLeft = false
 
     static let none = InlineFirstLineConstraint(textIndent: 0)
 
@@ -20,7 +22,7 @@ struct InlineFirstLineConstraint: Equatable {
     func apply(to interval: InlineInterval) -> InlineInterval {
         guard isActive else { return interval }
         return InlineInterval(
-            lineX: interval.lineX + textIndent,
+            lineX: interval.lineX + (rightToLeft ? 0 : textIndent),
             lineWidth: max(0, interval.lineWidth - textIndent),
             leftIntrusion: interval.leftIntrusion,
             rightIntrusion: interval.rightIntrusion
