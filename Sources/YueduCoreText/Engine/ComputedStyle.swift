@@ -316,6 +316,8 @@ struct Positioning: Equatable {
     var objectFit: CSSObjectFit = .fill
     var heightIsPresentational = false
     var isRightToLeft = false
+    var textAlignIsEnd = false
+    var textAlignLastIsEnd = false
 }
 
 struct ComputedStyle: Equatable {
@@ -426,6 +428,17 @@ struct ComputedStyle: Equatable {
     var isRightToLeft: Bool {
         get { positioning.isRightToLeft }
         set { positioning.isRightToLeft = newValue }
+    }
+    /// `text-align: end` and `text-align-last: end`: inherited as the keyword, and turned
+    /// into a side by each element's own direction once its cascade is done
+    /// (`ComputedStyleTreeBuilder.resolveEndAlignments`). Out of line.
+    var textAlignIsEnd: Bool {
+        get { positioning.textAlignIsEnd }
+        set { positioning.textAlignIsEnd = newValue }
+    }
+    var textAlignLastIsEnd: Bool {
+        get { positioning.textAlignLastIsEnd }
+        set { positioning.textAlignLastIsEnd = newValue }
     }
     /// `display: inline-table`. The box is laid out as an inline-block
     /// (`display` says so); `TableSupport` uses this to turn away one that
@@ -731,6 +744,8 @@ extension ComputedStyle {
         style.listStylePosition = parent.listStylePosition
         style.captionSideBottom = parent.captionSideBottom
         style.isRightToLeft = parent.isRightToLeft
+        style.textAlignIsEnd = parent.textAlignIsEnd
+        style.textAlignLastIsEnd = parent.textAlignLastIsEnd
         style.pendingLineHeightLength = nil
         return style
     }
@@ -780,7 +795,7 @@ enum UserAgentStyle {
             style.display = .tableRow
         case "td", "th":
             style.display = .tableCell
-            if tag == "th" { style.fontWeight = 700; style.textAlign = .center }
+            if tag == "th" { style.fontWeight = 700; style.textAlign = .center; style.textAlignIsEnd = false }
         case "caption":
             style.display = .tableCaption
         case "colgroup":

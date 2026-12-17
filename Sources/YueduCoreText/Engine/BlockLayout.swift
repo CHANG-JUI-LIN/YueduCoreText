@@ -789,7 +789,7 @@ enum BlockLayout {
                 default:
                     // Over-constrained: the end side's margin gives way, the left in a
                     // right-to-left containing block (CSS 2.1 §10.3.3).
-                    if box.parentBox?.styleIsRightToLeft == true {
+                    if box.parentBox?.styleIsRightToLeft == true, !box.isAbsolutelyPositioned {
                         s.margins.right = r
                         s.margins.left = containerWidth - s.contentWidth - marginTotalPad - r
                     } else {

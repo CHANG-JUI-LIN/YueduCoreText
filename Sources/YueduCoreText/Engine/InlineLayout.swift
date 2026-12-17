@@ -1291,6 +1291,9 @@ enum InlineLayout {
     /// block.
     private static func alignmentOffset(alignment: NSTextAlignment, rightToLeft: Bool,
                                         lineWidth: CGFloat, maxWidth: CGFloat) -> CGFloat {
+        // A line too long for its box is start-aligned and overflows its end (CSS Text 3
+        // §7.1): a right-to-left line keeps its right edge and runs out past the left.
+        if rightToLeft && lineWidth > maxWidth { return maxWidth - lineWidth }
         let slack = max(0, maxWidth - lineWidth)
         switch alignment {
         case .center: return slack / 2

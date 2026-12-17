@@ -154,6 +154,65 @@ struct BrowserDirectionTests {
         #expect(abs((rects.first?.maxX ?? 0) - (Self.width - 30)) < 0.5)
     }
 
+    @Test("direction from CSS decides the logical sides wherever it is declared")
+    func cssDirectionBeforeLogicalSides() async throws {
+        let list = try await Self.pages("<ol style=\"direction:rtl\"><li>פריט</li></ol>")
+        let fragments = BrowserLayoutTestSupport.allTextFragments(list).filter { $0.rect.rawValue.width > 0.5 }
+        let item = try #require(fragments.first { $0.sourceRange.length > 0 })
+        let marker = try #require(fragments.first { $0.sourceRange.length == 0 })
+        #expect(abs(item.rect.rawValue.maxX - (Self.width - 40)) < 0.5)
+        #expect(marker.rect.rawValue.maxX <= Self.width + 0.5)
+        let padded = Self.texts(try await Self.pages(
+            "<p style=\"padding-inline-start:30px; direction:rtl\">טקסט</p>"))
+        #expect(abs((padded.first?.maxX ?? 0) - (Self.width - 30)) < 0.5)
+    }
+
+    @Test("text-align: end is inherited as the keyword, each block taking its own end")
+    func endAlignmentInherited() async throws {
+        let rects = Self.texts(try await Self.pages(
+            "<div dir=\"rtl\" style=\"text-align:end\"><p>סוף</p><p dir=\"ltr\">End</p></div>"))
+        #expect(rects.count == 2)
+        guard rects.count == 2 else { return }
+        #expect(abs(rects[0].minX) < 0.5)
+        #expect(abs(rects[1].maxX - Self.width) < 0.5)
+    }
+
+    @Test("an absolutely positioned box in a right-to-left block keeps its left offset")
+    func absoluteBoxKeepsLeft() async throws {
+        let rects = Self.texts(try await Self.pages(
+            "<div dir=\"rtl\" style=\"position:relative; height:100px\">"
+            + "<div style=\"position:absolute; top:0; left:10px; width:100px\">א</div></div>"))
+        let line = try #require(rects.first)
+        #expect(line.maxX <= 110.5 && line.minX >= 9.5)
+    }
+
+    @Test("a right-to-left line too long for its box keeps its right edge and overflows left")
+    func overwideLineOverflowsLeft() async throws {
+        let rects = Self.texts(try await Self.pages(
+            "<p dir=\"rtl\" style=\"white-space:nowrap\">" + String(repeating: "מילה ארוכה ", count: 12) + "</p>"))
+        let line = try #require(rects.first)
+        #expect(abs(line.maxX - Self.width) < 0.5)
+        #expect(line.minX < 0)
+    }
+
+    @Test("dir=rtl in a vertical chapter changes nothing")
+    func verticalChapterIgnoresDirection() async throws {
+        func layout(_ dir: String) async throws -> [CGRect] {
+            var config = BrowserLayoutConfig(renderWidth: 300, renderHeight: 600, rootFontSize: 17,
+                                             fontFamilies: [], textColor: .black, backgroundColor: .white)
+            config.contentInsets = .zero
+            config.writingMode = .verticalRTL
+            let document = BrowserLayoutDocument(
+                html: "<html lang=\"ja\"><body><ol\(dir)><li>一つ目</li></ol><div\(dir)><div style=\"height:100px\">縦書き</div></div><p\(dir) style=\"text-indent:2em\">段落です。</p></body></html>",
+                cssTexts: ["body { margin: 0 } p { margin: 0 }"], config: config)
+            let pages = try await document.renderPages(containerSize: CGSize(width: 300, height: 600))
+            return BrowserLayoutTestSupport.allTextFragments(pages).map(\.rect.rawValue)
+        }
+        let plain = try await layout("")
+        let rtl = try await layout(" dir=\"rtl\"")
+        #expect(plain == rtl)
+    }
+
     @Test("a left-to-right document is laid out as before")
     func leftToRightUnchanged() async throws {
         let rects = Self.texts(try await Self.pages("<p>Short line.</p>", lang: "en"))
