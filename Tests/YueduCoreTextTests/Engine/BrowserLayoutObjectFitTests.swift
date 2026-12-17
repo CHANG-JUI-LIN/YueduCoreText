@@ -96,6 +96,26 @@ struct BrowserLayoutObjectFitTests {
         Self.expectRect(tiling.tile, 8, 8 + (784 - 350 * 1556.0 / 1000) / 2, 350, 350 * 1556.0 / 1000)
     }
 
+    @Test("a viewport session's first window inside the cover still draws it", arguments: [
+        CGRect(x: 0, y: 300, width: 366, height: 300), CGRect(x: 0, y: 450, width: 366, height: 1200),
+    ])
+    func coverFirstWindowInsideIt(window: CGRect) throws {
+        let config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 800, rootFontSize: 17,
+                                         fontFamilies: [], textColor: .black, backgroundColor: .white)
+        let text = (0..<40).map { "<p>Paragraph \($0) of the first chapter after its cover.</p>" }.joined()
+        let document = HTMLLayoutDocument(
+            input: .currentCompatibility(
+                html: "<html><body><div class='height_100'><img class='fill_height' src='cover.png'/></div>\(text)</body></html>",
+                cssTexts: ["body { margin: 8px }", Self.coverCSS]),
+            configuration: config, imageLoader: { Self.image($0) })
+        let scroll = try document.makeViewportSession().layout(in: window)
+        let picture = scroll.displayList.items.compactMap { item -> DisplayImageItem? in
+            if case .image(let image) = item, !image.isBackgroundPaint { return image }
+            return nil
+        }.first
+        #expect(picture.map { abs($0.rect.rawValue.height - 784) < 0.5 } == true, "\(window)")
+    }
+
     @Test("each object-fit value places the picture in a 200 × 100 box", arguments: [
         // value, picture, painted rect relative to the box (nil: the box itself)
         ("fill", "wide.png", nil as CGRect?),

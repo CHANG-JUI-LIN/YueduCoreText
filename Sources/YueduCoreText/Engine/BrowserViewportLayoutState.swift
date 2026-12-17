@@ -155,12 +155,14 @@ final class BrowserViewportLayoutState {
         if !entry.complete {
             let remaining = max(0, count - measuredEnd.characterIndex)
             entry.height = measuredEnd.y + ceil(CGFloat(remaining) / max(1, context.containingInlineSize / max(1, box.style.fontSize * 0.7))) * lineHeight
+                + Self.pictureExtent(of: box.inlineRuns, from: measuredEnd.characterIndex, lineHeight: lineHeight)
             if entry.geometry.isEmpty {
                 // A list marker grows the first line before it is measured too,
                 // or the box jumps when that line is shaped. Horizontal only, as
                 // viewport sessions are (`makeViewportSessionImpl`).
                 let markerLine = box.listMarkers.map { $0.above + $0.below }.max() ?? 0
                 entry.height = max(lineHeight, estimatedLines * lineHeight) + max(0, markerLine - lineHeight)
+                    + Self.pictureExtent(of: box.inlineRuns, from: 0, lineHeight: lineHeight)
             }
         }
         let old = geometry[id]
@@ -222,8 +224,26 @@ final class BrowserViewportLayoutState {
         if !entry.complete {
             let end = entry.geometry.last?.end ?? measuredEnd
             entry.height = end.y + ceil(CGFloat(max(0, count - end.characterIndex)) / max(1, context.containingInlineSize / max(1, box.style.fontSize * 0.7))) * lineHeight
+                + Self.pictureExtent(of: box.inlineRuns, from: end.characterIndex, lineHeight: lineHeight)
         }
         return output
+    }
+
+    /// What the pictures among a box's unmeasured runs, from `characterIndex` on, add to
+    /// its estimated height: a picture taller than a line makes its line as tall as
+    /// itself. Counted as one character each, a cover's 784-point picture was a line
+    /// tall, and a first window inside the cover never reached it.
+    @inline(never)
+    static func pictureExtent(of runs: [InlineRun], from characterIndex: Int, lineHeight: CGFloat) -> CGFloat {
+        var offset = 0
+        var extent: CGFloat = 0
+        for run in runs {
+            if offset >= characterIndex, let atomic = run.atomic {
+                extent += max(0, atomic.usedSize.height - lineHeight)
+            }
+            offset += (run.text as NSString).length
+        }
+        return extent
     }
 
     func updateGeometry(root: BlockBox, origin: CGPoint) {
