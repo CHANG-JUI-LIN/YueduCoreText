@@ -736,14 +736,17 @@ enum UserAgentStyle {
             style.borderSpacingVertical = .px(2)
         case "thead":
             style.display = .tableHeaderGroup
+            style.verticalAlign = .middle
         case "tbody":
             style.display = .tableRowGroup
+            style.verticalAlign = .middle
         case "tfoot":
             style.display = .tableFooterGroup
-        case "tr":
-            style.display = .tableRow
-            // HTML UA: rows are middle-aligned and cells inherit that alignment.
             style.verticalAlign = .middle
+        case "tr":
+            // HTML UA: row groups are middle-aligned; rows and cells inherit
+            // their alignment (`TableLayout.alignment`).
+            style.display = .tableRow
         case "td", "th":
             style.display = .tableCell
             if tag == "th" { style.fontWeight = 700; style.textAlign = .center }

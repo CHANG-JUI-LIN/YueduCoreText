@@ -103,6 +103,29 @@ struct BrowserTableLayoutTests {
         #expect(abs(visible[4].rect.rawValue.minY - 17) < 0.5)
     }
 
+    /// `valign` on a cell, a row or a row group is a hint for
+    /// `vertical-align` (HTML §15.3.8): rows and cells take their group's,
+    /// as WebKit's UA sheet makes them inherit it, and author CSS wins over it.
+    @Test func valignAttributesAlignCells() async throws {
+        func tops(_ table: String, css: String = "") async throws -> [CGFloat] {
+            let found = try await texts("<html><body>\(table)</body></html>", css: resetCSS + css)
+            return found.filter { $0.rect.rawValue.width > 0 }.map(\.rect.rawValue.minY)
+        }
+        // Row height is 2 lines = 34: top at 0, middle at 8.5, bottom at 17.
+        let cell = try await tops("<table><tr><td>L1<br>L2</td><td valign=\"TOP\">T</td><td valign=\"bottom\">B</td><td>M</td></tr></table>")
+        #expect(cell.count == 5)
+        #expect(abs(cell[2] - 0) < 0.5 && abs(cell[3] - 17) < 0.5 && abs(cell[4] - 8.5) < 0.75, "\(cell)")
+        let row = try await tops("<table><tr valign=\"top\"><td>L1<br>L2</td><td>T</td><td valign=\"bottom\">B</td></tr></table>")
+        #expect(abs(row[2] - 0) < 0.5 && abs(row[3] - 17) < 0.5, "\(row)")
+        let group = try await tops("<table><tbody valign=\"bottom\"><tr><td>L1<br>L2</td><td>B</td></tr></tbody></table>")
+        #expect(abs(group[2] - 17) < 0.5, "\(group)")
+        let authored = try await tops("<table><tr><td>L1<br>L2</td><td valign=\"top\">M</td></tr></table>",
+                                      css: "td { vertical-align: middle; }")
+        #expect(abs(authored[2] - 8.5) < 0.75, "\(authored)")
+        let unknown = try await tops("<table><tr><td>L1<br>L2</td><td valign=\"center\">M</td></tr></table>")
+        #expect(abs(unknown[2] - 8.5) < 0.75, "\(unknown)")
+    }
+
     @Test func superAndSubCellsAlignLikeBaseline() async throws {
         // On a cell, super/sub act as baseline, which this subset renders as the
         // row's middle: they neither top-align the cell nor raise its text.

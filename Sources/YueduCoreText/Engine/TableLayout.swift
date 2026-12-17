@@ -269,7 +269,7 @@ enum TableLayout {
             let area = max(0, height - cell.box.borders.vertical - cell.box.padding.vertical)
             let slack = area - cell.contentHeight
             let shift: CGFloat
-            switch alignment(of: cell.box, row: rowList[cell.row].row) {
+            switch alignment(of: cell.box, in: rowList[cell.row]) {
             case .middle: shift = max(0, slack / 2)
             case .bottom: shift = max(0, slack)
             default: shift = 0
@@ -384,7 +384,7 @@ enum TableLayout {
         let rowTop = table.borders.top + table.padding.top + first.row.frame.minY
             + (first.isBare ? 0 : first.group.frame.minY)
         let cells = placed.filter { $0.row == 0 }
-        let aligned = cells.filter { isBaselineAligned($0.box, row: first.row) }.compactMap { cell in
+        let aligned = cells.filter { isBaselineAligned($0.box, in: first) }.compactMap { cell in
             cell.box.firstLineBaseline.map { rowTop + cell.box.frame.minY + $0 }
         }
         if let lowest = aligned.max() { return lowest }
@@ -393,10 +393,18 @@ enum TableLayout {
     }
 
     /// A cell whose alignment chain names no top, middle or bottom: CSS's
-    /// initial `baseline`, as on cells of rows made with `display`. HTML's rows
-    /// are middle.
-    private static func isBaselineAligned(_ cell: BlockBox, row: BlockBox) -> Bool {
-        ![cell.style.verticalAlign, row.style.verticalAlign].contains { [.top, .middle, .bottom].contains($0) }
+    /// initial `baseline`, as on cells of rows made with `display`. HTML's row
+    /// groups are middle.
+    private static func isBaselineAligned(_ cell: BlockBox, in row: (row: BlockBox, group: BlockBox, isBare: Bool)) -> Bool {
+        alignmentChain(of: cell, in: row).allSatisfy { ![.top, .middle, .bottom].contains($0) }
+    }
+
+    /// The cell's, its row's and its row group's `vertical-align`: the UA
+    /// sheet's `inherit` on rows and cells, resolved structurally.
+    private static func alignmentChain(
+        of cell: BlockBox, in row: (row: BlockBox, group: BlockBox, isBare: Bool)
+    ) -> [CSSVerticalAlign] {
+        [cell.style.verticalAlign, row.row.style.verticalAlign] + (row.isBare ? [] : [row.group.style.verticalAlign])
     }
 
     /// Rows in paint order: header groups, body groups and bare rows, footer
@@ -563,13 +571,14 @@ enum TableLayout {
         return cursor
     }
 
-    /// `vertical-align` is not inherited, so the UA chain (rows middle, cells
-    /// `inherit`) is resolved structurally: the cell's own top/middle/bottom,
-    /// else the row's, else middle. An authored `baseline` on a cell therefore
-    /// renders as middle — first-baseline row alignment is outside the subset.
-    /// `super`/`sub` act as `baseline` on a cell (CSS 2.1 §17.5.3).
-    private static func alignment(of cell: BlockBox, row: BlockBox) -> CSSVerticalAlign {
-        for align in [cell.style.verticalAlign, row.style.verticalAlign] {
+    /// `vertical-align` is not inherited, so the UA chain (row groups middle,
+    /// rows and cells `inherit`; WebKit html.css) is resolved structurally: the
+    /// cell's own top/middle/bottom, else the row's, else its group's, else
+    /// middle. An authored `baseline` on a cell therefore renders as middle —
+    /// first-baseline row alignment is outside the subset. `super`/`sub` act as
+    /// `baseline` on a cell (CSS 2.1 §17.5.3).
+    private static func alignment(of cell: BlockBox, in row: (row: BlockBox, group: BlockBox, isBare: Bool)) -> CSSVerticalAlign {
+        for align in alignmentChain(of: cell, in: row) {
             switch align {
             case .top, .middle, .bottom: return align
             case .baseline, .sup, .sub: continue

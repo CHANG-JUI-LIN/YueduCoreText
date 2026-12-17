@@ -661,6 +661,15 @@ final class ComputedStyleTreeBuilder {
             to: &style,
             rootFontSize: rootFontSize
         )
+        // `valign` on a table part is a hint for `vertical-align` (HTML
+        // §15.3.8; WebKit `HTMLTablePartElement`). Read here rather than
+        // through the public hint types, which the app's own paginator
+        // switches over exhaustively.
+        if ["thead", "tbody", "tfoot", "tr", "td", "th"].contains(tag),
+           let raw = semanticElement.htmlSemanticElement.attribute(named: "valign")?.lowercased(),
+           ["top", "middle", "bottom", "baseline"].contains(raw) {
+            ComputedStylePropertyApplier.apply(key: "vertical-align", value: raw, to: &style, ctx: ctx)
+        }
 
         let matchedIndices = rules.indices.filter { rules[$0].selector.matches(element: element, parent: parentElement) }
         matchedRuleIndices.formUnion(matchedIndices)
