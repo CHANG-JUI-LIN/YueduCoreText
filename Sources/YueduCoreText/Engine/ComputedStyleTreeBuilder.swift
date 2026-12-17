@@ -527,6 +527,8 @@ final class ComputedStyleTreeBuilder {
             for rule in matched { cascadeApply(rule.importantDeclarations, order: rule.declarationOrder, to: &value, ctx: ctx) }
             value.finalizeLineHeight(rootFontSize: rootFontSize)
             value.finalizeLetterSpacing(rootFontSize: rootFontSize)
+            // The letter sits on its block's lines, whatever box it is cut from.
+            value.paragraphIsRightToLeft = original.paragraphIsRightToLeft
             return value
         }
         func split(_ children: [StyleTreeChild], remaining: inout Int) -> ([StyleTreeChild], [StyleTreeChild]) {
@@ -667,6 +669,13 @@ final class ComputedStyleTreeBuilder {
         return rightToLeft
     }
 
+    /// The direction of the block an element's inline content sits in: an inline box's is
+    /// its parent's, anything else's its own.
+    @inline(never)
+    fileprivate static func resolveParagraphDirection(_ style: inout ComputedStyle, parent: ComputedStyle) {
+        style.paragraphIsRightToLeft = style.display == .inline ? parent.paragraphIsRightToLeft : style.isRightToLeft
+    }
+
     /// `end` alignments turned into a side by the element's own direction, its cascade done.
     @inline(never)
     fileprivate static func resolveEndAlignments(_ style: inout ComputedStyle) {
@@ -799,6 +808,7 @@ final class ComputedStyleTreeBuilder {
         if style.display != .inline, style.display != .inlineBlock {
             style.verticalAlignOffset = 0
         }
+        Self.resolveParagraphDirection(&style, parent: parent)
         style.textDecorationsInEffect = style.decorationsInEffect(inheriting: parent.textDecorationsInEffect)
         if let report = readerConfig.onDiagnostic {
             let path = Self.diagnosticPath(element)

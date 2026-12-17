@@ -1244,12 +1244,12 @@ enum InlineLayout {
             + (left ? style.borderLeftWidth : style.borderRightWidth)
     }
 
-    /// The side an inline box's start or end edge stands on: a right-to-left box starts at
-    /// the right, where its line's runs start (`mirror`). Its own direction stands for its
-    /// paragraph's: an inline box opens no bidi embedding of its own.
+    /// The side an inline box's start or end edge stands on: its paragraph's start, where
+    /// the line's runs start (`mirror`), is the right of a right-to-left block. An inline box
+    /// opens no bidi embedding, so its own direction does not move its edges.
     @inline(never)
     static func edgeIsLeft(_ style: ComputedStyle, isStart: Bool) -> Bool {
-        isStart != style.isRightToLeft
+        isStart != style.paragraphIsRightToLeft
     }
 
     /// An inline box's used horizontal margin: `auto` is zero (CSS 2.1 §10.3.1), and so is a
@@ -1350,7 +1350,7 @@ enum InlineLayout {
     private static func paragraphIsRightToLeft(_ context: InlineFormattingContext, _ runs: [InlineRun]) -> Bool {
         guard context.writingMode == .horizontal else { return false }
         if let style = context.paragraphStyle { return style.isRightToLeft }
-        return runs.first?.style.isRightToLeft ?? false
+        return runs.first?.style.paragraphIsRightToLeft ?? false
     }
 
     /// Core Text lays a paragraph out in the base direction its paragraph style names, or

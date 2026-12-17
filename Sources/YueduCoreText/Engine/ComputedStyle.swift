@@ -318,6 +318,7 @@ struct Positioning: Equatable {
     var isRightToLeft = false
     var textAlignIsEnd = false
     var textAlignLastIsEnd = false
+    var paragraphIsRightToLeft = false
 }
 
 struct ComputedStyle: Equatable {
@@ -439,6 +440,15 @@ struct ComputedStyle: Equatable {
     var textAlignLastIsEnd: Bool {
         get { positioning.textAlignLastIsEnd }
         set { positioning.textAlignLastIsEnd = newValue }
+    }
+    /// The direction of the block whose lines an inline box sits on: its own for a block
+    /// container, its parent's for an inline box. A line's runs follow its paragraph's
+    /// direction (an inline box opens no bidi embedding of its own), and so do an inline
+    /// box's start and end edges (`InlineLayout.edgeIsLeft`). Set once the element's
+    /// display is known (`ComputedStyleTreeBuilder.resolveParagraphDirection`). Out of line.
+    var paragraphIsRightToLeft: Bool {
+        get { positioning.paragraphIsRightToLeft }
+        set { positioning.paragraphIsRightToLeft = newValue }
     }
     /// `display: inline-table`. The box is laid out as an inline-block
     /// (`display` says so); `TableSupport` uses this to turn away one that
@@ -746,6 +756,8 @@ extension ComputedStyle {
         style.isRightToLeft = parent.isRightToLeft
         style.textAlignIsEnd = parent.textAlignIsEnd
         style.textAlignLastIsEnd = parent.textAlignLastIsEnd
+        // An anonymous box made from its parent is a block of the parent's direction.
+        style.paragraphIsRightToLeft = parent.isRightToLeft
         style.pendingLineHeightLength = nil
         return style
     }

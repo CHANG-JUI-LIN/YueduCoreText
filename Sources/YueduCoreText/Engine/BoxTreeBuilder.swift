@@ -1235,7 +1235,7 @@ enum BoxTreeBuilder {
         rootFontSize: CGFloat, containerWidth: CGFloat
     ) {
         let style = node.style
-        // A right-to-left box starts at the right (`InlineLayout.edgeIsLeft`).
+        // A box in a right-to-left block starts at the right (`InlineLayout.edgeIsLeft`).
         let startLeft = InlineLayout.edgeIsLeft(style, isStart: true)
         func paints(left: Bool) -> Bool {
             left ? style.paddingLeft != .px(0) || style.borderLeftWidth > 0

@@ -249,13 +249,49 @@ struct BrowserDirectionTests {
         #expect(abs(fill.minX - cc.maxX - 16) < 0.5)
     }
 
-    @Test("a right-to-left paragraph's trailing space leaves its text at the right edge")
+    @Test("a right-to-left paragraph's trailing space moves none of its text")
     func trailingSpaceKeepsRightEdge() async throws {
-        for body in ["<p dir=\"rtl\">אב </p>", "<p dir=\"rtl\"><span>אב </span></p>",
-                     "<p dir=\"rtl\">אב <b>גד</b> </p>"] {
-            let rects = Self.texts(try await Self.pages(body))
-            #expect(abs((rects.map(\.maxX).max() ?? 0) - Self.width) < 0.5, "\(body)")
+        let cases: [(String, String)] = [
+            ("<p dir=\"rtl\">אב </p>", "<p dir=\"rtl\">אב</p>"),
+            ("<p dir=\"rtl\"><span>אב </span></p>", "<p dir=\"rtl\"><span>אב</span></p>"),
+            ("<p dir=\"rtl\">אב <b>גד</b> </p>", "<p dir=\"rtl\">אב <b>גד</b></p>"),
+            ("<p dir=\"rtl\" style=\"white-space:nowrap\">אב <b>גד</b> </p>",
+             "<p dir=\"rtl\" style=\"white-space:nowrap\">אב <b>גד</b></p>"),
+            ("<p dir=\"rtl\" style=\"white-space:pre-line\">אב <b>גד</b> </p>",
+             "<p dir=\"rtl\" style=\"white-space:pre-line\">אב <b>גד</b></p>"),
+            ("<p dir=\"rtl\">אב <img src=\"x\"/> </p>", "<p dir=\"rtl\">אב <img src=\"x\"/></p>"),
+        ]
+        for (spaced, bare) in cases {
+            let withSpace = BrowserLayoutTestSupport.allTextFragments(try await Self.pages(spaced))
+                .filter { $0.sourceRange.length > 0 }.map(\.rect.rawValue)
+            let without = BrowserLayoutTestSupport.allTextFragments(try await Self.pages(bare))
+                .filter { $0.sourceRange.length > 0 }.map(\.rect.rawValue)
+            #expect(withSpace.count == without.count, "\(spaced)")
+            for (a, b) in zip(withSpace, without) {
+                #expect(abs(a.minX - b.minX) < 0.5 && abs(a.maxX - b.maxX) < 0.5, "\(spaced): \(a) vs \(b)")
+            }
         }
+        let words = String(repeating: "מילה ", count: 40)
+        let wrapped = Self.texts(try await Self.pages("<p dir=\"rtl\">\(words)</p>"))
+        let lines = Dictionary(grouping: wrapped, by: { Int($0.minY.rounded()) }).sorted { $0.key < $1.key }
+        #expect(lines.count > 2)
+        for line in lines { #expect(abs((line.value.map(\.maxX).max() ?? 0) - Self.width) < 0.5) }
+    }
+
+    @Test("an inline box's edges take their sides from its paragraph's direction, not its own")
+    func inlineEdgesFollowParagraph() async throws {
+        let ltrInRtl = Self.texts(try await Self.pages(
+            "<p dir=\"rtl\"><span dir=\"ltr\" style=\"padding-left:30px\">ab</span></p>"))
+        #expect(abs((ltrInRtl.first?.maxX ?? 0) - Self.width) < 0.5)
+        let rtlInLtr = BrowserLayoutTestSupport.allTextFragments(try await Self.pages(
+            "<p>ab<span dir=\"rtl\" style=\"padding-left:30px\">אב</span></p>"))
+            .filter { $0.sourceRange.length > 0 && $0.rect.rawValue.width > 0.5 }
+            .map(\.rect.rawValue).sorted { $0.minX < $1.minX }
+        #expect(rtlInLtr.count == 2)
+        if rtlInLtr.count == 2 { #expect(abs(rtlInLtr[1].minX - rtlInLtr[0].maxX - 30) < 0.5) }
+        let leading = Self.texts(try await Self.pages(
+            "<p><span dir=\"rtl\">אב</span> cd</p>"))
+        #expect(abs(leading.map(\.minX).min() ?? 1) < 0.5)
     }
 
     @Test("a right-to-left list's number reads from the right: its period faces the text")
