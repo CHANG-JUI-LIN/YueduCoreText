@@ -63,7 +63,9 @@ final class CoreTextLineBreaker {
         }
         // Half a layout unit of room (`LayoutUnit`): a line whose text is its box's width
         // plus the sliver one ruby adds still fits, as it does in WebKit; two do not.
-        var count = CTTypesetterSuggestLineBreak(typesetter, charIndex, maxWidth + LayoutUnit.fitTolerance)
+        var count = Self.endingAtForcedBreak(
+            CTTypesetterSuggestLineBreak(typesetter, charIndex, maxWidth + LayoutUnit.fitTolerance),
+            in: nsString, from: charIndex)
 
         if let held = noWrapBreak(attributed: attributed, nsString: nsString, typesetter: typesetter,
                                   start: charIndex, suggested: count) {
@@ -166,6 +168,27 @@ final class CoreTextLineBreaker {
             width: width, ascent: ascent, descent: descent,
             line: line
         )
+    }
+
+    /// A forced break ends its line (CSS Text 3 §5.1). CoreText can suggest a line that
+    /// runs past one when a run with a language attribute is followed by one without:
+    /// measured, `"\n\n "` in Hebrew followed by an image's U+FFFC gets 3, all three on
+    /// one line, where WebKit gives each `<br/>` its own line (israelsailing's copyright
+    /// page). The line then ends just after the first forced break, a CR LF pair whole.
+    static func endingAtForcedBreak(_ count: Int, in text: NSString, from start: Int) -> Int {
+        var index = start
+        let end = min(start + count, text.length)
+        while index < end - 1 {
+            switch text.character(at: index) {
+            case 0x0A, 0x2028, 0x2029:
+                return index + 1 - start
+            case 0x0D:
+                return (text.character(at: index + 1) == 0x0A ? index + 2 : index + 1) - start
+            default:
+                index += 1
+            }
+        }
+        return count
     }
 
     /// Preserve UTF-16 indices while preventing CoreText from independently
