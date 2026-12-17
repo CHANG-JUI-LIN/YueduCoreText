@@ -2,6 +2,17 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.38.0] - 2026-12-18
+
+### Added
+
+- `direction` and the HTML `dir` attribute (`rtl`, `ltr`; `auto` keeps the inherited direction) make a block's lines right to left in horizontal writing. Its text is laid out in that base direction, so a line that starts with Latin letters or digits still reads from the right, and its runs follow one another from the right; a line too long for its box keeps its right edge and overflows past the left. `start`, a justified paragraph's last line and lines with no `text-align` sit at the right; `end` is inherited as the keyword and each element takes its own end; `text-indent` is taken at the right; the spaces a line ends with take no room, so its text meets the right edge. An element's direction is decided before its declarations apply, so logical sides follow it wherever `direction` is declared: the UA list indent and `dd` margin, author `margin-inline-*`, `padding-inline-*` and `border-inline-*`, and an inline box's start and end edges, whose background leaves its margins bare. A list item's marker sits past its right edge and reads from the right (`1.` puts its period towards the text), and a narrower block sits at the right of a right-to-left containing block; an absolutely positioned box keeps its offsets. A vertical chapter ignores `direction` and `dir`. Runs of a mixed-direction phrase are not reordered across one another, an inline box with a direction of its own opens no embedding, so its start and end edges follow its paragraph's direction as its text does, and tables keep their column order.
+
+### Fixed
+
+- A forced break (`<br>`, a preserved line feed) always ends its line (CSS Text 3 §5.1). Core Text's line breaker ran past one at the end of a language-tagged run followed by a run with no language, such as a picture's: two `<br/>` before a picture in a `lang="he"` document made one line, and everything after moved up a line.
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 4): a Hebrew book's copyright page, right to left by `dir` alone, goes from 38.2 to 99.5, and its ten other chapters, already right-aligned by their CSS, rise by 0.2–1.2. The app's test book of the `dir` attribute goes from 67.5 and 80.8 to 92.2 and 96.4, and its test book of a break before a picture from 86.2 to 95.1. The other 556 chapters of the 36-book corpus score as before.
+
 ## [0.37.0] - 2026-12-18
 
 ### Added
