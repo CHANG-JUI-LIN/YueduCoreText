@@ -188,6 +188,57 @@ struct BrowserLayoutObjectFitTests {
         #expect(abs(picture.rect.width - 240) < 0.5 && abs(picture.rect.height - 160) < 0.5)
     }
 
+    @Test("a kept height's maximum applies before the width's, and the width follows it")
+    func keptHeightClampsFirst() async throws {
+        let pictures = try await Self.pictures(
+            "<p><img src='wide.png'/></p>",
+            css: "p { margin: 0 } img { height: 300px; max-width: 400px; max-height: 150px }")
+        let picture = try #require(pictures.first)
+        // 150 tall, and 225 wide from the ratio, under the 350 the body leaves and the 400.
+        #expect(abs(picture.rect.height - 150) < 0.5 && abs(picture.rect.width - 225) < 0.5)
+        let clamped = try #require(try await Self.pictures(
+            "<p><img src='wide.png'/></p>",
+            css: "p { margin: 0 } img { height: 300px; max-width: 200px; max-height: 150px }").first)
+        #expect(abs(clamped.rect.height - 150) < 0.5 && abs(clamped.rect.width - 200) < 0.5)
+    }
+
+    @Test("a block picture's box is as tall as the picture its percentage maximum leaves")
+    func blockPictureBoxFollowsClamp() async throws {
+        let (pages, _) = try await BrowserLayoutTestSupport.layout(
+            "<html><body><div><img src='wide.png'/></div><p>after</p></body></html>",
+            cssTexts: ["body { margin: 0 } p { margin: 0 }",
+                       "div { height: 200px } img { display: block; height: 180px; max-height: 50% }"],
+            width: 366, height: 800, imageLoader: { Self.image($0) })
+        let picture = try #require(BrowserLayoutTestSupport.allImageFragments(pages).first)
+        #expect(abs(picture.rect.height - 100) < 0.5)
+        let text = try #require(BrowserLayoutTestSupport.allTextFragments(pages).first { $0.rect.rawValue.width > 0.5 })
+        #expect(abs(text.rect.rawValue.minY - 200) < 1)
+    }
+
+    @Test("an inline picture's percentage height passes over the anonymous block text beside it makes")
+    func percentageHeightPastAnonymousBlock() async throws {
+        let pictures = try await Self.pictures(
+            "<div><img src='wide.png'/><p>after</p></div>", css: "div { height: 150px } img { height: 50% }")
+        let picture = try #require(pictures.first)
+        #expect(abs(picture.rect.height - 75) < 0.5)
+    }
+
+    @Test("a huge percentage height is clamped like any length, and scroll mode paints it")
+    func hugePercentageHeightIsClamped() throws {
+        let config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 800, rootFontSize: 17,
+                                         fontFamilies: [], textColor: .black, backgroundColor: .white)
+        let document = BrowserLayoutDocument(
+            html: "<html><body><div style='height:100px'><img style='display:block;width:100px;height:1e24%' src='wide.png'/></div></body></html>",
+            cssTexts: ["body { margin: 0 }"], config: config, imageLoader: { Self.image($0) })
+        let result = try document.makeLayout(containerSize: CGSize(width: 366, height: 800))
+        let scroll = BrowserScrollDocument.make(pipeline: result, contentWidth: 366, contentInsets: .zero)
+        let picture = try #require(scroll.displayList.items.compactMap { item -> DisplayImageItem? in
+            if case .image(let image) = item, !image.isBackgroundPaint { return image }
+            return nil
+        }.first)
+        #expect(picture.rect.rawValue.height == CSSLengthResolver.maximumLength)
+    }
+
     @Test("a border-box parent's padding is not part of the height a picture resolves against")
     func borderBoxParent() async throws {
         let pictures = try await Self.pictures(

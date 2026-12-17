@@ -545,8 +545,10 @@ enum BlockLayout {
                 + LogicalGeometry.blockAxisExtent(box.padding, mode: writingMode)
             : 0
         // Percentage heights stay auto: normal-flow layout has no definite
-        // containing-block height to resolve them against.
-        if case .percent = box.styleHeight {
+        // containing-block height to resolve them against. A horizontal block picture's
+        // height is the one `resolveReplacedSize` gave it, its clamps applied.
+        if box.isHorizontalReplacedBlock(writingMode) {
+        } else if case .percent = box.styleHeight {
         } else if let used = CSSLengthResolver.resolve(
             box.styleHeight,
             emBase: box.styleFontSize,
@@ -600,21 +602,13 @@ enum BlockLayout {
             viewportHeight: viewportHeight, viewportWidth: viewportWidth
         )
         let widthSpec = resolve(style.width, style: style, ctx: ctx)
-        // CSS percentage heights use a definite containing-block HEIGHT, never
-        // its inline width. Normal-flow BrowserLayout currently has no definite
-        // block-size input, so an unresolved percentage behaves as `auto`.
-        let heightSpec: CGFloat?
-        if case .percent(let fraction) = style.height {
-            heightSpec = containerHeight.map { fraction * $0 }
-        } else {
-            heightSpec = resolve(style.height, style: style, ctx: ctx)
-        }
+        let heightSpec = replacedBlockLength(style.height, style: style, rootFontSize: rootFontSize,
+                                             containerHeight: containerHeight,
+                                             viewportHeight: viewportHeight, viewportWidth: viewportWidth)
         let maxWidth = style.maxWidth.flatMap { resolve($0, style: style, ctx: ctx) }
-        let maxHeight = style.maxHeight.flatMap { length -> CGFloat? in
-            // Percentages resolve against the containing block's height when it is
-            // definite, as a percentage height does; otherwise none applies.
-            if case .percent(let fraction) = length { return containerHeight.map { fraction * $0 } }
-            return resolve(length, style: style, ctx: ctx)
+        let maxHeight = style.maxHeight.flatMap {
+            replacedBlockLength($0, style: style, rootFontSize: rootFontSize, containerHeight: containerHeight,
+                                viewportHeight: viewportHeight, viewportWidth: viewportWidth)
         }
 
         var w: CGFloat
@@ -636,15 +630,27 @@ enum BlockLayout {
         let horizontal = textWritingMode == .horizontal
         let keepsHeight = horizontal && heightSpec != nil && !style.heightIsPresentational
         let keepsWidth = horizontal && widthSpec != nil
-        if let maxW = maxWidth, w > maxW {
+        func clampWidth() {
+            guard let maxW = maxWidth, w > maxW else { return }
             let scale = maxW / w
             w = maxW
             if !keepsHeight { h *= scale }
         }
-        if let maxH = maxHeight, h > maxH {
+        func clampHeight() {
+            guard let maxH = maxHeight, h > maxH else { return }
             let scale = maxH / h
             h = maxH
             if !keepsWidth { w *= scale }
+        }
+        // The specified dimension is settled first and the auto one follows from it, as
+        // WebKit's `computeReplacedLogicalWidth` takes the height as clamped: a kept
+        // height's maximum applies before the width's.
+        if keepsHeight && !keepsWidth {
+            clampHeight()
+            clampWidth()
+        } else {
+            clampWidth()
+            clampHeight()
         }
         // The reader keeps a picture within the container's width: its defaults are
         // `img { max-width: 100% }`, and the clamp is that one.
@@ -654,6 +660,34 @@ enum BlockLayout {
             if !keepsHeight { h *= scale }
         }
         return CGSize(width: max(w, 0), height: max(h, 0))
+    }
+
+    /// A picture's height or maximum height: a percentage, alone or in `calc()`, resolves
+    /// against the containing block's height when it is definite and leaves the property
+    /// auto otherwise (CSS 2.1 §10.5). Clamped as every resolved length is.
+    private static func replacedBlockLength(
+        _ length: CSSLength, style: ComputedStyle, rootFontSize: CGFloat, containerHeight: CGFloat?,
+        viewportHeight: CGFloat?, viewportWidth: CGFloat?
+    ) -> CGFloat? {
+        let hasPercentage: Bool
+        switch length {
+        case .percent: hasPercentage = true
+        case .calc(let sum): hasPercentage = sum.percent != 0
+        default: hasPercentage = false
+        }
+        if hasPercentage && containerHeight == nil { return nil }
+        return CSSLengthResolver.resolve(length, emBase: style.fontSize, remBase: rootFontSize,
+                                         percentBase: containerHeight ?? 0,
+                                         viewportHeight: viewportHeight, viewportWidth: viewportWidth)
+    }
+
+    /// The block a percentage height inside `box` resolves against: anonymous blocks are
+    /// passed over (CSS 2.1 §9.2.1.1), so a picture keeps its containing block when text
+    /// beside it splits the content into anonymous boxes.
+    private static func percentageHeightBlock(_ box: BlockBox) -> BlockBox {
+        var block = box
+        while block.boxType == .anonymous, let parent = block.parentBox { block = parent }
+        return block
     }
 
     // MARK: - Sides resolution
@@ -892,7 +926,7 @@ enum BlockLayout {
         guard let attachment = box.imageAttachment else { return }
         if let containingBlock {
             box.imageContainingHeight = definiteContentHeight(
-                of: containingBlock, rootFontSize: rootFontSize, textWritingMode: textWritingMode,
+                of: percentageHeightBlock(containingBlock), rootFontSize: rootFontSize, textWritingMode: textWritingMode,
                 viewportHeight: viewportHeight, viewportWidth: viewportWidth)
         }
         var usedSize = resolveReplacedSize(
@@ -932,7 +966,7 @@ enum BlockLayout {
     ) -> [InlineRun] {
         guard runs.contains(where: { $0.atomic != nil }) else { return runs }
         let containerHeight = definiteContentHeight(
-            of: containingBlock, rootFontSize: rootFontSize, textWritingMode: textWritingMode,
+            of: percentageHeightBlock(containingBlock), rootFontSize: rootFontSize, textWritingMode: textWritingMode,
             viewportHeight: viewportHeight, viewportWidth: viewportWidth)
         return runs.map { run in
             guard let atomic = run.atomic else { return run }

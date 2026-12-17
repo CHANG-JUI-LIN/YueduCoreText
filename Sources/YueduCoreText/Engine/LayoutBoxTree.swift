@@ -433,5 +433,11 @@ extension BlockBox {
     var styleMinHeight: CSSLength? { style.minHeight }
     var styleParagraphSpacing: CGFloat { style.configParagraphSpacing }
     var styleBoxSizingBorderBox: Bool { style.boxSizingBorderBox }
+    /// A block-level picture in horizontal writing. A call, so `layOut` keeps no copy of
+    /// the attachment in its frame.
+    @inline(never)
+    func isHorizontalReplacedBlock(_ writingMode: ReaderWritingMode) -> Bool {
+        writingMode == .horizontal && imageAttachment != nil
+    }
     var styleObjectFit: CSSObjectFit { style.objectFit }
 }
