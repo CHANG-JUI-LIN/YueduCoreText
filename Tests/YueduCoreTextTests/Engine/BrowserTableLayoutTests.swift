@@ -240,13 +240,14 @@ struct BrowserTableLayoutTests {
     @MainActor
     @Test func baselineCellsKeepTheirRowInScrollMode() throws {
         let config = BrowserLayoutConfig(renderWidth: 320, renderHeight: 600, rootFontSize: 10)
-        let html = "<html><body style=\"margin:0;font-size:10px;line-height:1\">"
-            + "<div style=\"display:table\"><div style=\"display:table-row\">"
-            + "<div style=\"display:table-cell;font-size:30px\">BIG</div><div style=\"display:table-cell\">"
-            + (0..<5).map { "line \($0)" }.joined(separator: "<br/>") + "</div></div></div>"
-            + "<p style=\"margin:0\">aftermark</p>"
-            + (0..<300).map { "<p>\($0) " + String(repeating: "filler text ", count: 20) + "</p>" }.joined()
-            + "</body></html>"
+        let lines: String = (0..<5).map { "line \($0)" }.joined(separator: "<br/>")
+        let paragraph = String(repeating: "filler text ", count: 20)
+        let filler: String = (0..<300).map { "<p>\($0) \(paragraph)</p>" }.joined()
+        var html = "<html><body style=\"margin:0;font-size:10px;line-height:1\">"
+        html += "<div style=\"display:table\"><div style=\"display:table-row\">"
+        html += "<div style=\"display:table-cell;font-size:30px\">BIG</div><div style=\"display:table-cell\">"
+        html += lines + "</div></div></div>"
+        html += "<p style=\"margin:0\">aftermark</p>" + filler + "</body></html>"
         let input = HTMLLayoutDocument(html: html, configuration: config)
         let eager = try input.prepareContinuous(validateCapabilities: false).makeDocument()
         let expected = try #require(Self.rect(of: "aftermark", in: eager))

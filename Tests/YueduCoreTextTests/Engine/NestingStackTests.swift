@@ -10,12 +10,21 @@ import UIKit
 /// more (the box-tree builder took 57 KB a level until its style reads moved out of it); the
 /// CI toolchain's frames are about half as large again. These depths fit both. The test
 /// process dies when one stops fitting: the first thing to check is what grew
-/// `ComputedStyle`, `InlineRun`, `BlockLayout.layOut` or `InlineLayout.layoutLines`.
+/// `ComputedStyle`, `InlineRun`, `BlockLayout.layOut` or `InlineLayout.layoutLines`. A stored
+/// field added to `ComputedStyle` can grow every function that copies a run on the CI
+/// toolchain alone, though the style's size stays the same (0.35.0's `caption-side`):
+/// compare the frames of CI's own object files, not a local build's.
 struct NestingStackTests {
     @Test(arguments: [
         ("<div>", "</div>", 4),
         // Two boxes a level, and the line that holds each inline-block is laid out in between.
         ("<span style=\"display:inline-block\"><div>", "</div></span>", 2),
+        // A table in a cell, as deep as admission takes them (`TableSupport.maximumTableNesting`):
+        // a table and a cell a level, and the table's own layout in between.
+        ("<table><tr><td>", "</td></tr></table>", 2),
+        // An inline-table with rows in a cell, laid out from its line.
+        ("<table><tr><td><span style=\"display:inline-table\"><span style=\"display:table-row\">"
+            + "<span style=\"display:table-cell\">", "</span></span></span></td></tr></table>", 1),
     ])
     func nestedBlocksFitASecondaryThreadsStack(open: String, close: String, depth: Int) {
         let html = "<html><body>" + String(repeating: open, count: depth) + "<p>x</p>"
