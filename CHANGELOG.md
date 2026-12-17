@@ -2,6 +2,24 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.37.0] - 2026-12-18
+
+### Added
+
+- A picture's percentage height and percentage `max-height`, alone or in `calc()`, resolve against its containing block's height when that height is a length (CSS 2.1 §10.5), as a cover page's `img { height: 100% }` inside a `98vh` block has it; an anonymous block that text beside the picture makes is passed over. Elsewhere they stay auto, as before, and the result is clamped as every length is.
+- `object-fit` (`fill`, `contain`, `cover`, `none`, `scale-down`) paints a picture inside its box, centred (CSS Images 3 §5.5; no `object-position`), in paged and scroll layout alike: `DisplayImageItem.tiling` carries the picture's tile and its box as the clip. A page fit keeps a fitted picture's box width and clamps only its height. Horizontal writing only: a vertical chapter's pictures fill their boxes.
+
+### Changed
+
+- A height from CSS stays when `max-width` or the container's width clamps a picture's width, and a specified width stays when `max-height` clamps its height (CSS 2.1 §10.4): the picture fills its box as `object-fit` says, stretched by default, as WebKit draws it. With only a height kept, its maximum applies first and the width follows from it. A height from an HTML attribute still scales with a clamped width, as the reader's `img { height: auto }` has it, and every height in vertical writing does. A block picture's box is as tall as the picture its clamps leave.
+
+### Fixed
+
+- Scroll mode (`BrowserViewportSession`, which `BrowserViewportLayoutOwner` runs) resolves heights and widths in `vh` and `vw` against its column, as a page resolves them against itself. They fell back to auto there, so a cover's `98vh` box kept its picture's ratio in scroll mode.
+- A block's `min-height` in `vh` or `vw` resolves as its `height` does, on a page and in scroll mode; it was ignored. Horizontal writing only: a vertical chapter lays out transposed, and its viewport units in a minimum stay unresolved.
+- Scroll mode estimates a picture's line it has not laid out yet at the picture's height, pictures side by side counting once, so a first window inside a tall picture's box draws the picture instead of nothing.
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 4): in the app's test book of picture heights, a publisher's cover page and title page go from 70.5 to 100.0, the five `object-fit` values from 79.8 to 96.7 and kept heights from 91.9 to 97.3. In the app's 36-book corpus, the five cover pages written this way go from 58.9–77.1 to 99.7–100.0; the other 562 chapters score as before, and every chapter stays on the engine.
+
 ## [0.36.0] - 2026-12-18
 
 ### Added
