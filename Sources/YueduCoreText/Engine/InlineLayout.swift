@@ -603,21 +603,7 @@ enum InlineLayout {
                     let sumOthers = lineRuns.dropLast().reduce(CGFloat(0)) { $0 + $1.width }
                     clampedWidth = max(0, usedWidth - sumOthers)
                 }
-                lineRuns[lineRuns.count - 1] = LineRun(
-                    sourceRange: last.sourceRange,
-                    shapedRange: last.shapedRange,
-                    x: last.x,
-                    width: clampedWidth,
-                    style: last.style, font: last.font,
-                    nodeID: last.nodeID,
-                    linkTarget: last.linkTarget,
-                    atomic: last.atomic,
-                    ruby: last.ruby,
-                    combined: last.combined,
-                    inlineBlock: last.inlineBlock
-                )
-                lineRuns[lineRuns.count - 1].inlineDecorations = last.inlineDecorations
-                lineRuns[lineRuns.count - 1].generatedText = last.generatedText
+                lineRuns[lineRuns.count - 1].width = clampedWidth
             }
 
             // Collapsible spaces at a line's start are removed, and those at its
@@ -932,17 +918,42 @@ enum InlineLayout {
         return removed
     }
 
+    /// What the whitespace trims read of a run. A `LineRun` is kilobytes, which an
+    /// unoptimized build copies at each read and, on CI's toolchain (Xcode 16.4), keeps
+    /// apart on the stack: the trims took 150 KB each that way, below the line making on
+    /// the deepest path of every paragraph, and two tables in one another overflowed
+    /// `NestingStackTests`. The trims read these few words and change runs in place.
+    private struct TrimFacts {
+        let sourceRange: NSRange
+        let shapedRange: NSRange?
+        let width: CGFloat
+        let isDecorationEdge: Bool
+        let isAtomicUnit: Bool
+        /// `white-space` collapses spaces: `normal`, `nowrap` or `pre-line`.
+        let collapsesSpaces: Bool
+        let font: PlatformFont
+    }
+
+    @inline(never)
+    private static func trimFacts(_ runs: [LineRun], _ index: Int) -> TrimFacts {
+        let run = runs[index]
+        let mode = run.style.whiteSpace
+        return TrimFacts(sourceRange: run.sourceRange, shapedRange: run.shapedRange, width: run.width,
+                         isDecorationEdge: run.isDecorationEdge, isAtomicUnit: run.isAtomicUnit,
+                         collapsesSpaces: mode == .normal || mode == .nowrap || mode == .preLine,
+                         font: run.font)
+    }
+
     private static func trimLeadingWhitespace(from runs: inout [LineRun], edges: inout [(index: Int, removedBeforeIt: CGFloat)],
                                               line: CTLine, sourceText: String) -> CGFloat {
         let ns = sourceText as NSString
         var removed: CGFloat = 0
         var next = 0
         while next < runs.count {
-            var first = runs[next]
+            let first = trimFacts(runs, next)
             if first.isDecorationEdge { edges.append((next, removed)); next += 1; continue }
             if first.isAtomicUnit { return removed }
-            let mode = first.style.whiteSpace
-            guard mode == .normal || mode == .nowrap || mode == .preLine else { return removed }
+            guard first.collapsesSpaces else { return removed }
             guard first.sourceRange.location >= 0,
                   first.sourceRange.location + first.sourceRange.length <= ns.length else { return removed }
             var advance = 0
@@ -959,25 +970,8 @@ enum InlineLayout {
                 let spaceLine = CTLineCreateWithAttributedString(space)
                 return CTLineGetTypographicBounds(spaceLine, nil, nil, nil)
             }()
-            let newLength = first.sourceRange.length - advance
-            if newLength > 0 {
-                first = LineRun(
-                    sourceRange: NSRange(location: first.sourceRange.location + advance, length: newLength),
-                    shapedRange: first.shapedRange.map {
-                        NSRange(location: $0.location + advance, length: max(0, $0.length - advance))
-                    },
-                    x: first.x + spaceWidth,
-                    width: first.width - spaceWidth,
-                    style: first.style, font: first.font,
-                    nodeID: first.nodeID,
-                    linkTarget: first.linkTarget,
-                    atomic: first.atomic,
-                    ruby: first.ruby,
-                    combined: first.combined,
-                    inlineBlock: first.inlineBlock
-                )
-                first.inlineDecorations = runs[next].inlineDecorations
-                runs[next] = first
+            if first.sourceRange.length - advance > 0 {
+                runs[next].dropLeading(advance, advance: spaceWidth)
                 return removed + spaceWidth
             }
             // The first run was entirely whitespace: drop it and re-check.
@@ -1005,12 +999,11 @@ enum InlineLayout {
         var index = runs.count - 1
         func isForcedBreak(_ c: unichar) -> Bool { [10, 13, 0x2028, 0x2029].contains(Int(c)) }
         while index >= 0 {
-            let run = runs[index]
+            let run = trimFacts(runs, index)
             if run.isDecorationEdge {
                 after.append((index, removed)); sawEdge = true; index -= 1; continue
             }
-            let mode = run.style.whiteSpace
-            guard !run.isAtomicUnit, mode == .normal || mode == .nowrap || mode == .preLine,
+            guard !run.isAtomicUnit, run.collapsesSpaces,
                   run.sourceRange.location >= 0, NSMaxRange(run.sourceRange) <= ns.length else { break }
             let range = run.sourceRange
             if range.length > 0, run.width == 0,
@@ -1033,21 +1026,7 @@ enum InlineLayout {
                 index -= 1
                 continue
             }
-            var trimmed = LineRun(
-                sourceRange: NSRange(location: range.location, length: start),
-                shapedRange: run.shapedRange.map { NSRange(location: $0.location, length: max(0, $0.length - count)) },
-                x: run.x, width: run.width - advance,
-                style: run.style, font: run.font,
-                nodeID: run.nodeID,
-                linkTarget: run.linkTarget,
-                atomic: run.atomic,
-                ruby: run.ruby,
-                combined: run.combined,
-                inlineBlock: run.inlineBlock
-            )
-            trimmed.inlineDecorations = run.inlineDecorations
-            trimmed.generatedText = run.generatedText
-            runs[index] = trimmed
+            runs[index].dropTrailing(count, advance: advance)
             removed += advance
             break
         }
@@ -1085,9 +1064,9 @@ enum InlineLayout {
 
     /// Removes trailing whitespace from the last run of a line for collapsing whitespace modes.
     private static func trimLineTrailingWhitespace(from runs: inout [LineRun], sourceText: String) {
-        guard var last = runs.last, !last.isAtomicUnit else { return }
-        let mode = last.style.whiteSpace
-        guard mode == .normal || mode == .nowrap || mode == .preLine else { return }
+        guard !runs.isEmpty else { return }
+        let last = trimFacts(runs, runs.count - 1)
+        guard !last.isAtomicUnit, last.collapsesSpaces else { return }
         let ns = sourceText as NSString
         guard last.sourceRange.location >= 0,
               last.sourceRange.location + last.sourceRange.length <= ns.length else { return }
@@ -1097,23 +1076,8 @@ enum InlineLayout {
             if c == 0x20 || c == 0x09 { tail += 1 } else { break }
         }
         guard tail > 0 else { return }
-        let newLength = last.sourceRange.length - tail
-        if newLength > 0 {
-            last = LineRun(
-                sourceRange: NSRange(location: last.sourceRange.location, length: newLength),
-                shapedRange: last.shapedRange.map {
-                    NSRange(location: $0.location, length: max(0, $0.length - tail))
-                },
-                x: last.x, width: last.width, style: last.style, font: last.font,
-                nodeID: last.nodeID,
-                linkTarget: last.linkTarget,
-                atomic: last.atomic,
-                ruby: last.ruby,
-                combined: last.combined,
-                inlineBlock: last.inlineBlock
-            )
-            last.inlineDecorations = runs[runs.count - 1].inlineDecorations
-            runs[runs.count - 1] = last
+        if last.sourceRange.length - tail > 0 {
+            runs[runs.count - 1].dropTrailing(tail, advance: 0)
         } else {
             runs.removeLast()
         }

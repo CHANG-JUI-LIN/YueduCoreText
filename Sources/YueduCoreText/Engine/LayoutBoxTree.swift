@@ -67,10 +67,10 @@ struct InlineLineDecoration {
 }
 
 struct LineRun {
-    let sourceRange: NSRange
-    let shapedRange: NSRange?
+    var sourceRange: NSRange
+    var shapedRange: NSRange?
     var x: CGFloat                    // left edge of the run within the line's content box
-    let width: CGFloat
+    var width: CGFloat
     let style: ComputedStyle
     let font: PlatformFont
     let nodeID: Int
@@ -122,6 +122,24 @@ struct LineRun {
 
     /// One unbreakable unit on its line rather than a slice of shaped text.
     var isAtomicUnit: Bool { atomic != nil || ruby != nil || combined != nil || inlineBlock != nil }
+
+    /// Leaves out the first `count` characters of the run's text, `advance` wide.
+    /// In place, where a run built anew copies all of it (`InlineLayout.TrimFacts`).
+    mutating func dropLeading(_ count: Int, advance: CGFloat) {
+        sourceRange = NSRange(location: sourceRange.location + count, length: sourceRange.length - count)
+        shapedRange = shapedRange.map { NSRange(location: $0.location + count, length: max(0, $0.length - count)) }
+            ?? sourceRange
+        x += advance
+        width -= advance
+    }
+
+    /// Leaves out the last `count` characters of the run's text, `advance` wide.
+    mutating func dropTrailing(_ count: Int, advance: CGFloat) {
+        sourceRange = NSRange(location: sourceRange.location, length: sourceRange.length - count)
+        shapedRange = shapedRange.map { NSRange(location: $0.location, length: max(0, $0.length - count)) }
+            ?? sourceRange
+        width -= advance
+    }
 }
 
 struct LayoutLine {
