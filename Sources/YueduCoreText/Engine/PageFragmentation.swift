@@ -399,6 +399,9 @@ struct PageWalker {
         /// The line box an inline image sits on, or the block image's own line.
         var lineSerial: Int? = nil
         var rotation: PaintTransform? = nil
+        /// How the picture fills its box: where `placeImage` paints it, and how a page fit
+        /// may change the box.
+        var objectFit: CSSObjectFit = .fill
     }
 
     private struct BoxFrame {
@@ -996,7 +999,8 @@ struct PageWalker {
                     rect: rect,
                     alt: nil,
                     lineSerial: serial,
-                    rotation: frame.rotation
+                    rotation: frame.rotation,
+                    objectFit: frame.box.styleObjectFit
                 ))
             }
             if stack[index].lineIndex < stack[index].box.lines.count {
@@ -1166,7 +1170,8 @@ struct PageWalker {
                             alt: nil,
                             trailingLineExtent: endsLine ? max(0, lineBottom - rect.maxY) : 0,
                             lineSerial: currentLineSerial,
-                            rotation: frame.rotation
+                            rotation: frame.rotation,
+                            objectFit: run.styleObjectFit
                         ))
                     }
                     let rect = DocumentRect(rawValue: CGRect(
@@ -1982,6 +1987,8 @@ struct PageWalker {
                 documentRect: step.rect,
                 alt: step.alt
             )
+            fragment.tiling = ObjectFit.tiling(step.objectFit, natural: step.image?.size ?? .zero,
+                                               box: fragment.rect.rawValue, writingMode: step.writingMode)
             fragment.paintTransform = pageTransform(step.rotation, displacementY: 0, pageIndex: 0)
             appendToCurrentPage(.image(fragment), lineSerial: step.lineSerial)
             return nil
@@ -2018,13 +2025,12 @@ struct PageWalker {
             flowShift += adjustedDocY - shiftedY
             adjustedDocRect.origin.y = adjustedDocY
         } else if step.rect.height > pageHeight || step.rect.width > contentWidth {
-            // Case 3: scale to fit the full page content area, aspect preserved.
-            let scale = min(
-                contentWidth / step.rect.width,
-                pageHeight / step.rect.height
-            )
-            let newW = max(1, step.rect.width * scale)
-            let newH = max(1, step.rect.height * scale)
+            // Case 3: scale to fit the full page content area, aspect preserved
+            // (a picture that does not fill its box: each side clamped).
+            let fitted = ObjectFit.fitted(step.rect.size, width: contentWidth, height: pageHeight,
+                                          keepsRatio: step.objectFit == .fill)
+            let newW = fitted.width
+            let newH = fitted.height
             // Block layout reserved the UNSCALED height; the page consumes only
             // `newH`. Pull the following content up by the difference, or the
             // leftover band becomes an empty page.
@@ -2062,11 +2068,11 @@ struct PageWalker {
         if startsBlankPage {
             // Case 4: what is left of the page once a margin adjoining the break is gone.
             let room = CGFloat(target + 1) * pageHeight - adjustedDocRect.minY
-            let scale = min(1, contentWidth / step.rect.width, room / step.rect.height)
-            if scale < 1 {
-                let newH = max(1, step.rect.height * scale)
-                flowShift -= step.rect.height - newH
-                adjustedDocRect.size = CGSize(width: max(1, step.rect.width * scale), height: newH)
+            if step.rect.width > contentWidth || step.rect.height > room {
+                let fitted = ObjectFit.fitted(step.rect.size, width: contentWidth, height: room,
+                                              keepsRatio: step.objectFit == .fill)
+                flowShift -= step.rect.height - fitted.height
+                adjustedDocRect.size = fitted
             }
         }
         // The band of the image's line box below the image (parent strut
@@ -2092,6 +2098,8 @@ struct PageWalker {
             documentRect: step.rect,
             alt: step.alt
         )
+        fragment.tiling = ObjectFit.tiling(step.objectFit, natural: step.image?.size ?? .zero,
+                                           box: canvas.rawValue, writingMode: step.writingMode)
         fragment.paintTransform = pageTransform(
             step.rotation,
             displacementY: adjustedDocRect.minY - step.rect.minY,

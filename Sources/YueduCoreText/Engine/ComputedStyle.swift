@@ -183,6 +183,11 @@ enum CSSBorderCollapse: Equatable {
     case separate, collapse
 }
 
+/// CSS Images 3 `object-fit`: how a picture's content fills its box. Not inherited.
+enum CSSObjectFit: Equatable {
+    case fill, contain, cover, none, scaleDown
+}
+
 /// CSS Lists 3 `list-style-type`. Inherited; initial `disc`.
 enum CSSListStyleType: Equatable {
     case none
@@ -308,6 +313,7 @@ struct Positioning: Equatable {
     var zIndex: Int? = nil
     var boxSizingBorderBox = false
     var captionSideBottom = false
+    var objectFit: CSSObjectFit = .fill
 }
 
 struct ComputedStyle: Equatable {
@@ -320,8 +326,8 @@ struct ComputedStyle: Equatable {
     /// browser renders those as ordinary blocks. Anything that dispatches on the
     /// CLASS NAME instead of this computed value floats 89% of them wrongly.
     var cssFloat: CSSFloat = .none
-    /// `position`, the four insets, `z-index`, `box-sizing` and `caption-side`: almost no
-    /// element declares one, so they are kept out of line (an empty array is one word). The
+    /// `position`, the four insets, `z-index`, `box-sizing`, `caption-side` and `object-fit`:
+    /// almost no element declares one, so they are kept out of line (an empty array is one word). The
     /// style is copied by value throughout layout, deep in recursion on 512 KB stacks, and
     /// every stored field is paid for in each of those copies: `caption-side` stored here
     /// grew each function that copies an inline run by a kilobyte in CI's unoptimized build
@@ -375,6 +381,11 @@ struct ComputedStyle: Equatable {
     var boxSizingBorderBox: Bool {
         get { positioning.boxSizingBorderBox }
         set { positioning.boxSizingBorderBox = newValue }
+    }
+    /// `object-fit` (CSS Images 3 §5.5). Not inherited. Out of line (`positioningStorage`).
+    var objectFit: CSSObjectFit {
+        get { positioning.objectFit }
+        set { positioning.objectFit = newValue }
     }
     /// Out of the flow at a place of its own (CSS 2.1 §9.6).
     var isAbsolutelyPositioned: Bool { position == .absolute }

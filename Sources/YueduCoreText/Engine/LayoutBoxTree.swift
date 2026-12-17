@@ -125,6 +125,10 @@ struct LineRun {
 
     /// Leaves out the first `count` characters of the run's text, `advance` wide.
     /// In place, where a run built anew copies all of it (`InlineLayout.TrimFacts`).
+    /// `object-fit`, read in a function of its own: an unoptimized build copies the
+    /// whole style into the frame of whatever function reads `style.` directly.
+    var styleObjectFit: CSSObjectFit { style.objectFit }
+
     mutating func dropLeading(_ count: Int, advance: CGFloat) {
         sourceRange = NSRange(location: sourceRange.location + count, length: sourceRange.length - count)
         shapedRange = shapedRange.map { NSRange(location: $0.location + count, length: max(0, $0.length - count)) }
@@ -189,6 +193,10 @@ final class BlockBox {
     var imageAttachment: AtomicInline? = nil
     /// That image's one U+FFFC in the chapter's source text, as an inline image's run has.
     var imageSourceRange = NSRange(location: 0, length: 0)
+    /// The containing block's definite height that image's percentage height resolves
+    /// against (`BlockLayout.definiteContentHeight`), kept from when its parent sized it:
+    /// the image sizes itself again when it is laid out, without its parent at hand.
+    var imageContainingHeight: CGFloat? = nil
     /// Border-box rect in PARENT content-local coordinates (Phase 2C contract).
     var frame: ParentLocalRect = .zero
     var contentSize = CGSize.zero
@@ -425,4 +433,5 @@ extension BlockBox {
     var styleMinHeight: CSSLength? { style.minHeight }
     var styleParagraphSpacing: CGFloat { style.configParagraphSpacing }
     var styleBoxSizingBorderBox: Bool { style.boxSizingBorderBox }
+    var styleObjectFit: CSSObjectFit { style.objectFit }
 }

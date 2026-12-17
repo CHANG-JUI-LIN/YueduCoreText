@@ -172,7 +172,8 @@ enum BlockLayout {
                     fragmentHeight: nil, viewportHeight: viewportHeight,
                     textWritingMode: textWritingMode ?? writingMode) : nil,
                 viewportHeight: viewportHeight,
-                viewportWidth: viewportWidth
+                viewportWidth: viewportWidth,
+                containingBlock: box
             )
             let childSides = resolveSides(
                 child,
@@ -419,6 +420,7 @@ enum BlockLayout {
             // authoritative used value.
             box.inlineRuns = resolveInlineReplacedSizes(
                 box.inlineRuns,
+                in: box,
                 containingInlineSize: box.contentSize.width,
                 rootFontSize: rootFontSize,
                 textWritingMode: textWritingMode ?? writingMode,
@@ -575,6 +577,11 @@ enum BlockLayout {
     /// Resolves the used size of a replaced element against the containing block.
     /// Preserves aspect ratio when exactly one dimension is specified; clamps to
     /// `max-width`; `max-width: 100%` (the common EPUB rule) clamps to the container.
+    /// A clamp to `max-width` or `max-height` scales the other dimension only when that
+    /// one is auto (CSS 2.1 §10.4): a specified height stays when the width is clamped,
+    /// and `object-fit` decides how the picture fills the box. `containerHeight` is the
+    /// containing block's height when it is definite (`definiteContentHeight`), what a
+    /// percentage height or maximum height resolves against.
     static func resolveReplacedSize(
         intrinsic: CGSize,
         style: ComputedStyle,
@@ -600,9 +607,9 @@ enum BlockLayout {
         }
         let maxWidth = style.maxWidth.flatMap { resolve($0, style: style, ctx: ctx) }
         let maxHeight = style.maxHeight.flatMap { length -> CGFloat? in
-            // Percentages resolve against the containing block's height, which
-            // normal-flow layout has no definite input for — same as height.
-            if case .percent = length { return nil }
+            // Percentages resolve against the containing block's height when it is
+            // definite, as a percentage height does; otherwise none applies.
+            if case .percent(let fraction) = length { return containerHeight.map { fraction * $0 } }
             return resolve(length, style: style, ctx: ctx)
         }
 
@@ -625,18 +632,20 @@ enum BlockLayout {
         if let maxW = maxWidth, w > maxW {
             let scale = maxW / w
             w = maxW
-            h *= scale
+            if heightSpec == nil { h *= scale }
         }
         if let maxH = maxHeight, h > maxH {
             let scale = maxH / h
             h = maxH
-            w *= scale
+            if widthSpec == nil { w *= scale }
         }
-        // Clamping to container width if intrinsically larger: CSS standard behavior.
+        // The reader keeps a picture within the container's width, as `max-width: 100%`
+        // would. A specified height stays only when `object-fit` paints the picture
+        // inside the box: a filled box keeps its shape rather than squash the picture.
         if containerWidth > 0 && w > containerWidth {
             let scale = containerWidth / w
             w = containerWidth
-            h *= scale
+            if heightSpec == nil || style.objectFit == .fill { h *= scale }
         }
         return CGSize(width: max(w, 0), height: max(h, 0))
     }
@@ -768,6 +777,36 @@ enum BlockLayout {
         LogicalFlow.size(image.size, mode: textWritingMode)
     }
 
+    /// The height of `box`'s content box when it is known before its content is laid
+    /// out (CSS 2.1 §10.5): its `height` is a length — not a percentage, which this
+    /// engine leaves auto for a block, and not auto. What a picture inside it resolves
+    /// a percentage height or maximum height against: a cover page's
+    /// `<div style="height: 98vh"><img style="height: 100%"></div>`. Matches the
+    /// height `layOut` gives the box once its content is in (the box's minimum
+    /// height included). Horizontal writing only: a vertical chapter's pictures keep
+    /// their percentage heights auto.
+    @inline(never)
+    static func definiteContentHeight(
+        of box: BlockBox, rootFontSize: CGFloat, textWritingMode: ReaderWritingMode,
+        viewportHeight: CGFloat?, viewportWidth: CGFloat?
+    ) -> CGFloat? {
+        guard textWritingMode == .horizontal else { return nil }
+        if case .percent = box.styleHeight { return nil }
+        guard let used = CSSLengthResolver.resolve(
+            box.styleHeight, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0,
+            viewportHeight: viewportHeight, viewportWidth: viewportWidth) else { return nil }
+        let extras: CGFloat = box.styleBoxSizingBorderBox
+            ? box.borders.top + box.borders.bottom + box.padding.top + box.padding.bottom : 0
+        var height = max(0, used - extras)
+        if let minimum = box.styleMinHeight, case .percent = minimum {
+        } else if let minimum = box.styleMinHeight,
+                  let usedMinimum = CSSLengthResolver.resolve(minimum, emBase: box.styleFontSize,
+                                                              remBase: rootFontSize, percentBase: 0) {
+            height = max(height, usedMinimum - extras)
+        }
+        return height
+    }
+
     /// Lays out an absolutely positioned child of `box` and places it (horizontal writing).
     /// A function of its own, not a branch of `layOut`: every local here would otherwise
     /// widen the frame of a function that recurses once per level of nesting, on threads
@@ -834,7 +873,8 @@ enum BlockLayout {
         textWritingMode: ReaderWritingMode,
         continuousPictureBlockLimit: CGFloat? = nil,
         viewportHeight: CGFloat? = nil,
-        viewportWidth: CGFloat? = nil
+        viewportWidth: CGFloat? = nil,
+        containingBlock: BlockBox? = nil
     ) {
         // A table with captions: its width, decided in this containing block
         // too, is what its margins are resolved against.
@@ -844,11 +884,17 @@ enum BlockLayout {
             return
         }
         guard let attachment = box.imageAttachment else { return }
+        if let containingBlock {
+            box.imageContainingHeight = definiteContentHeight(
+                of: containingBlock, rootFontSize: rootFontSize, textWritingMode: textWritingMode,
+                viewportHeight: viewportHeight, viewportWidth: viewportWidth)
+        }
         var usedSize = resolveReplacedSize(
             intrinsic: intrinsicSize(of: attachment.image, textWritingMode: textWritingMode),
             style: box.style,
             containerWidth: containingInlineSize,
             rootFontSize: rootFontSize,
+            containerHeight: box.imageContainingHeight,
             viewportHeight: viewportHeight,
             viewportWidth: viewportWidth
         )
@@ -869,6 +915,7 @@ enum BlockLayout {
 
     private static func resolveInlineReplacedSizes(
         _ runs: [InlineRun],
+        in containingBlock: BlockBox,
         containingInlineSize: CGFloat,
         rootFontSize: CGFloat,
         textWritingMode: ReaderWritingMode,
@@ -876,13 +923,18 @@ enum BlockLayout {
         viewportHeight: CGFloat? = nil,
         viewportWidth: CGFloat? = nil
     ) -> [InlineRun] {
-        runs.map { run in
+        guard runs.contains(where: { $0.atomic != nil }) else { return runs }
+        let containerHeight = definiteContentHeight(
+            of: containingBlock, rootFontSize: rootFontSize, textWritingMode: textWritingMode,
+            viewportHeight: viewportHeight, viewportWidth: viewportWidth)
+        return runs.map { run in
             guard let atomic = run.atomic else { return run }
             var usedSize = resolveReplacedSize(
                 intrinsic: intrinsicSize(of: atomic.image, textWritingMode: textWritingMode),
                 style: run.style,
                 containerWidth: containingInlineSize,
                 rootFontSize: rootFontSize,
+                containerHeight: containerHeight,
                 viewportHeight: viewportHeight,
                 viewportWidth: viewportWidth
             )
@@ -891,8 +943,8 @@ enum BlockLayout {
             // the used size, and a later shrink would leave them stale.
             if let limit = pictureBlockLimit(fragmentHeight: fragmentHeight, viewportHeight: viewportHeight,
                                              textWritingMode: textWritingMode), usedSize.height > limit {
-                let scale = limit / usedSize.height
-                usedSize = CGSize(width: max(1, usedSize.width * scale), height: limit)
+                usedSize = ObjectFit.fitted(usedSize, width: usedSize.width, height: limit,
+                                            keepsRatio: run.style.objectFit == .fill)
             }
             let descent = textWritingMode == .horizontal ? 0 : usedSize.height / 2
             guard usedSize != atomic.usedSize || descent != atomic.descent else { return run }

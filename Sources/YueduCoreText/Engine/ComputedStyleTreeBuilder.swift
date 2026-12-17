@@ -922,6 +922,21 @@ enum ComputedStylePropertyApplier {
         }
     }
 
+    /// `object-fit`, kept out of `apply` as `applyCaptionSide` is. Not inherited:
+    /// `inherit` takes the parent's.
+    @inline(never)
+    fileprivate static func applyObjectFit(_ value: String, to style: inout ComputedStyle, ctx: ApplyContext) {
+        switch value {
+        case "fill", "initial", "unset": style.objectFit = .fill
+        case "contain": style.objectFit = .contain
+        case "cover": style.objectFit = .cover
+        case "none": style.objectFit = .none
+        case "scale-down": style.objectFit = .scaleDown
+        case "inherit": style.objectFit = ctx.parent.objectFit
+        default: break
+        }
+    }
+
     fileprivate static func apply(key: String, value raw: String, to style: inout ComputedStyle, ctx: ApplyContext) {
         // CSS keywords are case-insensitive, so the folded value drives every
         // keyword comparison below. A `url()` payload is NOT a keyword — it is a
@@ -1130,6 +1145,8 @@ enum ComputedStylePropertyApplier {
             }
         case "caption-side":
             applyCaptionSide(value, to: &style, ctx: ctx)
+        case "object-fit":
+            applyObjectFit(value, to: &style, ctx: ctx)
         case "border-collapse":
             switch value {
             case "collapse": style.borderCollapse = .collapse
