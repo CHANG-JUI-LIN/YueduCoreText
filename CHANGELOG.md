@@ -2,6 +2,27 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.35.0] - 2026-12-17
+
+### Added
+
+- Captions (`<caption>`, `display: table-caption`) are laid out above or below their table by `caption-side`, at the table's width, inside an anonymous wrapper that takes the table's margins; the table box keeps its border, padding and background. A table is at least as wide as its captions' longest unbreakable piece, the extra going to its content-sized columns by their content (WebKit `RenderTable::computePreferredLogicalWidths`). `caption-side` is inherited.
+- Column elements (`<col>`, `<colgroup>`, `display: table-column` and `table-column-group`): `span` counts columns, a `width` sizes its column's cells, never narrower than a word they cannot break, and a column's and its group's backgrounds paint under its cells.
+- Cells spanning rows (`rowspan`). A span ends with its row group; `rowspan="0"` is 1, as WebKit takes it. A cell taller than its rows makes the last of them taller (webkit.org/b/52185); cells are aligned once in their rows' final height. A row whose only cell spans has no height of its own. Rows tied by a span page as one band: moved whole when they fit a page, walked side by side when taller. A spanning cell shows its first row's background; collapsed borders find a spanning cell's neighbours by the rows it covers.
+
+### Changed
+
+- A table's text is built in the order its parts are drawn: top captions, header groups, bodies and bare rows, footer groups, bottom captions. A footer group or bottom caption written first had its text on the table's last page ahead of every page before it.
+- A page starts at its first source at or after where the page before it starts, in `BrowserPageGeometry.buildPageRanges` and in a session alike: a spanning cell aligned to the bottom of a band crossing a page break draws its earlier text on the later page. A page holding only such text starts where the page before does.
+- colspan is 1 to 1000, as HTML and WebKit cap it. A table whose cells cover more than a million row slots together, or reach more than a hundred thousand columns, keeps the chapter off the engine (`TableSupport.maximumCoveredRowSlots`, `maximumColumns`).
+
+### Fixed
+
+- Row and row-group backgrounds paint under each cell, as WebKit paints them (`RenderTableSection::paintCell`): the spacing between cells shows only the table's background, and a later row's background no longer covers a cell spanning into it.
+- An auto-width table with a percentage column is as wide as WebKit makes it: the column holding its content is its share, and the other columns fit in what the percentages leave.
+- A cell's own width in an earlier row no longer keeps a later row's content out of its column's width. A cell's height under `box-sizing: border-box` is its border box. A table's `max-width` and `min-width` are applied before its captions take its width.
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 4, which pairs text drawn in another order than the reference's): chapter 43 of 洪武大帝 goes from 67.2 to 88.4 and Georgia from 97.7 to 98.5, two other chapters of the app's 36-book corpus gain less than 0.1, no chapter scores lower, and all 567 stay on the engine. Test books: S025's columns go from 71.3 to 100.0, its captions from 24.7 to 99.9, its row spans from 35.1 to 99.9 and its collapsed and striped row spans from 36.1 to 94.5, and S006's table from 36.6 to 85.9, all but the columns laid out by the app's own paginator before. In the corpus laid out as three page shapes (41,523 layouts), the release against 0.34.0 leaves 41,503 unchanged, moves content within the same pages in 17 and a page start in one (洪武大帝 chapter 43); no page count changes, and two layouts keep their missing-picture failure under another picture's name.
+
 ## [0.34.0] - 2026-12-16
 
 ### Added
