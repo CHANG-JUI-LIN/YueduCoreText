@@ -605,7 +605,12 @@ enum BlockLayout {
         let heightSpec = replacedBlockLength(style.height, style: style, rootFontSize: rootFontSize,
                                              containerHeight: containerHeight,
                                              viewportHeight: viewportHeight, viewportWidth: viewportWidth)
-        let maxWidth = style.maxWidth.flatMap { resolve($0, style: style, ctx: ctx) }
+        // The reader keeps a picture within the container's width: its defaults are
+        // `img { max-width: 100% }`, and the container's width is that maximum, applied
+        // with the author's in one clamp before the height's.
+        let authorMaxWidth = style.maxWidth.flatMap { resolve($0, style: style, ctx: ctx) }
+        let maxWidth: CGFloat? = containerWidth > 0 ? min(authorMaxWidth ?? containerWidth, containerWidth)
+            : authorMaxWidth
         let maxHeight = style.maxHeight.flatMap {
             replacedBlockLength($0, style: style, rootFontSize: rootFontSize, containerHeight: containerHeight,
                                 viewportHeight: viewportHeight, viewportWidth: viewportWidth)
@@ -651,13 +656,6 @@ enum BlockLayout {
         } else {
             clampWidth()
             clampHeight()
-        }
-        // The reader keeps a picture within the container's width: its defaults are
-        // `img { max-width: 100% }`, and the clamp is that one.
-        if containerWidth > 0 && w > containerWidth {
-            let scale = containerWidth / w
-            w = containerWidth
-            if !keepsHeight { h *= scale }
         }
         return CGSize(width: max(w, 0), height: max(h, 0))
     }

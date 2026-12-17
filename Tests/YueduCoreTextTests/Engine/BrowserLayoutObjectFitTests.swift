@@ -202,6 +202,16 @@ struct BrowserLayoutObjectFitTests {
         #expect(abs(clamped.rect.height - 150) < 0.5 && abs(clamped.rect.width - 200) < 0.5)
     }
 
+    @Test("the container's width clamps a kept width before max-height, and the height follows it")
+    func containerWidthClampsBeforeMaxHeight() async throws {
+        let pictures = try await Self.pictures(
+            "<p><img src='wide.png'/></p>", css: "p { margin: 0 } img { width: 600px; max-height: 250px }")
+        let picture = try #require(pictures.first)
+        // 600 wide is clamped to the 350 the body leaves; the height from the ratio, 233.3, is
+        // under 250.
+        #expect(abs(picture.rect.width - 350) < 0.5 && abs(picture.rect.height - 350 / 1.5) < 0.5)
+    }
+
     @Test("a block picture's box is as tall as the picture its percentage maximum leaves")
     func blockPictureBoxFollowsClamp() async throws {
         let (pages, _) = try await BrowserLayoutTestSupport.layout(
