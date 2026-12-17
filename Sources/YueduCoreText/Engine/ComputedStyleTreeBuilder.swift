@@ -872,6 +872,22 @@ private extension ComputedStyleTreeBuilder {
 }
 
 enum ComputedStylePropertyApplier {
+    /// `caption-side`, kept out of `apply`: an unoptimized build gives each
+    /// read of `ctx.parent` a copy of the whole style in the frame of the
+    /// function that reads it, and `apply` is on the deepest path of a nested
+    /// chapter's stack (`NestingStackTests`). A property that reads the parent
+    /// is added the same way.
+    @inline(never)
+    fileprivate static func applyCaptionSide(_ value: String, to style: inout ComputedStyle, ctx: ApplyContext) {
+        switch value {
+        case "bottom": style.captionSideBottom = true
+        case "top": style.captionSideBottom = false
+        case "inherit", "unset": style.captionSideBottom = ctx.parent.captionSideBottom
+        case "initial": style.captionSideBottom = false
+        default: break
+        }
+    }
+
     fileprivate static func apply(key: String, value raw: String, to style: inout ComputedStyle, ctx: ApplyContext) {
         // CSS keywords are case-insensitive, so the folded value drives every
         // keyword comparison below. A `url()` payload is NOT a keyword — it is a
@@ -1079,13 +1095,7 @@ enum ComputedStylePropertyApplier {
             default: break
             }
         case "caption-side":
-            switch value {
-            case "bottom": style.captionSideBottom = true
-            case "top": style.captionSideBottom = false
-            case "inherit": style.captionSideBottom = ctx.parent.captionSideBottom
-            case "initial", "unset": style.captionSideBottom = value == "unset" ? ctx.parent.captionSideBottom : false
-            default: break
-            }
+            applyCaptionSide(value, to: &style, ctx: ctx)
         case "border-collapse":
             switch value {
             case "collapse": style.borderCollapse = .collapse
