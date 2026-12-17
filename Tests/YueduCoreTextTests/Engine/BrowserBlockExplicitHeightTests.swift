@@ -107,6 +107,18 @@ struct BrowserBlockExplicitHeightTests {
         #expect(abs(end - a - 800) < 0.5)
     }
 
+    /// A vertical chapter lays out transposed: its viewport units in a minimum height stay
+    /// unresolved rather than taken against the swapped viewport.
+    @Test func verticalMinimumHeightIgnoresViewportUnits() throws {
+        let box = BlockBox(style: { var style = ComputedStyle(); style.minHeight = .vw(0.5); return style }())
+        #expect(BlockLayout.usedMinimumHeight(of: box, rootFontSize: 16, writingMode: .horizontal,
+                                              textWritingMode: .verticalRTL,
+                                              viewportHeight: 390, viewportWidth: 800) == nil)
+        #expect(BlockLayout.usedMinimumHeight(of: box, rootFontSize: 16, writingMode: .horizontal,
+                                              textWritingMode: .horizontal,
+                                              viewportHeight: 800, viewportWidth: 390) == 195)
+    }
+
     @Test func percentHeightStaysAuto() throws {
         let layout = try makeLayout("""
             <html><body style="margin: 0;">

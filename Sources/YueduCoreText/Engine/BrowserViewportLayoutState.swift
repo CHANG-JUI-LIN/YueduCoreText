@@ -155,14 +155,16 @@ final class BrowserViewportLayoutState {
         if !entry.complete {
             let remaining = max(0, count - measuredEnd.characterIndex)
             entry.height = measuredEnd.y + ceil(CGFloat(remaining) / max(1, context.containingInlineSize / max(1, box.style.fontSize * 0.7))) * lineHeight
-                + Self.pictureExtent(of: box.inlineRuns, from: measuredEnd.characterIndex, lineHeight: lineHeight)
+                + Self.pictureExtent(of: box.inlineRuns, from: entry.geometry.last.map { NSMaxRange($0.source) } ?? 0,
+                                     lineHeight: lineHeight, lineWidth: context.containingInlineSize)
             if entry.geometry.isEmpty {
                 // A list marker grows the first line before it is measured too,
                 // or the box jumps when that line is shaped. Horizontal only, as
                 // viewport sessions are (`makeViewportSessionImpl`).
                 let markerLine = box.listMarkers.map { $0.above + $0.below }.max() ?? 0
                 entry.height = max(lineHeight, estimatedLines * lineHeight) + max(0, markerLine - lineHeight)
-                    + Self.pictureExtent(of: box.inlineRuns, from: 0, lineHeight: lineHeight)
+                    + Self.pictureExtent(of: box.inlineRuns, from: 0, lineHeight: lineHeight,
+                                         lineWidth: context.containingInlineSize)
             }
         }
         let old = geometry[id]
@@ -224,27 +226,40 @@ final class BrowserViewportLayoutState {
         if !entry.complete {
             let end = entry.geometry.last?.end ?? measuredEnd
             entry.height = end.y + ceil(CGFloat(max(0, count - end.characterIndex)) / max(1, context.containingInlineSize / max(1, box.style.fontSize * 0.7))) * lineHeight
-                + Self.pictureExtent(of: box.inlineRuns, from: end.characterIndex, lineHeight: lineHeight)
+                + Self.pictureExtent(of: box.inlineRuns, from: entry.geometry.last.map { NSMaxRange($0.source) } ?? 0,
+                                     lineHeight: lineHeight, lineWidth: context.containingInlineSize)
         }
         return output
     }
 
-    /// What the pictures among a box's unmeasured runs, from `characterIndex` on, add to
-    /// its estimated height: a picture taller than a line makes its line as tall as
-    /// itself. Counted as one character each, a cover's 784-point picture was a line
-    /// tall, and a first window inside the cover never reached it.
+    /// What the pictures among a box's unmeasured runs, those whose text starts at or after
+    /// `sourceStart`, add to its estimated height: a picture taller than a line makes its
+    /// line as tall as itself. Counted as one character each, a cover's 784-point picture
+    /// was a line tall, and a first window inside the cover never reached it. Pictures that
+    /// fit side by side in `lineWidth` share a line and count its tallest; a forced break
+    /// starts a new one. The text between them is not measured: this is an estimate.
     @inline(never)
-    static func pictureExtent(of runs: [InlineRun], from characterIndex: Int, lineHeight: CGFloat) -> CGFloat {
-        var offset = 0
+    static func pictureExtent(of runs: [InlineRun], from sourceStart: Int, lineHeight: CGFloat,
+                              lineWidth: CGFloat) -> CGFloat {
         var extent: CGFloat = 0
-        for run in runs {
-            if offset >= characterIndex, let atomic = run.atomic {
-                extent += max(0, atomic.usedSize.height - lineHeight)
+        var rowWidth: CGFloat = 0
+        var rowExtent: CGFloat = 0
+        for run in runs where run.sourceRange.location >= sourceStart {
+            if let atomic = run.atomic {
+                if rowWidth > 0, rowWidth + atomic.usedSize.width > lineWidth {
+                    extent += rowExtent; rowWidth = 0; rowExtent = 0
+                }
+                rowWidth += atomic.usedSize.width
+                rowExtent = max(rowExtent, atomic.usedSize.height - lineHeight)
+            } else if run.isHardBreak
+                        || (run.text as NSString).rangeOfCharacter(from: Self.forcedBreaks).location != NSNotFound {
+                extent += rowExtent; rowWidth = 0; rowExtent = 0
             }
-            offset += (run.text as NSString).length
         }
-        return extent
+        return extent + rowExtent
     }
+
+    private static let forcedBreaks = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}")
 
     func updateGeometry(root: BlockBox, origin: CGPoint) {
         geometryRevision &+= 1

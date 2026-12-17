@@ -116,6 +116,31 @@ struct BrowserLayoutObjectFitTests {
         #expect(picture.map { abs($0.rect.rawValue.height - 784) < 0.5 } == true, "\(window)")
     }
 
+    @Test("a scroll estimate counts pictures side by side once, and only those not measured yet")
+    func unmeasuredPictureEstimate() throws {
+        let style = ComputedStyle()
+        let image = try #require(Self.image("cover.png"))
+        func picture(_ at: Int, _ width: CGFloat = 75, _ height: CGFloat = 300) -> InlineRun {
+            InlineRun(text: "\u{FFFC}", style: style, sourceRange: NSRange(location: at, length: 1),
+                      atomic: AtomicInline(source: "cover.png", image: image, usedSize: CGSize(width: width, height: height)))
+        }
+        let row = [picture(0), picture(1), picture(2), picture(3)]
+        // Four 75-point pictures share a 350-point line: one line 300 tall.
+        #expect(BrowserViewportLayoutState.pictureExtent(of: row, from: 0, lineHeight: 20, lineWidth: 350) == 280)
+        // A fifth does not fit, and starts a second line.
+        #expect(BrowserViewportLayoutState.pictureExtent(of: row + [picture(4)], from: 0, lineHeight: 20,
+                                                         lineWidth: 350) == 560)
+        // A forced break ends a line, however much room it has left.
+        let broken = [picture(0), InlineRun(text: "\n", style: style, sourceRange: NSRange(location: 1, length: 1),
+                                            isHardBreak: true), picture(2)]
+        #expect(BrowserViewportLayoutState.pictureExtent(of: broken, from: 0, lineHeight: 20, lineWidth: 350) == 560)
+        // Pictures before the measured lines' end are measured already.
+        #expect(BrowserViewportLayoutState.pictureExtent(of: broken, from: 2, lineHeight: 20, lineWidth: 350) == 280)
+        // A picture no taller than a line adds nothing.
+        #expect(BrowserViewportLayoutState.pictureExtent(of: [picture(0, 10, 12)], from: 0, lineHeight: 20,
+                                                         lineWidth: 350) == 0)
+    }
+
     @Test("each object-fit value places the picture in a 200 × 100 box", arguments: [
         // value, picture, painted rect relative to the box (nil: the box itself)
         ("fill", "wide.png", nil as CGRect?),

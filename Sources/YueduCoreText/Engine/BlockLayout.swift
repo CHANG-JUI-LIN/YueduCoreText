@@ -559,7 +559,8 @@ enum BlockLayout {
         ) {
             box.contentSize.height = max(0, used - blockBoxExtras)
         }
-        if let minimum = usedMinimumHeight(of: box, rootFontSize: rootFontSize,
+        if let minimum = usedMinimumHeight(of: box, rootFontSize: rootFontSize, writingMode: writingMode,
+                                           textWritingMode: textWritingMode,
                                            viewportHeight: viewportHeight, viewportWidth: viewportWidth) {
             box.contentSize.height = max(box.contentSize.height, minimum - blockBoxExtras)
         }
@@ -834,7 +835,8 @@ enum BlockLayout {
         let extras: CGFloat = box.styleBoxSizingBorderBox
             ? box.borders.top + box.borders.bottom + box.padding.top + box.padding.bottom : 0
         var height = max(0, used - extras)
-        if let minimum = usedMinimumHeight(of: box, rootFontSize: rootFontSize,
+        if let minimum = usedMinimumHeight(of: box, rootFontSize: rootFontSize, writingMode: .horizontal,
+                                           textWritingMode: textWritingMode,
                                            viewportHeight: viewportHeight, viewportWidth: viewportWidth) {
             height = max(height, minimum - extras)
         }
@@ -844,13 +846,20 @@ enum BlockLayout {
     /// A block's `min-height` as a length, viewport units resolved as its `height` is;
     /// nil for none and for a percentage, which an indefinite containing block's height
     /// computes to zero. Out of line: `layOut` recurses once per level of nesting.
+    ///
+    /// Horizontal writing only resolves viewport units here. A vertical chapter lays out
+    /// transposed, its `min-width` standing in `min-height` and its viewport swapped, so
+    /// `50vw` would be taken against the page's height; it stays unresolved there, as before.
     @inline(never)
-    static func usedMinimumHeight(of box: BlockBox, rootFontSize: CGFloat,
+    static func usedMinimumHeight(of box: BlockBox, rootFontSize: CGFloat, writingMode: ReaderWritingMode,
+                                  textWritingMode: ReaderWritingMode?,
                                   viewportHeight: CGFloat?, viewportWidth: CGFloat?) -> CGFloat? {
         guard let minimum = box.styleMinHeight else { return nil }
         if case .percent = minimum { return nil }
+        let horizontal = (textWritingMode ?? writingMode) == .horizontal
         return CSSLengthResolver.resolve(minimum, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0,
-                                         viewportHeight: viewportHeight, viewportWidth: viewportWidth)
+                                         viewportHeight: horizontal ? viewportHeight : nil,
+                                         viewportWidth: horizontal ? viewportWidth : nil)
     }
 
     /// Lays out an absolutely positioned child of `box` and places it (horizontal writing).
