@@ -934,7 +934,8 @@ struct PageWalker {
                 let top = frame.contentOrigin.y
                 let line = marker.ownLine
                 return listMarkerStep(
-                    marker, borderStart: frame.borderX,
+                    marker, borderStart: Self.markerEdge(frame, floatShift: 0),
+                    rightToLeft: frame.box.styleIsRightToLeft,
                     lineBox: CGRect(x: frame.contentOrigin.x, y: top,
                                     width: frame.box.contentSize.width, height: line.above + line.below),
                     baseline: top + line.above, sourceLocation: marker.sourceLocation,
@@ -1056,7 +1057,8 @@ struct PageWalker {
                         continue
                     }
                     return listMarkerStep(
-                        placed.marker, borderStart: item.borderX + placed.floatShift,
+                        placed.marker, borderStart: Self.markerEdge(item, floatShift: placed.floatShift),
+                        rightToLeft: item.box.styleIsRightToLeft,
                         lineBox: CGRect(x: frame.contentOrigin.x + line.contentX, y: frame.contentOrigin.y + line.top,
                                         width: frame.box.contentSize.width, height: line.height),
                         baseline: frame.contentOrigin.y + line.baseline + placed.blockShift,
@@ -1261,11 +1263,21 @@ struct PageWalker {
     /// with that line: a counter as zero-length text with no source of its own
     /// (`.wholeRange`, so selection, carets and links pass it by), a bullet as
     /// a fill placed like the line's inline decorations.
+    /// Where a list item's marker sits against: its border box's left, moved past a float
+    /// beside it, or its right when the item is right to left (no float shift there).
+    @inline(never)
+    private static func markerEdge(_ item: BoxFrame, floatShift: CGFloat) -> CGFloat {
+        guard item.box.styleIsRightToLeft else { return item.borderX + floatShift }
+        let box = item.box
+        return item.borderX + box.borders.left + box.padding.left + box.contentSize.width
+            + box.padding.right + box.borders.right
+    }
+
     private func listMarkerStep(
-        _ marker: ListMarker, borderStart: CGFloat, lineBox: CGRect, baseline: CGFloat,
+        _ marker: ListMarker, borderStart: CGFloat, rightToLeft: Bool, lineBox: CGRect, baseline: CGFloat,
         sourceLocation: Int, lineSerial: Int, rotation: PaintTransform?
     ) -> Step {
-        switch marker.paint(borderStart: borderStart, baseline: baseline) {
+        switch marker.paint(borderStart: borderStart, baseline: baseline, rightToLeft: rightToLeft) {
         case .text(let x, let width):
             guard case .text(let ctLine, let string, _) = marker.content else { preconditionFailure() }
             return .text(StepText(

@@ -241,11 +241,13 @@ extension ListMarker {
         case shape(rect: CGRect, isFilled: Bool, cornerRadius: CGFloat)
     }
 
-    func paint(borderStart: CGFloat, baseline: CGFloat) -> Paint {
+    /// `borderStart` is the item's border box edge on its start side: the left, or the
+    /// right of a right-to-left item, where the marker sits as far out on that side.
+    func paint(borderStart: CGFloat, baseline: CGFloat, rightToLeft: Bool = false) -> Paint {
         switch content {
         case .text(_, _, let width):
             // The marker box, its suffix's space included, ends at the border box.
-            return .text(x: borderStart - width, width: width)
+            return .text(x: rightToLeft ? borderStart : borderStart - width, width: width)
         case .bullet(let bullet):
             // A square of side (A × 2/3 + 1) / 2, unrounded, its start
             // floor(A × 2/3) + 7 out from the border box and its top A / 2 into
@@ -255,8 +257,9 @@ extension ListMarker {
             // 14-disc-large).
             let side = (ascent * 2 / 3 + 1) / 2
             let contentStart = writingMode == .verticalRTL ? baseline - (ascent + descent) / 2 : baseline - ascent
-            let shape = CGRect(x: borderStart - (floor(ascent * 2 / 3) + 7), y: contentStart + ascent / 2,
-                               width: side, height: side)
+            let out = floor(ascent * 2 / 3) + 7
+            let shape = CGRect(x: rightToLeft ? borderStart + out - side : borderStart - out,
+                               y: contentStart + ascent / 2, width: side, height: side)
             switch bullet {
             case .disc: return .shape(rect: shape, isFilled: true, cornerRadius: side / 2)
             case .square: return .shape(rect: shape, isFilled: true, cornerRadius: 0)

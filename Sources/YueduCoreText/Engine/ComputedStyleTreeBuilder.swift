@@ -689,6 +689,9 @@ final class ComputedStyleTreeBuilder {
                 style.listStyleType = type
             }
         }
+        // The element's direction first: the UA's logical sides (`padding-inline-start` on a
+        // list) take their physical side from it.
+        Self.applyDirAttribute(of: semanticElement, to: &style)
         for (property, value) in UserAgentStyle.declarations(for: tag, nestedInList: nestedInList) {
             ComputedStylePropertyApplier.apply(key: property, value: value, to: &style, ctx: ctx)
         }
@@ -706,7 +709,6 @@ final class ComputedStyleTreeBuilder {
         if ["thead", "tbody", "tfoot", "tr", "td", "th"].contains(tag) {
             Self.applyValign(of: semanticElement, to: &style, ctx: ctx)
         }
-        Self.applyDirAttribute(of: semanticElement, to: &style)
 
         let matchedIndices = rules.indices.filter { rules[$0].selector.matches(element: element, parent: parentElement) }
         matchedRuleIndices.formUnion(matchedIndices)
@@ -995,7 +997,8 @@ enum ComputedStylePropertyApplier {
             }
             return
         }
-        if let physical = LogicalGeometry.physicalProperty(forLogical: key, mode: ctx.writingMode) {
+        if let physical = LogicalGeometry.physicalProperty(forLogical: key, mode: ctx.writingMode,
+                                                            rightToLeft: style.isRightToLeft) {
             apply(key: physical, value: raw, to: &style, ctx: ctx)
             return
         }

@@ -787,7 +787,14 @@ enum BlockLayout {
                     s.margins.right = r
                     s.margins.left = containerWidth - s.contentWidth - marginTotalPad - r
                 default:
-                    s.margins.left = l; s.margins.right = r
+                    // Over-constrained: the end side's margin gives way, the left in a
+                    // right-to-left containing block (CSS 2.1 §10.3.3).
+                    if box.parentBox?.styleIsRightToLeft == true {
+                        s.margins.right = r
+                        s.margins.left = containerWidth - s.contentWidth - marginTotalPad - r
+                    } else {
+                        s.margins.left = l; s.margins.right = r
+                    }
                 }
             case (.none, .none):
                 s.margins.left = max(leftover / 2, 0); s.margins.right = max(leftover / 2, 0)

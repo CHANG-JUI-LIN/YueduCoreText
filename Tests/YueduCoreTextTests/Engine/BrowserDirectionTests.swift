@@ -130,6 +130,30 @@ struct BrowserDirectionTests {
         #expect(abs(first.maxX - line.maxX) < 0.5)
     }
 
+    @Test("a right-to-left list indents at the right, its marker past the item's right edge")
+    func listAtRight() async throws {
+        let pages = try await Self.pages("<ol dir=\"rtl\"><li>פריט</li></ol>")
+        let fragments = BrowserLayoutTestSupport.allTextFragments(pages).filter { $0.rect.rawValue.width > 0.5 }
+        let item = try #require(fragments.first { $0.sourceRange.length > 0 })
+        let marker = try #require(fragments.first { $0.sourceRange.length == 0 })
+        #expect(abs(item.rect.rawValue.maxX - (Self.width - 40)) < 0.5)
+        #expect(abs(marker.rect.rawValue.minX - (Self.width - 40)) < 0.5)
+    }
+
+    @Test("a narrower block sits at the right of a right-to-left block")
+    func narrowBlockAtRight() async throws {
+        let rects = Self.texts(try await Self.pages("<div dir=\"rtl\"><div style=\"width:100px\">קצר</div></div>"))
+        let line = try #require(rects.first)
+        #expect(abs(line.maxX - Self.width) < 0.5)
+        #expect(line.minX >= Self.width - 100 - 0.5)
+    }
+
+    @Test("margin-inline-start is the right margin of a right-to-left block")
+    func logicalMarginAtRight() async throws {
+        let rects = Self.texts(try await Self.pages("<p dir=\"rtl\" style=\"margin-inline-start:30px\">טקסט</p>"))
+        #expect(abs((rects.first?.maxX ?? 0) - (Self.width - 30)) < 0.5)
+    }
+
     @Test("a left-to-right document is laid out as before")
     func leftToRightUnchanged() async throws {
         let rects = Self.texts(try await Self.pages("<p>Short line.</p>", lang: "en"))
