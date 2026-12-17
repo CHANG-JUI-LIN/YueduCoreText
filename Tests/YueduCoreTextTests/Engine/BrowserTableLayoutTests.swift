@@ -185,6 +185,80 @@ struct BrowserTableLayoutTests {
         #expect(after.rect.rawValue.minY >= more.rect.rawValue.maxY - 0.5, "the row holds the second line: \(more.rect) \(after.rect)")
     }
 
+    /// A cell that starts with a table takes its first row's baseline (CSS
+    /// 2.1 §17.5.3), not the first line in that table's first cell, which may
+    /// sit above it.
+    @Test func aCellStartingWithATableTakesItsFirstRowsBaseline() async throws {
+        let css = resetCSS + """
+
+            .t { display: table; } .r { display: table-row; } .c { display: table-cell; }
+            .tiny { font-size: 10px; vertical-align: top; } .huge { font-size: 34px; }
+            """
+        let result = try await BrowserLayoutTestSupport.layout(
+            "<html><body><div class=\"t\"><div class=\"r\"><div class=\"c\">"
+                + "<div class=\"t\"><div class=\"r\"><div class=\"c tiny\">tiny</div><div class=\"c huge\">HUGE</div></div></div>"
+                + "</div><div class=\"c\">side</div></div></div></body></html>",
+            cssTexts: [css], width: 400, height: 800)
+        func fragment(_ text: String) throws -> TextFragment {
+            try #require(BrowserLayoutTestSupport.fragment(text, in: result), "\(text)")
+        }
+        let huge = try fragment("HUGE"), tiny = try fragment("tiny"), side = try fragment("side")
+        #expect(abs(side.baselineY - huge.baselineY) < 0.5, "\(huge.baselineY) \(side.baselineY)")
+        #expect(abs(side.baselineY - tiny.baselineY) > 5, "\(tiny.baselineY) \(side.baselineY)")
+    }
+
+    /// A table with a caption is as wide as its share of the block it is in,
+    /// and an auto margin centres that width: the block resolves the margins
+    /// once the width is known.
+    @Test func aCaptionedTableIsCentredAtItsOwnWidth() async throws {
+        let css = resetCSS + """
+
+            .box { padding: 0 50px; } .w { width: 50%; margin: 0 auto; }
+            """
+        let result = try await BrowserLayoutTestSupport.layout(
+            "<html><body><div class=\"box\"><table class=\"w\"><caption>cap</caption>"
+                + "<tr><td>cell</td></tr></table></div></body></html>",
+            cssTexts: [css], width: 400, height: 800)
+        let cell = try #require(BrowserLayoutTestSupport.fragment("cell", in: result))
+        #expect(abs(cell.rect.rawValue.minX - 125) < 0.5, "\(cell.rect)")
+    }
+
+    private static func rect(of text: String, in document: BrowserScrollDocument) -> CGRect? {
+        let source = document.sourceText as NSString
+        for item in document.displayList.items {
+            guard case .text(let found) = item, found.sourceRange.length > 0,
+                  NSMaxRange(found.sourceRange) <= source.length,
+                  source.substring(with: found.sourceRange) == text else { continue }
+            return found.rect.rawValue
+        }
+        return nil
+    }
+
+    /// Scroll mode shapes only the lines in view. A cell aligned on the
+    /// baseline is measured whole all the same: its first line, and the row's
+    /// height with it, do not depend on which of its lines are in view.
+    @MainActor
+    @Test func baselineCellsKeepTheirRowInScrollMode() throws {
+        let config = BrowserLayoutConfig(renderWidth: 320, renderHeight: 600, rootFontSize: 10)
+        let html = "<html><body style=\"margin:0;font-size:10px;line-height:1\">"
+            + "<div style=\"display:table\"><div style=\"display:table-row\">"
+            + "<div style=\"display:table-cell;font-size:30px\">BIG</div><div style=\"display:table-cell\">"
+            + (0..<5).map { "line \($0)" }.joined(separator: "<br/>") + "</div></div></div>"
+            + "<p style=\"margin:0\">aftermark</p>"
+            + (0..<300).map { "<p>\($0) " + String(repeating: "filler text ", count: 20) + "</p>" }.joined()
+            + "</body></html>"
+        let input = HTMLLayoutDocument(html: html, configuration: config)
+        let eager = try input.prepareContinuous(validateCapabilities: false).makeDocument()
+        let expected = try #require(Self.rect(of: "aftermark", in: eager))
+        let session = try input.makeViewportSession()
+        _ = try session.layout(in: CGRect(x: 0, y: 0, width: 320, height: 1200))
+        // From the second cell's fourth line down: the first cell and the
+        // second's first lines are out of view.
+        let window = try session.layout(in: CGRect(x: 0, y: expected.minY - 15, width: 320, height: 1200))
+        let found = try #require(Self.rect(of: "aftermark", in: window))
+        #expect(abs(found.minY - expected.minY) < 0.5, "\(expected) \(found)")
+    }
+
     @Test func borderSpacingSeparatesCellsAndRows() async throws {
         let css = """
             body { margin: 0; padding: 0; line-height: 1; }

@@ -4,8 +4,8 @@ import Foundation
 /// and collapsed borders). Anything BoxTreeBuilder/TableLayout cannot honor
 /// exactly keeps the chapter on the webview path. The validator mirrors the
 /// structure buildTable consumes: table → (captions | column groups | columns |
-/// row groups | rows) → cells, horizontal only, no nesting, no foster-parented
-/// text.
+/// row groups | rows) → cells, horizontal only, at most `maximumTableNesting`
+/// tables deep, no foster-parented text.
 enum TableSupport {
 
     /// Raw `display` values that compute into the layout.
@@ -20,13 +20,22 @@ enum TableSupport {
 
     static func validate(root: ComputedStyleNode, writingMode: ReaderWritingMode) -> [UnsupportedFeature] {
         var rejected = false
-        walk(root, insideTable: false, writingMode: writingMode, rejected: &rejected)
+        walk(root, insideTable: false, tablesAround: 0, writingMode: writingMode, rejected: &rejected)
         return rejected ? [.table] : []
     }
+
+    /// The most tables, one in another's cell or caption, the layout takes:
+    /// each level stands on the last with two `BlockLayout.layOut` frames and
+    /// a `TableLayout.layOut` frame, 55 KB in an unoptimized build (Xcode 27),
+    /// on threads with a 512 KB stack (`NestingStackTests`). A cell aligned in
+    /// its row is laid out again, its tables with it, so this also bounds how
+    /// many times the innermost table is laid out.
+    static let maximumTableNesting = 2
 
     private static func walk(
         _ node: ComputedStyleNode,
         insideTable: Bool,
+        tablesAround: Int,
         writingMode: ReaderWritingMode,
         rejected: inout Bool
     ) {
@@ -36,8 +45,10 @@ enum TableSupport {
         // An inline-table around plain content is one anonymous cell: a
         // shrink-to-fit box on the line, which is what an inline-block is. One
         // with rows or cells of its own is a table on the line.
-        if display == .table || laysOutAsInlineTable(node) {
-            guard !insideTable, writingMode == .horizontal, withinGridBudget(node) else {
+        let isTable = display == .table || laysOutAsInlineTable(node)
+        if isTable {
+            guard !insideTable, tablesAround < maximumTableNesting, writingMode == .horizontal,
+                  withinGridBudget(node) else {
                 rejected = true
                 return
             }
@@ -92,10 +103,11 @@ enum TableSupport {
         // is a table of its own, laid out in the cell's width; a row or a cell
         // there would need a table around it.
         let holdsFlow = display == .tableCell || display == .tableCaption
-        let inside = holdsFlow ? false : insideTable || display == .table || laysOutAsInlineTable(node)
+        let inside = holdsFlow ? false : insideTable || isTable
         for child in node.children {
             guard case .element(let element) = child else { continue }
-            walk(element, insideTable: inside, writingMode: writingMode, rejected: &rejected)
+            walk(element, insideTable: inside, tablesAround: tablesAround + (isTable ? 1 : 0),
+                 writingMode: writingMode, rejected: &rejected)
         }
     }
 

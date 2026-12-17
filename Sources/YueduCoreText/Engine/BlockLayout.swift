@@ -836,6 +836,13 @@ enum BlockLayout {
         viewportHeight: CGFloat? = nil,
         viewportWidth: CGFloat? = nil
     ) {
+        // A table with captions: its width, decided in this containing block
+        // too, is what its margins are resolved against.
+        if box.isTableWrapper {
+            TableLayout.sizeWrapper(box, containerWidth: containingInlineSize, rootFontSize: rootFontSize,
+                                    viewportWidth: viewportWidth, viewportHeight: viewportHeight)
+            return
+        }
         guard let attachment = box.imageAttachment else { return }
         var usedSize = resolveReplacedSize(
             intrinsic: intrinsicSize(of: attachment.image, textWritingMode: textWritingMode),

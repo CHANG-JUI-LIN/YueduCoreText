@@ -83,6 +83,23 @@ struct BrowserTableAdmissionTests {
         #expect(stray.supported, "\(stray.unsupportedFeatures)")
     }
 
+    /// Each table in a cell stands on the stack of the one around it
+    /// (`TableSupport.maximumTableNesting`): a third is past the budget, an
+    /// inline-table with rows of its own counting as one.
+    @Test func aThirdTableInsideIsRejected() {
+        let cell = "<table><tr><td>", close = "</td></tr></table>"
+        let two = scan("<html><body>" + String(repeating: cell, count: 2) + "N" + String(repeating: close, count: 2) + "</body></html>")
+        #expect(two.supported, "\(two.unsupportedFeatures)")
+        let three = scan("<html><body>" + String(repeating: cell, count: 3) + "N" + String(repeating: close, count: 3) + "</body></html>")
+        #expect(!three.supported)
+        #expect(three.unsupportedFeatures.contains(.table))
+        let inlineTable = "<span style=\"display: inline-table\"><span style=\"display: table-row\">"
+            + "<span style=\"display: table-cell\">N</span></span></span>"
+        let inlineInTwo = scan("<html><body>" + String(repeating: cell, count: 2) + inlineTable
+            + String(repeating: close, count: 2) + "</body></html>")
+        #expect(!inlineInTwo.supported)
+    }
+
     /// A row in a cell's content would need a table around it, which the box
     /// tree does not build.
     @Test func aRowInACellIsRejected() {

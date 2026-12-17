@@ -237,6 +237,7 @@ enum TableLayout {
                 let ownHeight = cell.style.height
                 let specifiedHeight = resolvedHeight(cell.style)
                 cell.style.height = .auto
+                let measuresWhole = beginMeasuringWhole(cell, in: viewport)
                 let contentHeight = BlockLayout.layOut(
                     root: cell,
                     containerWidth: width,
@@ -249,6 +250,7 @@ enum TableLayout {
                     fragmentHeight: fragmentHeight,
                     viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport
                 )
+                if measuresWhole { viewport?.forceComplete = false }
                 cell.style.height = ownHeight
                 cell.tableUnderlays = underlays(at: column, of: box)
                     + (entry.isBare ? [] : entry.group.tablePartBackground) + entry.row.tablePartBackground
@@ -398,6 +400,18 @@ enum TableLayout {
     /// `RenderTableSection::firstLineBaseline`): the lowest first-line
     /// baseline of its cells aligned on the baseline; with none, the lowest
     /// bottom of its cells' content; nil when no cell in it has content.
+    /// Scroll mode shapes only the lines in view (`BrowserViewportLayoutState.lines`),
+    /// whose first may be any line of a cell, or none. A cell aligned on the
+    /// baseline is placed by its first line, so it is measured whole: every
+    /// line, as paged layout measures it. Its second pass, shifted, is not.
+    /// True when this turned whole measuring on, for the caller to turn off.
+    @inline(never)
+    private static func beginMeasuringWhole(_ cell: BlockBox, in viewport: BrowserViewportLayoutState?) -> Bool {
+        guard let viewport, !viewport.forceComplete, alignment(of: cell) == .baseline else { return false }
+        viewport.forceComplete = true
+        return true
+    }
+
     private static func firstRowBaseline(
         of table: BlockBox, rows: [(row: BlockBox, group: BlockBox, isBare: Bool)], placed: [PlacedCell]
     ) -> CGFloat? {
@@ -508,6 +522,28 @@ enum TableLayout {
         }
     }
 
+    /// The widths of a table with captions and of its wrapper
+    /// (`TableWrapperSizing`), in its containing block: set before the block
+    /// it is in resolves its margins and places it (`BlockLayout.
+    /// resolveBlockReplacedSize`), so an auto margin centres the final width.
+    /// Each time from the authored lengths, so setting them again changes
+    /// nothing.
+    @inline(never)
+    static func sizeWrapper(_ wrapper: BlockBox, containerWidth: CGFloat, rootFontSize: CGFloat,
+                            viewportWidth: CGFloat?, viewportHeight: CGFloat?) {
+        guard let sizing = wrapper.tableWrapperSizing, let table = wrapper.children.first(where: \.styleIsTable) else { return }
+        let margins = [wrapper.style.marginLeft, wrapper.style.marginRight].reduce(CGFloat(0)) {
+            $0 + (CSSLengthResolver.resolve($1, emBase: wrapper.style.fontSize, remBase: rootFontSize,
+                                            percentBase: containerWidth) ?? 0)
+        }
+        guard let widths = sizing.widths(table: table.style, preferred: table.shrinkToFitContentWidth,
+                                         wrapperMargins: margins, containerWidth: containerWidth,
+                                         rootFontSize: rootFontSize, viewportWidth: viewportWidth,
+                                         viewportHeight: viewportHeight) else { return }
+        table.style.width = .px(widths.table)
+        wrapper.style.width = .px(widths.wrapper)
+    }
+
     /// A table with captions (`BoxTreeBuilder.tableWrapper`): the table box
     /// and the captions stacked in the wrapper, each as wide as it. The
     /// wrapper establishes a block formatting context, so its children's
@@ -525,19 +561,8 @@ enum TableLayout {
         viewportWidth: CGFloat?,
         viewport: BrowserViewportLayoutState?
     ) -> CGFloat {
-        if let sizing = wrapper.tableWrapperSizing, let table = wrapper.children.first(where: \.styleIsTable) {
-            let margins = [wrapper.style.marginLeft, wrapper.style.marginRight].reduce(CGFloat(0)) {
-                $0 + (CSSLengthResolver.resolve($1, emBase: wrapper.style.fontSize, remBase: rootFontSize,
-                                                percentBase: containerWidth) ?? 0)
-            }
-            if let widths = sizing.widths(table: table.style, preferred: table.shrinkToFitContentWidth,
-                                          wrapperMargins: margins, containerWidth: containerWidth,
-                                          rootFontSize: rootFontSize, viewportWidth: viewportWidth,
-                                          viewportHeight: viewportHeight) {
-                table.style.width = .px(widths.table)
-                wrapper.style.width = .px(widths.wrapper)
-            }
-        }
+        sizeWrapper(wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize,
+                    viewportWidth: viewportWidth, viewportHeight: viewportHeight)
         let sides = BlockLayout.resolveSides(
             wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal
         )

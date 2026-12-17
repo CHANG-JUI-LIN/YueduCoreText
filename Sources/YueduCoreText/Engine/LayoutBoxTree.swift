@@ -313,13 +313,16 @@ final class BlockBox {
         return nil
     }
 
-    /// The baseline of the first in-flow line box inside this box, from its
-    /// border-box top; nil when there is none.
+    /// The baseline of the first in-flow line box or table row inside this
+    /// box, whichever comes first (a cell's, CSS 2.1 §17.5.3), from its
+    /// border-box top; nil when there is none. A table in it gives its first
+    /// row's, not that of the lines in its first cell.
     var firstLineBaseline: CGFloat? {
         let inset = borders.top + padding.top
         if let line = lines.first { return inset + line.baseline }
         for child in children where !child.isOutOfFlow {
-            if let baseline = child.firstLineBaseline { return inset + child.frame.minY + baseline }
+            let baseline = child.styleIsTable || child.isTableWrapper ? child.inlineTableBaseline : child.firstLineBaseline
+            if let baseline { return inset + child.frame.minY + baseline }
         }
         return nil
     }
