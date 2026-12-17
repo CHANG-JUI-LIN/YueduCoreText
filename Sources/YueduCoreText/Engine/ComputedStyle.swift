@@ -307,6 +307,7 @@ struct Positioning: Equatable {
     var insetLeft: CSSLength? = nil
     var zIndex: Int? = nil
     var boxSizingBorderBox = false
+    var captionSideBottom = false
 }
 
 struct ComputedStyle: Equatable {
@@ -319,10 +320,12 @@ struct ComputedStyle: Equatable {
     /// browser renders those as ordinary blocks. Anything that dispatches on the
     /// CLASS NAME instead of this computed value floats 89% of them wrongly.
     var cssFloat: CSSFloat = .none
-    /// `position`, the four insets, `z-index` and `box-sizing`: almost no element declares
-    /// one, so they are kept out of line (an empty array is one word). The style is copied
-    /// by value throughout layout, deep in recursion on 512 KB stacks, and every stored field
-    /// is paid for in each of those copies.
+    /// `position`, the four insets, `z-index`, `box-sizing` and `caption-side`: almost no
+    /// element declares one, so they are kept out of line (an empty array is one word). The
+    /// style is copied by value throughout layout, deep in recursion on 512 KB stacks, and
+    /// every stored field is paid for in each of those copies: `caption-side` stored here
+    /// grew each function that copies an inline run by a kilobyte in CI's unoptimized build
+    /// (Xcode 16.4), though the style's size did not change, and overflowed `NestingStackTests`.
     private var positioningStorage: [Positioning] = []
     private var positioning: Positioning {
         get { positioningStorage.first ?? Positioning() }
@@ -389,8 +392,11 @@ struct ComputedStyle: Equatable {
 
     /// Table `border-collapse`; layout only ever runs on `.separate`.
     var borderCollapse: CSSBorderCollapse = .separate
-    /// `caption-side: bottom`. Inherited.
-    var captionSideBottom = false
+    /// `caption-side: bottom`. Inherited. Out of line (`positioningStorage`).
+    var captionSideBottom: Bool {
+        get { positioning.captionSideBottom }
+        set { positioning.captionSideBottom = newValue }
+    }
     /// `display: inline-table`. The box is laid out as an inline-block
     /// (`display` says so); `TableSupport` uses this to turn away one that
     /// holds table rows or cells of its own. Not inherited.
