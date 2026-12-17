@@ -129,6 +129,10 @@ private struct PlacedCell {
     let contentHeight: CGFloat
     /// Its border box's height: its content's, or its own `height`'s.
     let needed: CGFloat
+    /// Aligned on its row's baseline: where its own first line's baseline is,
+    /// from its border-box top (`RenderTableCell::cellBaselinePosition`). nil
+    /// for a cell aligned otherwise, or one with no content below its top edge.
+    let baseline: CGFloat?
     var lastRow: Int { row + rows - 1 }
 }
 
@@ -210,6 +214,11 @@ enum TableLayout {
         // the cells in it that span no rows.
         var placed: [PlacedCell] = []
         var heights = [CGFloat](repeating: 0, count: rowList.count)
+        // Per row: the baseline its baseline-aligned cells share, from its top,
+        // and the most any of them that spans no rows reaches below it
+        // (CSS 2.1 §17.5.3; `RenderTableSection::calcRowLogicalHeight`).
+        var baselines = [CGFloat](repeating: 0, count: rowList.count)
+        var descents = [CGFloat](repeating: 0, count: rowList.count)
         for (rowIndex, entry) in rowList.enumerated() {
             heights[rowIndex] = resolvedHeight(entry.row.style)
             for cell in entry.row.children {
@@ -248,9 +257,20 @@ enum TableLayout {
                 // `height` is the border box's under `box-sizing: border-box`.
                 let needed = max(chrome + contentHeight,
                                  cell.style.boxSizingBorderBox ? specifiedHeight : chrome + specifiedHeight)
+                var baseline: CGFloat?
+                if alignment(of: cell) == .baseline {
+                    let top = cell.borders.top + cell.padding.top
+                    let own = cell.firstLineBaseline ?? top + contentHeight
+                    if own > top + 0.001 { baseline = own }
+                }
                 placed.append(PlacedCell(box: cell, row: rowIndex, rows: rows, x: x, width: width,
-                                         contentHeight: contentHeight, needed: needed))
+                                         contentHeight: contentHeight, needed: needed, baseline: baseline))
                 if rows == 1 { heights[rowIndex] = max(heights[rowIndex], needed) }
+                if let baseline {
+                    baselines[rowIndex] = max(baselines[rowIndex], baseline)
+                    if rows == 1 { descents[rowIndex] = max(descents[rowIndex], needed - baseline) }
+                    heights[rowIndex] = max(heights[rowIndex], baselines[rowIndex] + descents[rowIndex])
+                }
             }
         }
         // A cell taller than the rows it spans makes the last of them taller, as
@@ -269,9 +289,10 @@ enum TableLayout {
             let area = max(0, height - cell.box.borders.vertical - cell.box.padding.vertical)
             let slack = area - cell.contentHeight
             let shift: CGFloat
-            switch alignment(of: cell.box, in: rowList[cell.row]) {
+            switch alignment(of: cell.box) {
             case .middle: shift = max(0, slack / 2)
             case .bottom: shift = max(0, slack)
+            case .baseline: shift = cell.baseline.map { max(0, baselines[cell.row] - $0) } ?? 0
             default: shift = 0
             }
             if shift > 0.001 {
@@ -384,7 +405,7 @@ enum TableLayout {
         let rowTop = table.borders.top + table.padding.top + first.row.frame.minY
             + (first.isBare ? 0 : first.group.frame.minY)
         let cells = placed.filter { $0.row == 0 }
-        let aligned = cells.filter { isBaselineAligned($0.box, in: first) }.compactMap { cell in
+        let aligned = cells.filter { $0.baseline != nil }.compactMap { cell in
             cell.box.firstLineBaseline.map { rowTop + cell.box.frame.minY + $0 }
         }
         if let lowest = aligned.max() { return lowest }
@@ -392,20 +413,6 @@ enum TableLayout {
             .map { rowTop + $0.box.frame.minY + $0.box.borders.top + $0.box.padding.top + $0.contentHeight }.max()
     }
 
-    /// A cell whose alignment chain names no top, middle or bottom: CSS's
-    /// initial `baseline`, as on cells of rows made with `display`. HTML's row
-    /// groups are middle.
-    private static func isBaselineAligned(_ cell: BlockBox, in row: (row: BlockBox, group: BlockBox, isBare: Bool)) -> Bool {
-        alignmentChain(of: cell, in: row).allSatisfy { ![.top, .middle, .bottom].contains($0) }
-    }
-
-    /// The cell's, its row's and its row group's `vertical-align`: the UA
-    /// sheet's `inherit` on rows and cells, resolved structurally.
-    private static func alignmentChain(
-        of cell: BlockBox, in row: (row: BlockBox, group: BlockBox, isBare: Bool)
-    ) -> [CSSVerticalAlign] {
-        [cell.style.verticalAlign, row.row.style.verticalAlign] + (row.isBare ? [] : [row.group.style.verticalAlign])
-    }
 
     /// Rows in paint order: header groups, body groups and bare rows, footer
     /// groups (build-time order is already reordered per CSS 2.1 §17.2.1).
@@ -571,20 +578,14 @@ enum TableLayout {
         return cursor
     }
 
-    /// `vertical-align` is not inherited, so the UA chain (row groups middle,
-    /// rows and cells `inherit`; WebKit html.css) is resolved structurally: the
-    /// cell's own top/middle/bottom, else the row's, else its group's, else
-    /// middle. An authored `baseline` on a cell therefore renders as middle —
-    /// first-baseline row alignment is outside the subset. `super`/`sub` act as
-    /// `baseline` on a cell (CSS 2.1 §17.5.3).
-    private static func alignment(of cell: BlockBox, in row: (row: BlockBox, group: BlockBox, isBare: Bool)) -> CSSVerticalAlign {
-        for align in alignmentChain(of: cell, in: row) {
-            switch align {
-            case .top, .middle, .bottom: return align
-            case .baseline, .sup, .sub: continue
-            }
+    /// The cell's own `vertical-align`, which HTML's rows and cells inherit
+    /// from their row group (middle) or table (baseline). `super` and `sub`
+    /// act as `baseline` on a cell (CSS 2.1 §17.5.3).
+    private static func alignment(of cell: BlockBox) -> CSSVerticalAlign {
+        switch cell.style.verticalAlign {
+        case .top, .middle, .bottom: return cell.style.verticalAlign
+        case .baseline, .sup, .sub: return .baseline
         }
-        return .middle
     }
 
     /// Resolved border-spacing; em resolves against the table's own font size.

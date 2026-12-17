@@ -625,6 +625,12 @@ final class ComputedStyleTreeBuilder {
         let tag = element.tagName().lowercased()
         let ua = UserAgentStyle.basis(for: tag)
         style = style.applyingUA(ua)
+        // html.css: `tr, td, th { vertical-align: inherit }`. A row in a row
+        // group takes the group's middle; one written straight in a table, as
+        // XHTML leaves it, the table's baseline.
+        if tag == "tr" || tag == "td" || tag == "th" {
+            style.verticalAlign = parent.verticalAlign
+        }
         if tag == "rt" {
             style.fontSize = parent.fontSize * 0.5
         }

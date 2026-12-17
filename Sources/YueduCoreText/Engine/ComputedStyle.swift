@@ -745,7 +745,7 @@ enum UserAgentStyle {
             style.verticalAlign = .middle
         case "tr":
             // HTML UA: row groups are middle-aligned; rows and cells inherit
-            // their alignment (`TableLayout.alignment`).
+            // their alignment (`ComputedStyleTreeBuilder.resolvedStyle`).
             style.display = .tableRow
         case "td", "th":
             style.display = .tableCell

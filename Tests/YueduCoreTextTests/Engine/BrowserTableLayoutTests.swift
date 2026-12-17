@@ -127,8 +127,9 @@ struct BrowserTableLayoutTests {
     }
 
     @Test func superAndSubCellsAlignLikeBaseline() async throws {
-        // On a cell, super/sub act as baseline, which this subset renders as the
-        // row's middle: they neither top-align the cell nor raise its text.
+        // On a cell, super/sub act as baseline (CSS 2.1 §17.5.3): a line of
+        // text starts at the row's top beside a middle-aligned two-line cell,
+        // and is not raised.
         let css = resetCSS + "\n.sup { vertical-align: super; } .sub { vertical-align: sub; }"
         let found = try await texts(
             """
@@ -140,9 +141,33 @@ struct BrowserTableLayoutTests {
         )
         let visible = found.filter { $0.rect.rawValue.width > 0 }
         #expect(visible.count == 4)
-        // Row height is 2 lines = 34: a middle-aligned single line starts at 8.5.
-        #expect(abs(visible[2].rect.rawValue.minY - 8.5) < 0.75)
-        #expect(abs(visible[3].rect.rawValue.minY - 8.5) < 0.75)
+        #expect(abs(visible[2].rect.rawValue.minY - 0) < 0.5, "\(visible[2].rect)")
+        #expect(abs(visible[3].rect.rawValue.minY - 0) < 0.5, "\(visible[3].rect)")
+    }
+
+    /// Cells aligned on the baseline, as cells of rows made with `display`
+    /// are, put their first lines on one baseline, whatever their font size or
+    /// top padding; the row is tall enough for the deepest of them below it.
+    @Test func baselineCellsShareTheirFirstLinesBaseline() async throws {
+        let css = resetCSS + """
+
+            .t { display: table; } .r { display: table-row; } .c { display: table-cell; }
+            .big { font-size: 34px; } .pad { padding-top: 10px; }
+            """
+        let result = try await BrowserLayoutTestSupport.layout(
+            "<html><body><div class=\"t\"><div class=\"r\"><div class=\"c big\">BIG</div>"
+                + "<div class=\"c\">small<br/>more</div><div class=\"c pad\">padded</div></div></div>"
+                + "<p>AFTER</p></body></html>",
+            cssTexts: [css], width: 400, height: 800)
+        func fragment(_ text: String) throws -> TextFragment {
+            try #require(BrowserLayoutTestSupport.fragment(text, in: result), "\(text)")
+        }
+        let big = try fragment("BIG"), small = try fragment("small"), padded = try fragment("padded")
+        let more = try fragment("more"), after = try fragment("AFTER")
+        #expect(abs(small.baselineY - big.baselineY) < 0.5, "\(big.baselineY) \(small.baselineY)")
+        #expect(abs(padded.baselineY - big.baselineY) < 0.5, "\(big.baselineY) \(padded.baselineY)")
+        #expect(big.rect.rawValue.minY < small.rect.rawValue.minY, "the big line starts higher")
+        #expect(after.rect.rawValue.minY >= more.rect.rawValue.maxY - 0.5, "the row holds the second line: \(more.rect) \(after.rect)")
     }
 
     @Test func borderSpacingSeparatesCellsAndRows() async throws {
