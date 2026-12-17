@@ -577,11 +577,14 @@ enum BlockLayout {
     /// Resolves the used size of a replaced element against the containing block.
     /// Preserves aspect ratio when exactly one dimension is specified; clamps to
     /// `max-width`; `max-width: 100%` (the common EPUB rule) clamps to the container.
-    /// A clamp to `max-width` or `max-height` scales the other dimension only when that
-    /// one is auto (CSS 2.1 §10.4): a specified height stays when the width is clamped,
-    /// and `object-fit` decides how the picture fills the box. `containerHeight` is the
-    /// containing block's height when it is definite (`definiteContentHeight`), what a
-    /// percentage height or maximum height resolves against.
+    /// In horizontal writing, a clamp to `max-width` or `max-height` scales the other
+    /// dimension only when that one is auto (CSS 2.1 §10.4): a height from CSS stays when
+    /// the width is clamped, and `object-fit` decides how the picture fills the box. A
+    /// height from an HTML attribute scales with the width, as the reader's defaults
+    /// (`img { height: auto }`) have it; so does every height in vertical writing.
+    /// `containerHeight` is the containing block's height when it is definite
+    /// (`definiteContentHeight`), what a percentage height or maximum height resolves
+    /// against.
     static func resolveReplacedSize(
         intrinsic: CGSize,
         style: ComputedStyle,
@@ -589,7 +592,8 @@ enum BlockLayout {
         rootFontSize: CGFloat,
         containerHeight: CGFloat? = nil,
         viewportHeight: CGFloat? = nil,
-        viewportWidth: CGFloat? = nil
+        viewportWidth: CGFloat? = nil,
+        textWritingMode: ReaderWritingMode = .horizontal
     ) -> CGSize {
         let ctx = LayoutContext(
             rootFontSize: rootFontSize, percentBase: containerWidth,
@@ -629,23 +633,25 @@ enum BlockLayout {
             w = intrinsic.width
             h = intrinsic.height
         }
+        let horizontal = textWritingMode == .horizontal
+        let keepsHeight = horizontal && heightSpec != nil && !style.heightIsPresentational
+        let keepsWidth = horizontal && widthSpec != nil
         if let maxW = maxWidth, w > maxW {
             let scale = maxW / w
             w = maxW
-            if heightSpec == nil { h *= scale }
+            if !keepsHeight { h *= scale }
         }
         if let maxH = maxHeight, h > maxH {
             let scale = maxH / h
             h = maxH
-            if widthSpec == nil { w *= scale }
+            if !keepsWidth { w *= scale }
         }
-        // The reader keeps a picture within the container's width, as `max-width: 100%`
-        // would. A specified height stays only when `object-fit` paints the picture
-        // inside the box: a filled box keeps its shape rather than squash the picture.
+        // The reader keeps a picture within the container's width: its defaults are
+        // `img { max-width: 100% }`, and the clamp is that one.
         if containerWidth > 0 && w > containerWidth {
             let scale = containerWidth / w
             w = containerWidth
-            if heightSpec == nil || style.objectFit == .fill { h *= scale }
+            if !keepsHeight { h *= scale }
         }
         return CGSize(width: max(w, 0), height: max(h, 0))
     }
@@ -896,7 +902,8 @@ enum BlockLayout {
             rootFontSize: rootFontSize,
             containerHeight: box.imageContainingHeight,
             viewportHeight: viewportHeight,
-            viewportWidth: viewportWidth
+            viewportWidth: viewportWidth,
+            textWritingMode: textWritingMode
         )
         // Paged layout fits a block picture to its page in PageWalker; continuous vertical
         // layout has no later stage, so the screen's limit applies here.
@@ -936,7 +943,8 @@ enum BlockLayout {
                 rootFontSize: rootFontSize,
                 containerHeight: containerHeight,
                 viewportHeight: viewportHeight,
-                viewportWidth: viewportWidth
+                viewportWidth: viewportWidth,
+                textWritingMode: textWritingMode
             )
             // An inline image taller than a full fragment must scale here, not
             // in PageWalker: line breaking, alignment, and line metrics all read

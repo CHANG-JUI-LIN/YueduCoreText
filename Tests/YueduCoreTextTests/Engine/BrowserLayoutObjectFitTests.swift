@@ -124,6 +124,39 @@ struct BrowserLayoutObjectFitTests {
         #expect(picture.tiling == nil)
     }
 
+    @Test("a height from an HTML attribute scales with a clamped width, as the reader's img { height: auto } has it")
+    func attributeHeightScalesWithClampedWidth() async throws {
+        let pictures = try await Self.pictures(
+            "<p><img width='480' height='320' src='wide.png'/></p>", css: "p { margin: 0 } img { max-width: 100% }",
+            width: 300, height: 400)
+        let picture = try #require(pictures.first)
+        #expect(abs(picture.rect.width - 284) < 0.5 && abs(picture.rect.height - 284 / 1.5) < 0.5)
+    }
+
+    @Test("a height from CSS stays when the picture is clamped to the container's width")
+    func authoredHeightStaysAtContainerWidth() async throws {
+        let pictures = try await Self.pictures(
+            "<p><img src='wide.png'/></p>", css: "p { margin: 0 } img { height: 300px }", width: 300, height: 400)
+        let picture = try #require(pictures.first)
+        #expect(abs(picture.rect.width - 284) < 0.5 && abs(picture.rect.height - 300) < 0.5)
+        #expect(picture.tiling == nil)
+    }
+
+    @Test("a vertical chapter's pictures fill their boxes and keep their proportions")
+    func verticalChapterIgnoresObjectFit() async throws {
+        var config = BrowserLayoutConfig(renderWidth: 300, renderHeight: 400, rootFontSize: 17,
+                                         fontFamilies: [], textColor: .black, backgroundColor: .white)
+        config.writingMode = .verticalRTL
+        let document = BrowserLayoutDocument(
+            html: "<html><body><p><img src='wide.png'/></p></body></html>",
+            cssTexts: ["img { width: 200px; height: 100px; object-fit: contain }"],
+            config: config, imageLoader: { Self.image($0) })
+        let pages = try await document.renderPages(containerSize: CGSize(width: 300, height: 400))
+        let pictures = BrowserLayoutTestSupport.allImageFragments(pages)
+        #expect(!pictures.isEmpty)
+        #expect(pictures.allSatisfy { $0.tiling == nil })
+    }
+
     @Test("a specified width stays when max-height clamps the height")
     func specifiedWidthStaysUnderMaxHeight() async throws {
         let pictures = try await Self.pictures(

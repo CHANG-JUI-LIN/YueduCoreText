@@ -16,8 +16,8 @@ enum ObjectFit {
     /// Where the picture is painted inside `box`: centred, as `object-position`'s initial
     /// `50% 50%` places it (the property is not parsed), and clipped to the box. Nil when
     /// the picture paints the box itself: `fill`, a picture of no size, or one that
-    /// already fills the box. Horizontal writing only: a vertical page turns its pictures'
-    /// boxes, not a painted area inside them.
+    /// already fills the box. A vertical chapter's pictures are always `fill`
+    /// (`applyObjectFit`): its pages turn a picture's box, not a painted area inside it.
     static func tiling(_ fit: CSSObjectFit, natural: CGSize, box: CGRect,
                        writingMode: ReaderWritingMode) -> BackgroundTiling? {
         guard writingMode == .horizontal, natural.width > 0, natural.height > 0,

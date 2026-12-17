@@ -797,6 +797,7 @@ final class ComputedStyleTreeBuilder {
                 style.width = length(dimension)
             case (.height, .dimension(let dimension)):
                 style.height = length(dimension)
+                style.heightIsPresentational = true
             case (.listStyleType, .listStyleType(let type)):
                 style.listStyleType = type == .none ? .none : .counterStyle(type.rawValue)
             case (.color, .color(let color)):
@@ -923,9 +924,14 @@ enum ComputedStylePropertyApplier {
     }
 
     /// `object-fit`, kept out of `apply` as `applyCaptionSide` is. Not inherited:
-    /// `inherit` takes the parent's.
+    /// `inherit` takes the parent's. A vertical chapter's pictures fill their boxes:
+    /// its layout turns a picture's box, not a painted area inside it.
     @inline(never)
     fileprivate static func applyObjectFit(_ value: String, to style: inout ComputedStyle, ctx: ApplyContext) {
+        guard ctx.writingMode == .horizontal else {
+            style.objectFit = .fill
+            return
+        }
         switch value {
         case "fill", "initial", "unset": style.objectFit = .fill
         case "contain": style.objectFit = .contain
@@ -935,6 +941,13 @@ enum ComputedStylePropertyApplier {
         case "inherit": style.objectFit = ctx.parent.objectFit
         default: break
         }
+    }
+
+    /// A `height` from CSS, which takes the place of one an HTML attribute gave
+    /// (`ComputedStyle.heightIsPresentational`). Out of `apply` as `applyCaptionSide` is.
+    @inline(never)
+    fileprivate static func markHeightAuthored(_ style: inout ComputedStyle) {
+        if style.heightIsPresentational { style.heightIsPresentational = false }
     }
 
     fileprivate static func apply(key: String, value raw: String, to style: inout ComputedStyle, ctx: ApplyContext) {
@@ -1391,7 +1404,11 @@ enum ComputedStylePropertyApplier {
                 style.textCombineUpright = TextCombineUpright.parse(value)
             }
         case "width": if let l = Self.inlineAxisLength(value) { style.width = l }
-        case "height": if let l = CSSLengthResolver.parse(value) { style.height = l }
+        case "height":
+            if let l = CSSLengthResolver.parse(value) {
+                style.height = l
+                markHeightAuthored(&style)
+            }
         case "transform", "-webkit-transform":
             style.transformRotate = Self.parseTransformRotate(value)
         case "min-height": style.minHeight = CSSLengthResolver.parse(value)

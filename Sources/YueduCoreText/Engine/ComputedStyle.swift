@@ -314,6 +314,7 @@ struct Positioning: Equatable {
     var boxSizingBorderBox = false
     var captionSideBottom = false
     var objectFit: CSSObjectFit = .fill
+    var heightIsPresentational = false
 }
 
 struct ComputedStyle: Equatable {
@@ -386,6 +387,15 @@ struct ComputedStyle: Equatable {
     var objectFit: CSSObjectFit {
         get { positioning.objectFit }
         set { positioning.objectFit = newValue }
+    }
+    /// `height` came from an HTML attribute (`<img height>`), not from CSS. The reader's
+    /// own defaults, which the WebKit reference states as `img { height: auto }`, set
+    /// such a height aside, so a picture whose width is clamped keeps its proportions;
+    /// a height from CSS stays (`BlockLayout.resolveReplacedSize`). Not inherited. Out
+    /// of line (`positioningStorage`).
+    var heightIsPresentational: Bool {
+        get { positioning.heightIsPresentational }
+        set { positioning.heightIsPresentational = newValue }
     }
     /// Out of the flow at a place of its own (CSS 2.1 §9.6).
     var isAbsolutelyPositioned: Bool { position == .absolute }

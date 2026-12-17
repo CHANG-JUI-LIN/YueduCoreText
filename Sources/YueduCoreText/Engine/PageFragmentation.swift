@@ -253,7 +253,8 @@ public struct ImageFragment {
 
     var paintTransform: PaintTransform? = nil
     /// A CSS background that repeats or is clipped: `rect` is its first tile.
-    /// nil draws the image once in `rect`.
+    /// A picture whose `object-fit` is not `fill`: where it is painted inside
+    /// `rect`, clipped to it (`ObjectFit.tiling`). nil draws the image once in `rect`.
     var tiling: BackgroundTiling? = nil
 }
 

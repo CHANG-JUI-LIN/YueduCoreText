@@ -234,8 +234,10 @@ public struct DisplayImageItem {
     public let isBackgroundPaint: Bool
     public var paintTransform: PaintTransform? = nil
     /// A CSS background that repeats or is clipped: `rect` is its first tile
-    /// and the drawer paints every tile inside `tiling.clip`. nil draws the
-    /// image once in `rect`.
+    /// and the drawer paints every tile inside `tiling.clip`. A picture whose
+    /// `object-fit` is not `fill` has one too (since 0.37): `rect` is its box,
+    /// `tiling.tile` where the picture is painted, clipped to the box. nil draws
+    /// the image once in `rect`. A host that paints the list itself honours it.
     public var tiling: BackgroundTiling? = nil
 
     public init(
