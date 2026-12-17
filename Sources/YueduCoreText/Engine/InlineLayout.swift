@@ -565,7 +565,8 @@ enum InlineLayout {
                 } else {
                     width = shapedAdvance(
                         in: shapedLine,
-                        range: NSRange(location: intersectStart + shapedOffset, length: intersectEnd - intersectStart)
+                        range: NSRange(location: intersectStart + shapedOffset, length: intersectEnd - intersectStart),
+                        rightToLeftParagraph: rightToLeft
                     )
                 }
 
@@ -1090,7 +1091,7 @@ enum InlineLayout {
             let kept = last.sourceRange.length - tail
             let advance = line.map {
                 shapedAdvance(in: $0, range: NSRange(location: (last.shapedRange ?? last.sourceRange).location + kept,
-                                                     length: tail))
+                                                     length: tail), rightToLeftParagraph: true)
             } ?? 0
             runs[runs.count - 1].dropTrailing(tail, advance: advance)
         } else {
@@ -1101,7 +1102,24 @@ enum InlineLayout {
     /// Measure the retained line instead of reshaping each DOM slice. A slice
     /// can end inside a kerned pair or ligature; standalone shaping loses that
     /// context and shifts every following fragment away from its drawn glyphs.
-    private static func shapedAdvance(in line: CTLine, range: NSRange) -> CGFloat {
+    /// Whether `run` draws nothing for the characters in `indices`: none of its glyphs
+    /// for them advances.
+    @inline(never)
+    private static func drawsNothing(_ run: CTRun, in indices: Range<Int>) -> Bool {
+        let count = CTRunGetGlyphCount(run)
+        guard count > 0, !indices.isEmpty else { return false }
+        var stringIndices = [CFIndex](repeating: 0, count: count)
+        var advances = [CGSize](repeating: .zero, count: count)
+        CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &stringIndices)
+        CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
+        for glyph in 0..<count where indices.contains(stringIndices[glyph]) && advances[glyph].width != 0 {
+            return false
+        }
+        return true
+    }
+
+    private static func shapedAdvance(in line: CTLine, range: NSRange,
+                                      rightToLeftParagraph: Bool = false) -> CGFloat {
         var advance: CGFloat = 0
         // Where each run starts along the line: the runs come in visual order,
         // each as wide as its typographic bounds. Not the first glyph's
@@ -1125,8 +1143,22 @@ enum InlineLayout {
             func offset(at index: Int) -> CGFloat {
                 // A bidi boundary has two caret offsets. The run's own edges
                 // select its affinity; interior indices retain ligature carets.
-                if index == runRange.location { return runStart + (rtl ? width : 0) }
-                if index == NSMaxRange(runRange) { return runStart + (rtl ? 0 : width) }
+                // In a right-to-left paragraph, an index with nothing drawn
+                // between it and an edge of the run is that edge: the word joiner
+                // that ties an inline box's edge to its text sits inside the
+                // text's run, and CoreText puts the caret before it on the run's
+                // far side (`<p dir=rtl><span style="padding-left:30px">ab</span>`
+                // measured `ab` 0 wide). A left-to-right paragraph keeps the
+                // caret: a collapsed space draws nothing there, and the caret
+                // splits the justification around it as WebKit does.
+                if index == runRange.location
+                    || (rightToLeftParagraph && drawsNothing(run, in: runRange.location..<index)) {
+                    return runStart + (rtl ? width : 0)
+                }
+                if index == NSMaxRange(runRange)
+                    || (rightToLeftParagraph && drawsNothing(run, in: index..<NSMaxRange(runRange))) {
+                    return runStart + (rtl ? 0 : width)
+                }
                 return GlyphBoundary.offset(line, at: index)
             }
             advance += abs(offset(at: NSMaxRange(part)) - offset(at: part.location))

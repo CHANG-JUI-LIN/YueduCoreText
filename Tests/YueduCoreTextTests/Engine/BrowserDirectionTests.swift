@@ -294,6 +294,22 @@ struct BrowserDirectionTests {
         #expect(abs(leading.map(\.minX).min() ?? 1) < 0.5)
     }
 
+    @Test("a left-to-right word beside an inline box's edge in a right-to-left paragraph keeps its width")
+    func wordBesideEdgeKeepsWidth() async throws {
+        let plain = Self.texts(try await Self.pages("<p dir=\"rtl\">xyab</p>"))
+        let wordWidth = try #require(plain.first).width
+        for (body, rightEdge) in [("<span style=\"padding-left:30px\">xyab</span>", Self.width),
+                                  ("<span style=\"padding:0 30px\">xyab</span>", Self.width - 30)] {
+            let rects = Self.texts(try await Self.pages("<p dir=\"rtl\">\(body)</p>"))
+            #expect(rects.count == 1, "\(body)")
+            #expect(abs((rects.first?.width ?? 0) - wordWidth) < 0.5, "\(body): \(rects)")
+            #expect(abs((rects.first?.maxX ?? 0) - rightEdge) < 0.5, "\(body): \(rects)")
+        }
+        let split = Self.texts(try await Self.pages("<p dir=\"rtl\">xy<span style=\"padding-left:30px\">ab</span></p>"))
+        #expect(split.count == 2)
+        #expect(abs(split.reduce(0) { $0 + $1.width } - wordWidth) < 0.5, "\(split)")
+    }
+
     @Test("a right-to-left list's number reads from the right: its period faces the text")
     func markerReadsFromRight() async throws {
         let pages = try await Self.pages("<ol dir=\"rtl\"><li>אב</li></ol>")
