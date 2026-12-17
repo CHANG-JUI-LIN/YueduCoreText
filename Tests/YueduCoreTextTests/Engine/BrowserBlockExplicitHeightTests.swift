@@ -80,6 +80,33 @@ struct BrowserBlockExplicitHeightTests {
         #expect(abs(end - b - 39) < 0.5, "a=\(a) b=\(b) end=\(end)")
     }
 
+    /// A minimum height in viewport units raises a height in them, on a page and in
+    /// the scroll reader's viewport session alike.
+    @Test func viewportMinimumHeightRaisesViewportHeight() throws {
+        let html = """
+            <html><body style="margin: 0;">
+            <div style="height: 50vh; min-height: 100vh;"><p style="margin: 0;">a</p></div>
+            <p style="margin: 0;">end</p>
+            </body></html>
+            """
+        let paged = try makeLayout(html, height: 800)
+        #expect(abs(paged.rootBox.children[0].frame.height - 800) < 0.5)
+        let config = BrowserLayoutConfig(
+            renderWidth: 390, renderHeight: 800, rootFontSize: 16,
+            fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white
+        )
+        let document = try HTMLLayoutDocument(html: html, configuration: config).makeViewportSession()
+            .layout(in: CGRect(x: 0, y: 0, width: 390, height: 100_000))
+        let source = document.sourceText as NSString
+        let tops: [String: CGFloat] = Dictionary(document.displayList.items.compactMap { item in
+            guard case .text(let found) = item, found.sourceRange.length > 0,
+                  NSMaxRange(found.sourceRange) <= source.length else { return nil }
+            return (source.substring(with: found.sourceRange), found.rect.rawValue.minY)
+        }, uniquingKeysWith: { first, _ in first })
+        let a = try #require(tops["a"]), end = try #require(tops["end"])
+        #expect(abs(end - a - 800) < 0.5)
+    }
+
     @Test func percentHeightStaysAuto() throws {
         let layout = try makeLayout("""
             <html><body style="margin: 0;">

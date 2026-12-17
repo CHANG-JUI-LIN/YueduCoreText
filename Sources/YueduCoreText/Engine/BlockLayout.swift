@@ -559,11 +559,9 @@ enum BlockLayout {
         ) {
             box.contentSize.height = max(0, used - blockBoxExtras)
         }
-        if let minimum = box.styleMinHeight, case .percent = minimum {
-            // An indefinite block-height percentage computes to zero here.
-        } else if let minimum = box.styleMinHeight,
-                  let used = CSSLengthResolver.resolve(minimum, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0) {
-            box.contentSize.height = max(box.contentSize.height, used - blockBoxExtras)
+        if let minimum = usedMinimumHeight(of: box, rootFontSize: rootFontSize,
+                                           viewportHeight: viewportHeight, viewportWidth: viewportWidth) {
+            box.contentSize.height = max(box.contentSize.height, minimum - blockBoxExtras)
         }
         box.frame = ParentLocalRect(rawValue: CGRect(
             x: box.frame.rawValue.minX,
@@ -836,13 +834,23 @@ enum BlockLayout {
         let extras: CGFloat = box.styleBoxSizingBorderBox
             ? box.borders.top + box.borders.bottom + box.padding.top + box.padding.bottom : 0
         var height = max(0, used - extras)
-        if let minimum = box.styleMinHeight, case .percent = minimum {
-        } else if let minimum = box.styleMinHeight,
-                  let usedMinimum = CSSLengthResolver.resolve(minimum, emBase: box.styleFontSize,
-                                                              remBase: rootFontSize, percentBase: 0) {
-            height = max(height, usedMinimum - extras)
+        if let minimum = usedMinimumHeight(of: box, rootFontSize: rootFontSize,
+                                           viewportHeight: viewportHeight, viewportWidth: viewportWidth) {
+            height = max(height, minimum - extras)
         }
         return height
+    }
+
+    /// A block's `min-height` as a length, viewport units resolved as its `height` is;
+    /// nil for none and for a percentage, which an indefinite containing block's height
+    /// computes to zero. Out of line: `layOut` recurses once per level of nesting.
+    @inline(never)
+    static func usedMinimumHeight(of box: BlockBox, rootFontSize: CGFloat,
+                                  viewportHeight: CGFloat?, viewportWidth: CGFloat?) -> CGFloat? {
+        guard let minimum = box.styleMinHeight else { return nil }
+        if case .percent = minimum { return nil }
+        return CSSLengthResolver.resolve(minimum, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0,
+                                         viewportHeight: viewportHeight, viewportWidth: viewportWidth)
     }
 
     /// Lays out an absolutely positioned child of `box` and places it (horizontal writing).
