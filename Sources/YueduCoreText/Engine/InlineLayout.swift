@@ -821,12 +821,32 @@ enum InlineLayout {
         let verticalForms = kCTVerticalFormsAttributeName as NSAttributedString.Key
         attributed.addAttribute(verticalForms, value: true, range: whole)
         disableFontKerning(in: attributed)
+        alignOrientationRuns(in: attributed)
         attributed.enumerateAttribute(textOrientationKey, in: whole) { value, range, _ in
             switch orientation(value) {
             case .mixed: CJKTypography.applyOrientation(to: attributed, in: range)
             case .upright: break
             case .sideways: laySideways(attributed, in: range)
             }
+        }
+    }
+
+    /// A combining mark that starts a run of another orientation than its base's (an
+    /// upright span's A, then U+0301 after it) takes its base's: a character is turned
+    /// whole, and each pass below walks whole characters.
+    static func alignOrientationRuns(in attributed: NSMutableAttributedString) {
+        let string = attributed.string as NSString
+        var fixes: [(NSRange, Any?)] = []
+        attributed.enumerateAttribute(textOrientationKey, in: NSRange(location: 0, length: attributed.length)) { _, range, _ in
+            guard range.location > 0 else { return }
+            let character = string.rangeOfComposedCharacterSequence(at: range.location)
+            guard character.location < range.location else { return }
+            let tail = NSRange(location: range.location, length: NSMaxRange(character) - range.location)
+            fixes.append((tail, attributed.attribute(textOrientationKey, at: character.location, effectiveRange: nil)))
+        }
+        for (range, value) in fixes {
+            if let value { attributed.addAttribute(textOrientationKey, value: value, range: range) }
+            else { attributed.removeAttribute(textOrientationKey, range: range) }
         }
     }
 
@@ -848,6 +868,7 @@ enum InlineLayout {
     /// Ruby text, which stands upright throughout under `mixed` (`RubyInlineLayout`), lays
     /// its `sideways` runs on their side.
     static func laySidewaysRuns(in attributed: NSMutableAttributedString) {
+        alignOrientationRuns(in: attributed)
         attributed.enumerateAttribute(textOrientationKey, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
             if orientation(value) == .sideways { laySideways(attributed, in: range) }
         }
@@ -857,6 +878,7 @@ enum InlineLayout {
     /// inline-block's width, `BoxTreeBuilder`): its `upright` runs take vertical forms,
     /// whose advances are what they take down the column, an em for each Latin letter.
     static func standUprightRuns(in attributed: NSMutableAttributedString) {
+        alignOrientationRuns(in: attributed)
         attributed.enumerateAttribute(textOrientationKey, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
             if orientation(value) == .upright {
                 attributed.addAttribute(kCTVerticalFormsAttributeName as NSAttributedString.Key, value: true, range: range)

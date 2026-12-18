@@ -82,6 +82,28 @@ struct TextOrientationTests {
         return false
     }
 
+    @Test("A combining mark after a run is turned with its base")
+    func combiningMarkFollowsItsBase() throws {
+        let font = try #require(UIFont(name: "PingFangSC-Regular", size: 17))
+        func laid(_ text: String, sideways: Int) -> NSMutableAttributedString {
+            let attributed = NSMutableAttributedString(string: text, attributes: [.font: font])
+            attributed.addAttribute(InlineLayout.textOrientationKey, value: CSSTextOrientation.sideways.rawValue,
+                                    range: NSRange(location: 0, length: sideways))
+            InlineLayout.applyVerticalOrientation(to: attributed)
+            return attributed
+        }
+        let forms = kCTVerticalFormsAttributeName as NSAttributedString.Key
+        // A sideways A, then U+0301 outside its span: both lie on their side, centred once.
+        let marked = laid("A\u{0301}字", sideways: 1)
+        let alone = laid("A字", sideways: 1)
+        #expect(marked.attribute(forms, at: 1, effectiveRange: nil) as? Bool != true)
+        let offset = { (text: NSAttributedString, at: Int) in
+            (text.attribute(.baselineOffset, at: at, effectiveRange: nil) as? NSNumber)?.doubleValue ?? 0 }
+        #expect(offset(marked, 0) == offset(alone, 0) && offset(marked, 1) == offset(alone, 0),
+                "\(offset(marked, 0)) \(offset(marked, 1)) \(offset(alone, 0))")
+        #expect(marked.attribute(forms, at: 2, effectiveRange: nil) as? Bool == true)
+    }
+
     @Test("An inline-block is as long as its upright text")
     func inlineBlock() async throws {
         let length = try await extent("display:inline-block;text-orientation:upright")
