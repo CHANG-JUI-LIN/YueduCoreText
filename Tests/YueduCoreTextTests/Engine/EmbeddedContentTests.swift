@@ -109,6 +109,17 @@ struct EmbeddedContentTests {
                                                      mediaType: "audio/mp4", title: "Evening song")])
         #expect(layout.pictures.map { $0.rect.rawValue.size } == [CGSize(width: 250, height: 31)])
         #expect(layout.texts.allSatisfy { !$0.contains("fallback") }, "\(layout.texts)")
+        // WKWebView's controls (iOS 27.2): a gray bar, a light play button, a white knob.
+        let image = try #require(layout.pictures.first?.image?.cgImage)
+        let scale = CGFloat(image.width) / 250
+        func shade(_ x: CGFloat, _ y: CGFloat) throws -> CGFloat {
+            try #require(Self.gray(image, x: Int(x * scale), y: Int(y * scale)))
+        }
+        let bar = try shade(150, 5), play = try shade(19, 15.5), knob = try shade(82, 15.5), corner = try shade(0.5, 0.5)
+        #expect(abs(bar - 135 / 255) < 0.02, "the bar: \(bar)")
+        #expect(abs(play - 226 / 255) < 0.02, "the play button: \(play)")
+        #expect(knob > 0.98, "the knob: \(knob)")
+        #expect(corner < 0.05, "a rounded corner leaves the page showing: \(corner)")
     }
 
     @Test func anAudioWithControlsAndNoSourceIsABarWithNothingToPlay() async throws {
@@ -132,8 +143,9 @@ struct EmbeddedContentTests {
         let image = try #require(picture.image?.cgImage)
         let topLeft = try #require(Self.gray(image, x: image.width / 2, y: 0))
         let bottomRight = try #require(Self.gray(image, x: image.width / 2, y: image.height - 1))
-        #expect(topLeft < 0.05, "inset darkens the top and left: \(topLeft)")
-        #expect(abs(bottomRight - 84 / 255) < 0.02, "and lightens the bottom and right (WebKit: 84): \(bottomRight)")
+        // Black is too dark to darken: WebKit paints the top and left 84 and the bottom and right 168.
+        #expect(abs(topLeft - 84 / 255) < 0.02, "the top and left (WebKit: 84): \(topLeft)")
+        #expect(abs(bottomRight - 168 / 255) < 0.02, "the bottom and right (WebKit: 168): \(bottomRight)")
     }
 
     @Test func aFrameOfAVideoFilePlaysAsAVideo() async throws {

@@ -146,10 +146,16 @@ struct HorizontalRuleAndMonospaceTests {
         let outset = Self.edge(128, .outset)
         #expect(Self.rgb(outset.paintedBevel(topOrLeft: true).color) == [212, 212, 212, 255])
         #expect(Self.rgb(outset.paintedBevel(topOrLeft: false).color) == [44, 44, 44, 255])
-        // At or below rgb(32,32,32) nothing darkens; black lightens to 84.
-        #expect(Self.rgb(Self.edge(0, .inset).paintedBevel(topOrLeft: true).color) == [0, 0, 0, 255])
-        #expect(Self.rgb(Self.edge(32, .inset).paintedBevel(topOrLeft: true).color) == [32, 32, 32, 255])
-        #expect(Self.rgb(Self.edge(0, .inset).paintedBevel(topOrLeft: false).color) == [84, 84, 84, 255])
+        // At or below rgb(32,32,32) a colour is too dark to darken: it lightens once for
+        // the dark side and twice for the light side (WKWebView iOS 27.2).
+        for (white, darkSide, lightSide) in [(0, 84, 168), (20, 104, 188), (32, 116, 200), (33, 0, 117)] {
+            let edge = Self.edge(CGFloat(white), .inset)
+            #expect(Self.rgb(edge.paintedBevel(topOrLeft: true).color) == [darkSide, darkSide, darkSide, 255], "\(white)")
+            #expect(Self.rgb(edge.paintedBevel(topOrLeft: false).color) == [lightSide, lightSide, lightSide, 255], "\(white)")
+        }
+        let darkRed = BorderEdge(width: 1, color: UIColor(red: 40 / 255, green: 0, blue: 0, alpha: 1), style: .outset)
+        #expect(Self.rgb(darkRed.paintedBevel(topOrLeft: true).color) == [208, 0, 0, 255])
+        #expect(Self.rgb(darkRed.paintedBevel(topOrLeft: false).color) == [124, 0, 0, 255])
         // At or above rgb(235,235,235) nothing lightens; white darkens to 171.
         #expect(Self.rgb(Self.edge(235, .inset).paintedBevel(topOrLeft: false).color) == [235, 235, 235, 255])
         #expect(Self.rgb(Self.edge(255, .inset).paintedBevel(topOrLeft: false).color) == [255, 255, 255, 255])

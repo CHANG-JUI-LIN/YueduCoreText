@@ -182,7 +182,7 @@ enum BrowserLayoutSemanticContent {
                     // html.css shows an audio only with controls (`ComputedStyleTreeBuilder`
                     // hides the rest): a control bar, never its children.
                     let source = EmbeddedContent.audioSource(element, sources: EmbeddedContent.sources(of: node))
-                    let image = MediaPlaceholderRenderer.audioImage(title: title(element))
+                    let image = MediaPlaceholderRenderer.audioImage()
                     if mediaKinds.contains(.audio), let source, let href = source.attribute("src") {
                         let media = EPUBMediaAttachment(kind: .audio, sourceHref: href,
                                                         mediaType: source.attribute("type"), title: title(element))

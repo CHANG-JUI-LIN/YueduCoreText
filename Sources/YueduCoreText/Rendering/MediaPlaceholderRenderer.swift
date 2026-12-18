@@ -72,30 +72,33 @@ public enum MediaPlaceholderRenderer {
                                       opaque: false) {}
     }
 
-    /// An `audio` with controls: WebKit's 250 by 31 control bar, with a play button
-    /// and the title.
-    public static func audioImage(title: String?) -> PlatformImage {
-        let width: CGFloat = 250
-        let height: CGFloat = 31
-        return PlatformGraphics.image(size: CGSize(width: width, height: height), opaque: false) {
-            let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            PlatformColor(white: 0.93, alpha: 1).setFill()
-            PlatformBezierPath(roundedRect: bounds, cornerRadius: height / 2).fill()
-            let diameter = height - 10
-            let disc = CGRect(x: 5, y: 5, width: diameter, height: diameter)
-            PlatformColor(white: 0.15, alpha: 1).setFill()
-            PlatformBezierPath(ovalIn: disc).fill()
-            playTriangle(in: disc, color: .white)
-            let textLeft = disc.maxX + 10
-            let room = CGRect(x: textLeft, y: 0, width: max(0, width - textLeft - 14), height: height)
-            let label = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if label.isEmpty {
-                PlatformColor(white: 0.55, alpha: 1).setFill()
-                PlatformBezierPath(roundedRect: CGRect(x: room.minX, y: height / 2 - 1.5, width: room.width, height: 3),
-                                   cornerRadius: 1.5).fill()
-            } else {
-                draw(label, in: CGRect(x: room.minX, y: (height - 16) / 2, width: room.width, height: 16),
-                     size: 12, color: PlatformColor(white: 0.15, alpha: 1))
+    /// An `audio` with controls, as WKWebView (iOS 27.2) draws its inline controls
+    /// before playing: a 250 by 31 gray bar with rounded corners holding a play
+    /// button, the elapsed time, an empty track with its knob, and the duration.
+    /// Like WebKit's it names nothing: the title goes to the player and to VoiceOver.
+    public static func audioImage() -> PlatformImage {
+        let size = CGSize(width: 250, height: 31)
+        return PlatformGraphics.image(size: size, opaque: false) {
+            PlatformColor(white: 135 / 255, alpha: 1).setFill()
+            PlatformBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8).fill()
+            let play = PlatformBezierPath()
+            play.move(to: CGPoint(x: 16, y: 9.25))
+            play.addLine(to: CGPoint(x: 16, y: 21.25))
+            play.addLine(to: CGPoint(x: 26.75, y: 15.25))
+            play.close()
+            PlatformColor(white: 226 / 255, alpha: 1).setFill()
+            play.fill()
+            PlatformColor(white: 147 / 255, alpha: 1).setFill()
+            PlatformBezierPath(roundedRect: CGRect(x: 82, y: 12.75, width: 113.5, height: 5), cornerRadius: 2.5).fill()
+            PlatformColor.white.setFill()
+            PlatformBezierPath(ovalIn: CGRect(x: 77.5, y: 10.9, width: 9.2, height: 9.2)).fill()
+            let font = PlatformFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            let time = NSAttributedString(string: "00:00", attributes: [
+                .font: font, .foregroundColor: PlatformColor(white: 202 / 255, alpha: 1),
+            ])
+            // The digits stand on y = 19.3, as WebKit's do.
+            for x: CGFloat in [43, 200] {
+                time.draw(at: CGPoint(x: x, y: 19.3 - font.ascender))
             }
         }
     }
