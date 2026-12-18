@@ -107,6 +107,23 @@ struct BrowserBlockExplicitHeightTests {
         #expect(abs(end - a - 800) < 0.5)
     }
 
+    /// The `<html>` element's viewport units resolve in the scroll reader's viewport
+    /// session as in the paged layout: `padding-left: 10vh` of an 800 tall viewport.
+    @Test func rootElementViewportUnitsInTheViewportSession() throws {
+        let html = "<html style=\"padding-left: 10vh\"><body style=\"margin: 0;\"><p style=\"margin: 0;\">a</p></body></html>"
+        let config = BrowserLayoutConfig(
+            renderWidth: 390, renderHeight: 800, rootFontSize: 16,
+            fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white
+        )
+        let document = try HTMLLayoutDocument(html: html, configuration: config).makeViewportSession()
+            .layout(in: CGRect(x: 0, y: 0, width: 390, height: 100_000))
+        let left = document.displayList.items.compactMap { item -> CGFloat? in
+            guard case .text(let found) = item, found.sourceRange.length > 0 else { return nil }
+            return found.rect.rawValue.minX
+        }.min()
+        #expect(abs((left ?? 0) - 80) < 0.5, "\(String(describing: left))")
+    }
+
     /// A vertical chapter lays out transposed, its viewport units turned with the axes
     /// (`LogicalFlow.style`): a physical `min-width: 50vw` is half the page's width.
     @Test func verticalMinimumHeightTurnsViewportUnits() throws {

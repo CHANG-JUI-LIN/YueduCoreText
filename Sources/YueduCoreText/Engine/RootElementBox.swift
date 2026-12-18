@@ -71,7 +71,7 @@ enum RootElementBox {
     /// the `<html>` element's box leaves of it.
     @inline(never)
     static func contentWidth(for root: BlockBox, pageWidth: CGFloat, rootFontSize: CGFloat,
-                             viewportHeight: CGFloat? = nil) -> CGFloat {
+                             viewportHeight: CGFloat) -> CGFloat {
         guard let sides = sides(for: root, pageWidth: pageWidth, rootFontSize: rootFontSize,
                                 viewportHeight: viewportHeight) else { return pageWidth }
         return sides.contentWidth
@@ -82,7 +82,7 @@ enum RootElementBox {
     /// follows every layout of the root.
     @inline(never)
     static func addInsets(to root: BlockBox, pageWidth: CGFloat, rootFontSize: CGFloat,
-                          viewportHeight: CGFloat? = nil) {
+                          viewportHeight: CGFloat) {
         guard let sides = sides(for: root, pageWidth: pageWidth, rootFontSize: rootFontSize,
                                 viewportHeight: viewportHeight) else { return }
         root.margins.top += sides.margins.top + sides.borders.top + sides.padding.top

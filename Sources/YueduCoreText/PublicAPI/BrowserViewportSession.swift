@@ -106,12 +106,14 @@ public final class BrowserViewportSession {
         _ = BlockLayout.layOut(
             root: pipeline.rootBox,
             containerWidth: RootElementBox.contentWidth(for: pipeline.rootBox, pageWidth: config.renderWidth,
-                                                        rootFontSize: config.rootFontSize),
+                                                        rootFontSize: config.rootFontSize,
+                                                        viewportHeight: config.renderHeight),
             rootFontSize: config.rootFontSize, sourceText: pipeline.sourceText,
             fontResolver: config.fontResolver, cjkTypographyStyle: config.cjkTypographyStyle,
             viewportHeight: config.renderHeight, viewportWidth: config.renderWidth,
             viewport: state)
-        RootElementBox.addInsets(to: pipeline.rootBox, pageWidth: config.renderWidth, rootFontSize: config.rootFontSize)
+        RootElementBox.addInsets(to: pipeline.rootBox, pageWidth: config.renderWidth, rootFontSize: config.rootFontSize,
+                                 viewportHeight: config.renderHeight)
         state.updateGeometry(root: pipeline.rootBox, origin: CGPoint(x: config.contentInsets.left, y: config.contentInsets.top))
     }
 

@@ -91,6 +91,78 @@ struct BlockAxisSizeTests {
         #expect(close(viewportTall.width, 310.4) && close(viewportTall.height, 232.8), "\(viewportTall)")
     }
 
+    /// A box held shorter than its text, on a page 300 tall: the text runs on over
+    /// several pages, and the paragraph after the box starts at the box's end, under it.
+    @Test("What follows a box held shorter than its text stays in sight", arguments: [
+        ("div{height:40px}", false), ("div{max-height:40px}", false), ("div{max-width:40px}", true)])
+    func whatFollowsAHeldBoxStaysInSight(_ css: String, _ vertical: Bool) async throws {
+        let text = String(repeating: "滿紙荒唐言一把辛酸淚都云作者痴誰解其中味", count: 120)
+        var config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 300, rootFontSize: 17,
+                                         fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = vertical ? .verticalRTL : .horizontal
+        let doc = BrowserLayoutDocument(html: "<html><body><div><p>\(text)</p></div><p>後段落</p></body></html>",
+                                        cssTexts: ["body{margin:0} p{margin:0} " + css], config: config)
+        let pages = try await doc.renderPages(containerSize: CGSize(width: 366, height: 300))
+        #expect(pages.count > 3, "\(css): \(pages.count) pages")
+        let target = (doc.lastSourceText as NSString).range(of: "後段落").location
+        let after = pages.compactMap { page in
+            BrowserLayoutTestSupport.allTextFragments([page]).first { NSLocationInRange(target, $0.sourceRange) }
+                .map { (page.index, $0.rect.rawValue) }
+        }
+        #expect(after.count == 1 && after[0].0 == 0, "\(css): \(after)")
+        if !vertical, let rect = after.first?.1 { #expect(close(rect.minY, 40), "\(css): \(rect)") }
+        let bounds = CGRect(x: 0, y: 0, width: 366, height: 300).insetBy(dx: -0.5, dy: -0.5)
+        for page in pages {
+            for fragment in BrowserLayoutTestSupport.allTextFragments([page]) {
+                #expect(bounds.contains(fragment.rect.rawValue), "\(css): page \(page.index) \(fragment.rect.rawValue)")
+            }
+        }
+        // Every character is on a page: the paragraph after on the first, under the held text.
+        let shown = BrowserLayoutTestSupport.visibleText(pages, sourceText: doc.lastSourceText)
+        #expect(shown.count == text.count + 3 && shown.hasSuffix("味"), "\(css): \(shown.count) of \(text.count + 3)")
+    }
+
+    /// The document's extent takes in text that runs past the last box: across a vertical
+    /// chapter, document positions are measured from its end.
+    @Test("Text past the last box keeps its place in the document")
+    func textPastTheLastBoxKeepsItsPlace() async throws {
+        let text = String(repeating: "滿紙荒唐言一把辛酸淚都云作者痴誰解其中味", count: 120)
+        var config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 300, rootFontSize: 17,
+                                         fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = .verticalRTL
+        let doc = BrowserLayoutDocument(html: "<html><body><p>前</p><div><p>\(text)</p></div></body></html>",
+                                        cssTexts: ["body{margin:0} p{margin:0} div{max-width:40px}"], config: config)
+        let pages = try await doc.renderPages(containerSize: CGSize(width: 366, height: 300))
+        let lowest = BrowserLayoutTestSupport.allTextFragments(pages).map(\.documentRect.rawValue.minX).min() ?? -1
+        #expect(lowest > -0.5, "\(lowest)")
+    }
+
+    /// `width: 50vw` on a 100 by 100 picture in an inline-block, on a page 366 wide: the
+    /// box is as long as the picture, 183, rather than its intrinsic 100.
+    @Test("A picture sized by the viewport sizes its inline-block in vertical text")
+    func pictureInAnInlineBlockInVerticalText() async throws {
+        let pages = try await layout("<p>縦<span style='display:inline-block'><img src='a.png' style='width:50vw'/></span>縦</p>",
+                                     css: "", vertical: true, picture: CGSize(width: 100, height: 100))
+        let picture = try #require(BrowserLayoutTestSupport.allImageFragments(pages).first)
+        #expect(close(picture.rect.rawValue.width, 183) && close(picture.rect.rawValue.height, 183),
+                "\(picture.rect.rawValue)")
+    }
+
+    @Test("A limit on the body keeps the whole chapter")
+    func aLimitOnTheBodyKeepsTheChapter() async throws {
+        let text = String(repeating: "滿紙荒唐言一把辛酸淚都云作者痴誰解其中味", count: 40) + "終"
+        for (css, vertical) in [("body{max-height:50px}", false), ("body{max-width:40px}", true)] {
+            var config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 776, rootFontSize: 17,
+                                             fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+            config.writingMode = vertical ? .verticalRTL : .horizontal
+            let doc = BrowserLayoutDocument(html: "<html><body><p>\(text)</p></body></html>",
+                                            cssTexts: ["body{margin:0} " + css], config: config)
+            let pages = try await doc.renderPages(containerSize: CGSize(width: 366, height: 776))
+            let shown = BrowserLayoutTestSupport.visibleText(pages, sourceText: doc.lastSourceText)
+            #expect(shown.hasSuffix("終") && pages.count > 1, "\(css): \(pages.count) pages, ends \(shown.suffix(3))")
+        }
+    }
+
     @Test("Horizontal: viewport units across the line, max-height, and limits lifted or kept")
     func horizontalLimits() async throws {
         let wide = fills(try await layout("<div class='t'>横</div>", css: ".t{width:50vw}", vertical: false))

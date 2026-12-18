@@ -514,7 +514,8 @@ enum BoxTreeBuilder {
                 // does not wrap is not broken around it. Measured apart, `aa<img/>bb` in a
                 // float was as wide as its widest piece, and a box's margin around the
                 // picture was left out.
-                segment.append(InlineLayout.placeholder(width: atomic.usedSize.width))
+                segment.append(InlineLayout.placeholder(width: preferredWidth(of: atomic, style: run.style,
+                                                                              config: config)))
                 continue
             }
             if let unit = run.inlineBlock {
@@ -535,6 +536,25 @@ enum BoxTreeBuilder {
         }
         flushSegment()
         return maxWidth
+    }
+
+    /// A picture's width on a line measured before its container's width is known: the
+    /// size layout will give it from its own lengths, viewport units among them, on the
+    /// axes layout runs on (its picture turned with them in vertical text). A percentage
+    /// of the container counts as auto here, a limit in one as none (CSS Sizing 3 §5.2.1,
+    /// cyclic percentages). Its intrinsic size alone made a box in vertical text as long
+    /// as the picture was wide.
+    private static func preferredWidth(of atomic: AtomicInline, style: ComputedStyle,
+                                       config: BrowserLayoutConfig) -> CGFloat {
+        var own = style
+        if own.width.containsPercentage { own.width = .auto }
+        if own.maxWidth?.containsPercentage == true { own.maxWidth = nil }
+        if own.minWidth?.containsPercentage == true { own.minWidth = nil }
+        return BlockLayout.resolveReplacedSize(
+            intrinsic: LogicalFlow.size(atomic.image.size, mode: config.writingMode),
+            style: own, containerWidth: 0, rootFontSize: config.rootFontSize,
+            viewportHeight: config.layoutViewport?.height, viewportWidth: config.layoutViewport?.width,
+            textWritingMode: config.writingMode).width
     }
 
     private static func horizontalExtras(of style: ComputedStyle, percentBase: CGFloat, config: BrowserLayoutConfig) -> CGFloat {

@@ -554,7 +554,7 @@ enum BlockLayout {
         // containing-block height to resolve them against. A horizontal block picture's
         // height is the one `resolveReplacedSize` gave it, its clamps applied.
         if box.isHorizontalReplacedBlock(writingMode) {
-        } else if box.styleHeight.isBlockAxisPercentage {
+        } else if box.styleHeight.containsPercentage {
         } else if let used = CSSLengthResolver.resolve(
             box.styleHeight,
             emBase: box.styleFontSize,
@@ -566,10 +566,15 @@ enum BlockLayout {
             box.contentSize.height = max(0, used - blockBoxExtras)
         }
         // The maximum, then the minimum over it (CSS 2.1 §10.7). A picture's are its used size's.
-        if box.imageAttachment == nil,
+        // Not the root's (`<body>`'s): its content runs on past it in WebKit too, and the
+        // document's extent, which pages and scrolling read from the root, takes it all in.
+        box.heightHeldByMaximum = false
+        if box.imageAttachment == nil, box.parentBox != nil,
            let maximum = usedMaximumHeight(of: box, rootFontSize: rootFontSize,
                                            viewportHeight: viewportHeight, viewportWidth: viewportWidth) {
-            box.contentSize.height = min(box.contentSize.height, max(0, maximum - blockBoxExtras))
+            let held = max(0, maximum - blockBoxExtras)
+            box.heightHeldByMaximum = held < box.contentSize.height - 0.001
+            box.contentSize.height = min(box.contentSize.height, held)
         }
         if let minimum = usedMinimumHeight(of: box, rootFontSize: rootFontSize, writingMode: writingMode,
                                            textWritingMode: textWritingMode,
@@ -584,7 +589,24 @@ enum BlockLayout {
                 + LogicalGeometry.blockAxisExtent(box.padding, mode: writingMode)
                 + box.contentSize.height
         ))
+        recordOverflow(of: box, contentHeight: totalHeight, writingMode: writingMode)
         return box.contentSize.height
+    }
+
+    /// Records where `box`'s content runs past its border box (`BlockBox.overflowBlockEnd`):
+    /// its own content, `contentHeight` tall, or a child's that runs past it. Absolutely
+    /// positioned children are out of the flow pagination walks.
+    @inline(never)
+    static func recordOverflow(of box: BlockBox, contentHeight: CGFloat, writingMode: ReaderWritingMode) {
+        let opening = LogicalGeometry.blockStart(edge: box.borders, mode: writingMode)
+            + LogicalGeometry.blockStart(edge: box.padding, mode: writingMode)
+        var end = opening + contentHeight
+        for child in box.children where !child.isAbsolutelyPositioned {
+            if let childEnd = child.overflowBlockEnd {
+                end = max(end, opening + child.frame.rawValue.minY + childEnd)
+            }
+        }
+        box.overflowBlockEnd = end > box.frame.rawValue.height + 0.5 ? end : nil
     }
 
     /// Resolves the used size of a replaced element against the containing block.
@@ -849,7 +871,7 @@ enum BlockLayout {
         of box: BlockBox, rootFontSize: CGFloat, textWritingMode: ReaderWritingMode,
         viewportHeight: CGFloat?, viewportWidth: CGFloat?
     ) -> CGFloat? {
-        if box.styleHeight.isBlockAxisPercentage { return nil }
+        if box.styleHeight.containsPercentage { return nil }
         guard let used = CSSLengthResolver.resolve(
             box.styleHeight, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0,
             viewportHeight: viewportHeight, viewportWidth: viewportWidth) else { return nil }
@@ -876,7 +898,7 @@ enum BlockLayout {
     static func usedMinimumHeight(of box: BlockBox, rootFontSize: CGFloat, writingMode: ReaderWritingMode,
                                   textWritingMode: ReaderWritingMode?,
                                   viewportHeight: CGFloat?, viewportWidth: CGFloat?) -> CGFloat? {
-        guard let minimum = box.styleMinHeight, !minimum.isBlockAxisPercentage else { return nil }
+        guard let minimum = box.styleMinHeight, !minimum.containsPercentage else { return nil }
         return CSSLengthResolver.resolve(minimum, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0,
                                          viewportHeight: viewportHeight, viewportWidth: viewportWidth)
     }
@@ -888,7 +910,7 @@ enum BlockLayout {
     @inline(never)
     static func usedMaximumHeight(of box: BlockBox, rootFontSize: CGFloat,
                                   viewportHeight: CGFloat?, viewportWidth: CGFloat?) -> CGFloat? {
-        guard let maximum = box.style.maxHeight, !maximum.isBlockAxisPercentage else { return nil }
+        guard let maximum = box.style.maxHeight, !maximum.containsPercentage else { return nil }
         return CSSLengthResolver.resolve(maximum, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0,
                                          viewportHeight: viewportHeight, viewportWidth: viewportWidth)
     }
@@ -1151,13 +1173,13 @@ extension CSSLength {
     /// behaves as auto (see the height resolution below).
     fileprivate var isAutoForMarginCollapsing: Bool {
         if case .auto = self { return true }
-        return isBlockAxisPercentage
+        return containsPercentage
     }
 
     /// A percentage, alone or in `calc()`: on the block axis, against a containing block
     /// whose height normal flow leaves indefinite, the property is auto (a limit none), as
     /// WKWebView (iOS 27.2) leaves `width: calc(50% - 10px)` in vertical text.
-    var isBlockAxisPercentage: Bool {
+    var containsPercentage: Bool {
         switch self {
         case .percent: return true
         case .calc(let sum): return sum.percent != 0

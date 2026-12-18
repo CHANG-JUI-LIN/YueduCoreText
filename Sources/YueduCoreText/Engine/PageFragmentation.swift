@@ -562,6 +562,10 @@ struct PageWalker {
     private var sideBySideSteps: [Step] = []
     /// While the walk is beside a float taller than a page. See `nextStep`.
     private var besideFloat: BesideFloat? = nil
+    /// The lowest end of content that runs past a box held shorter than it
+    /// (`BlockBox.overflowBlockEnd`), while the walk over what it overlaps is gathered
+    /// (`nextStep`).
+    private var overflowEnd: CGFloat? = nil
     private struct BesideFloat {
         /// The float being walked, until the walk leaves it. Floats do not nest
         /// (`BrowserLayoutCapabilityScanner`), so there is one at a time.
@@ -672,18 +676,26 @@ struct PageWalker {
     ///   page and a caption under it, on any short page — an iPhone held
     ///   sideways. Beside a float the walk is gathered until it has left the
     ///   float and reached a step that starts below the float's margin box.
+    /// - a box held shorter than its content by a `height` or `max-height`, and what
+    ///   follows it. The content runs on past the box and what follows starts at the
+    ///   box's end, under that content, as WebKit draws it. Walked in order, what
+    ///   followed met a walker already on the page the content ran on to, and was put
+    ///   above its top edge, out of sight. The walk is gathered until a step starts
+    ///   below the content's end.
     /// The gathered steps are placed from the top down, each line box's steps
     /// together.
     mutating func nextStep() -> Step? {
         if !sideBySideSteps.isEmpty { return sideBySideSteps.removeFirst() }
         let step = walkToNextStep()
-        guard sideBySide != nil || besideFloat != nil else { return step }
+        guard sideBySide != nil || besideFloat != nil || overflowEnd != nil else { return step }
         var gathered = step.map { [$0] } ?? []
         var sortTops: [Int: CGFloat] = [:]
         if besideFloat != nil {
             sortTops = gatherBesideFloat(into: &gathered)
-        } else {
+        } else if sideBySide != nil {
             while sideBySide != nil, let next = walkToNextStep() { gathered.append(next) }
+        } else {
+            gatherOverflow(into: &gathered)
         }
         var lineTops: [Int: CGFloat] = [:]
         let keyed = gathered.enumerated().map { index, step -> (top: CGFloat, index: Int, step: Step) in
@@ -729,6 +741,17 @@ struct PageWalker {
         return sortTops
     }
 
+    /// Gathers the walk over content that runs past a box held shorter than it, and
+    /// what that content overlaps, until a step starts below the content's end (see
+    /// `nextStep`).
+    private mutating func gatherOverflow(into gathered: inout [Step]) {
+        while let end = overflowEnd, gathered.last.map({ $0.blockStart < end - 0.001 }) ?? true,
+              let next = walkToNextStep() {
+            gathered.append(next)
+        }
+        overflowEnd = nil
+    }
+
     private mutating func walkToNextStep() -> Step? {
         stepBudget += 1
         if stepBudget > Self.maxWalkerSteps {
@@ -766,7 +789,7 @@ struct PageWalker {
                     )),
                     nodeID: frame.box.debugNodeID
                 )
-                if !isContinuous, frame.box.isFloated, sideBySide == nil,
+                if !isContinuous, frame.box.isFloated, sideBySide == nil, overflowEnd == nil,
                    marker.marginRect.height > pageHeight + 0.001 {
                     marker.isFloatTallerThanPage = true
                     besideFloat = BesideFloat(
@@ -781,7 +804,8 @@ struct PageWalker {
                 // side, so the line goes to the next page whole when it fits one.
                 stack[index].flexLineEmitted = true
                 let frame = stack[index]
-                if !isContinuous, line.height > pageHeight, sideBySide == nil, besideFloat == nil, index > 0 {
+                if !isContinuous, line.height > pageHeight, sideBySide == nil, besideFloat == nil, overflowEnd == nil,
+                   index > 0 {
                     // The parent's `childIndex` is already past this item.
                     sideBySide = (index - 1, stack[index - 1].childIndex - 1 + (frame.box.flexItem?.lineItemCount ?? 1))
                 }
@@ -806,7 +830,7 @@ struct PageWalker {
                 let frame = stack[index]
                 let bandRows = frame.box.tableBandRows
                 let height = bandRows > 1 ? frame.box.tableBandHeight : frame.box.frame.height
-                if height > pageHeight, sideBySide == nil, besideFloat == nil {
+                if height > pageHeight, sideBySide == nil, besideFloat == nil, overflowEnd == nil {
                     if bandRows > 1, index > 0 {
                         // The parent's `childIndex` is already past this row.
                         sideBySide = (index - 1, stack[index - 1].childIndex - 1 + bandRows)
@@ -963,6 +987,10 @@ struct PageWalker {
                     }
                 }
                 childFrame.sharedLineSerial = parent.sharedLineSerial
+                if !isContinuous, !child.isAbsolutelyPositioned, let end = child.overflowBlockEnd,
+                   sideBySide == nil, besideFloat == nil {
+                    overflowEnd = max(overflowEnd ?? -.infinity, childFrame.borderY + end)
+                }
                 stack.append(childFrame)
                 continue
             }
@@ -1236,9 +1264,9 @@ struct PageWalker {
                     // paragraph (a blockquote around a letter's last line).
                     let start = stack[index].borderY
                     let boxEnd = start + ended.frame.height
-                    // As tall as its content: no height or limit of its own that layout used.
-                    let laidOutHeight = (ended.styleHeight == .auto || ended.styleHeight.isBlockAxisPercentage)
-                        && ended.style.maxHeight.map(\.isBlockAxisPercentage) != false
+                    // As tall as its content: no height of its own, nor a limit that held it.
+                    let laidOutHeight = (ended.styleHeight == .auto || ended.styleHeight.containsPercentage)
+                        && !ended.heightHeldByMaximum
                     var gap: CGFloat = 0
                     if laidOutHeight, LogicalGeometry.blockEnd(edge: ended.padding, mode: writingMode)
                         + LogicalGeometry.blockEnd(edge: ended.borders, mode: writingMode) == 0 {

@@ -70,8 +70,10 @@ enum LogicalFlow {
         return s
     }
 
+    /// The document's block extent: the root's margin box, and content that runs past it
+    /// (`BlockBox.overflowBlockEnd`), which pages hold too.
     static func documentExtent(_ root: BlockBox) -> CGFloat {
-        max(0, root.frame.height + root.margins.top + root.margins.bottom)
+        max(0, max(root.frame.height, root.overflowBlockEnd ?? 0) + root.margins.top + root.margins.bottom)
     }
 
     /// The paged walker's logical insets for `config` on a page of `pageSize` (logical):

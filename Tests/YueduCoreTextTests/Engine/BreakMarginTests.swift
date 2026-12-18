@@ -153,6 +153,17 @@ struct BreakMarginTests {
         #expect(text.rect.minY < 30, "the text starts \(text.rect.minY)pt down")
     }
 
+    @Test("a max-height that does not hold the paragraph leaves its spacing a gap across a break")
+    func paragraphSpacingUnderAnUnusedLimitDiscardsNextMargin() async throws {
+        let pages = try await pages("""
+            <p style='max-height: 1000px'><span style='display: inline-block; width: 10px; height: 170px'></span></p>\
+            <p style='margin-top: 30px'>乙。</p>
+            """, css: "p { margin: 0; }", paragraphSpacing: 40)
+        #expect(pages.count == 2)
+        let text = try #require(BrowserLayoutTestSupport.allTextFragments(Array(pages.dropFirst())).first)
+        #expect(text.rect.minY < 30, "the text starts \(text.rect.minY)pt down")
+    }
+
     @Test("the reader's paragraph spacing at the bottom of a box crossing a break does not keep the next margin")
     func paragraphSpacingUnderABoxAcrossBreakDiscardsNextMargin() async throws {
         // The same, with each paragraph in a blockquote: the first quote ends with the

@@ -197,6 +197,14 @@ final class BlockBox {
     /// against (`BlockLayout.definiteContentHeight`), kept from when its parent sized it:
     /// the image sizes itself again when it is laid out, without its parent at hand.
     var imageContainingHeight: CGFloat? = nil
+    /// Where the box's content runs to past its border box, down from the border box's
+    /// top, when it does: a `height` or `max-height` holds the box shorter than what it
+    /// holds, or a child's content runs past it. Pagination gathers what that content
+    /// overlaps (`PageWalker.nextStep`), and the document's extent takes it in
+    /// (`LogicalFlow.documentExtent`). Set each time `BlockLayout` lays the box out.
+    var overflowBlockEnd: CGFloat? = nil
+    /// Whether `max-height` held the box shorter than its content (`BlockLayout`).
+    var heightHeldByMaximum = false
     /// Border-box rect in PARENT content-local coordinates (Phase 2C contract).
     var frame: ParentLocalRect = .zero
     var contentSize = CGSize.zero
