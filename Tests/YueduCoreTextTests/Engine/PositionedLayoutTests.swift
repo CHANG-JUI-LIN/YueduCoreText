@@ -192,6 +192,13 @@ struct PositionedLayoutTests {
         let vertical = try #require(fills(try await doc.renderPages(containerSize: CGSize(width: 400, height: 800))).last)
         // The panel spans 320 to 400 across the page: the box from 335 to 395.
         #expect(abs(vertical.minX - 335) < 0.5 && abs(vertical.width - 60) < 0.5, "\(vertical)")
+
+        // A box pinned by `bottom` in a layer stretched so is placed at the layer's bottom.
+        let layered = "<div class=\"panel\"><p>文字</p><p>文字</p><div class=\"layer\"><div class=\"pin\">甲</div></div></div>"
+        let pages = try await layout(layered, css: css + " .layer { position: absolute; top: 0; bottom: 0; left: 0; right: 0; }"
+            + " .pin { bottom: 0; left: 0; }")
+        let label = try #require(BrowserLayoutTestSupport.allTextFragments(pages).last).rect.rawValue
+        #expect(abs(label.maxY - 80) < 0.5, "\(label)")
     }
 
     /// Shrinking to its text, a box takes no more than the containing block leaves after the
@@ -252,6 +259,13 @@ struct PositionedLayoutTests {
         let last = "<div class=\"item\"><div class=\"bar\"></div><div class=\"name\">a</div></div>"
         #expect(scan(last, css: css + ".name { top: auto; bottom: 4px; }").supported)
         #expect(!scan(item, css: css + ".name { top: auto; bottom: 4px; }").supported)
+        // Nor a positioned box after it, which may stand above it.
+        let labels = "<div class=\"item\"><div class=\"bar\"></div><div class=\"name\">a</div><div class=\"score\">b</div></div>"
+        #expect(!scan(labels, css: css + ".name { top: auto; bottom: 0; }").supported)
+        #expect(scan(labels, css: css + ".score { top: auto; bottom: 0; }").supported)
+        // A percentage in a sum is a percentage.
+        #expect(!scan(item, css: css + ".name { top: calc(10% + 2px); }").supported)
+        #expect(!scan(item, css: css + ".name { left: auto; right: calc(50% + 5px); }", writingMode: .verticalRTL).supported)
         // Among lines of text.
         #expect(!scan("<div class=\"item\">text<div class=\"name\">a</div></div>", css: css).supported)
         #expect(!scan(item, css: css + ".name { position: fixed; }").supported)

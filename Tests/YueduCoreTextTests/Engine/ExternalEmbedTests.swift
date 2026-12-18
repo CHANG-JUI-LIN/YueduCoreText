@@ -209,6 +209,9 @@ struct ExternalEmbedTests {
         #expect(try Self.evaluate(vector, [.vectorSVG], writingMode: .verticalRTL).capabilities.supported)
         let ruby = "<p><ruby><math><mi>x</mi></math><rt>注</rt></ruby></p>"
         #expect(try Self.evaluate(ruby, [.mathML]).capabilities.unsupportedFeatures.contains(.ruby))
+        // In a base that holds a ruby too.
+        let nested = "<p><ruby><math><mi>x</mi></math><ruby>字<rt>じ</rt></ruby><rt>外</rt></ruby></p>"
+        #expect(try Self.evaluate(nested, [.mathML]).capabilities.unsupportedFeatures.contains(.ruby))
         // A document made without an evaluation judges with its configuration too.
         let doc = HTMLLayoutDocument(input: .currentCompatibility(
             html: "<html><head></head><body><p>a <math><mi>x</mi></math></p></body></html>", cssTexts: [Self.css]),

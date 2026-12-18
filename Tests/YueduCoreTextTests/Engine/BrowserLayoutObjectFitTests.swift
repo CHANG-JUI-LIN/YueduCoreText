@@ -139,6 +139,19 @@ struct BrowserLayoutObjectFitTests {
         // A picture no taller than a line adds nothing.
         #expect(BrowserViewportLayoutState.pictureExtent(of: [picture(0, 10, 12)], from: 0, lineHeight: 20,
                                                          lineWidth: 350) == 0)
+        // A ruby whose base is a picture counts it, a picture in its reading over it.
+        let atom = AtomicInline(source: "cover.png", image: image, usedSize: CGSize(width: 75, height: 300))
+        let reading = AtomicInline(source: "cover.png", image: image, usedSize: CGSize(width: 10, height: 10))
+        var gloss = RubyAnnotationPiece(text: "\u{FFFC}", style: style, nodeID: 0, linkTarget: nil)
+        gloss.atomic = reading
+        let ruby = RubyInlineUnit(
+            base: [RubyInlinePiece(text: "\u{FFFC}", style: style, sourceRange: NSRange(location: 0, length: 1),
+                                   nodeID: 0, linkTarget: nil, atomic: atom)],
+            annotation: RubyAnnotation(pieces: [gloss]), sourceRange: NSRange(location: 0, length: 1),
+            nodeID: 0, linkTarget: nil, alignment: .center, position: .over)
+        let rubyRun = InlineRun(text: "\u{FFFC}", style: style, sourceRange: NSRange(location: 0, length: 1),
+                                nodeID: 0, linkTarget: nil, ruby: ruby)
+        #expect(BrowserViewportLayoutState.pictureExtent(of: [rubyRun], from: 0, lineHeight: 20, lineWidth: 350) == 290)
     }
 
     @Test("each object-fit value places the picture in a 200 × 100 box", arguments: [

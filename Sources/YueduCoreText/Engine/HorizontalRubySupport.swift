@@ -167,7 +167,7 @@ enum HorizontalRubySupport {
                 rubies += 1
                 return innerRuby(element) != nil
             }
-            if isBasePicture(element) { return true }
+            if isBasePicture(element) { return isRubyPicture(element) }
             guard element.style.display == .inline, !element.style.isFloated,
                   !isStructural(element) else { return false }
             return nestedBase(element.children, rubies: &rubies)
@@ -217,11 +217,13 @@ enum HorizontalRubySupport {
         }
     }
 
+    /// Whether `children` hold a picture or a character white-space processing keeps: an
+    /// ideographic or no-break space is one, and is a character of the source text.
     private static func containsVisibleBase(_ children: [StyleTreeChild]) -> Bool {
         children.contains { child in
             switch child {
             case .text(let text):
-                return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                return text.unicodeScalars.contains { !collapsibleSpaces.contains($0) }
             case .element(let element):
                 return isBasePicture(element) || containsVisibleBase(element.children)
             }
@@ -239,19 +241,24 @@ enum HorizontalRubySupport {
             && (element.style.display == .inline || element.style.display == .inlineBlock)
     }
 
-    /// `allowsPictures`: a base's or a reading's pictures (`isBasePicture`).
+    /// CSS Text 3 §4.1: the spaces white-space processing collapses.
+    private static let collapsibleSpaces: Set<Unicode.Scalar> = [" ", "\t", "\n", "\r", "\u{0C}"]
+
+    /// A picture a ruby takes (`isBasePicture`), not one the host draws later (MathML, SVG:
+    /// `BrowserExternalRenderRequest`), which may never be drawn: a ruby has no place for it.
+    private static func isRubyPicture(_ element: ComputedStyleNode) -> Bool {
+        isBasePicture(element)
+            && !(element.semanticElement?.attribute("src") ?? "").hasPrefix(BrowserExternalRenderRequest.sourcePrefix)
+    }
+
+    /// `allowsPictures`: a base's or a reading's pictures (`isRubyPicture`).
     private static func supportedInlineBase(_ children: [StyleTreeChild], allowsPictures: Bool = false) -> Bool {
         children.allSatisfy { child in
             switch child {
             case .text:
                 return true
             case .element(let element):
-                if allowsPictures, isBasePicture(element) {
-                    // A MathML or SVG picture drawn later (`BrowserExternalRenderRequest`) may
-                    // never be drawn, and a ruby has no place for one that is not.
-                    let src = element.semanticElement?.attribute("src") ?? ""
-                    return !src.hasPrefix(BrowserExternalRenderRequest.sourcePrefix)
-                }
+                if allowsPictures, isBasePicture(element) { return isRubyPicture(element) }
                 guard element.style.display == .inline,
                       !element.style.isFloated,
                       !isStructural(element) else {

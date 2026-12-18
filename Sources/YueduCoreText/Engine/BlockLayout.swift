@@ -991,6 +991,9 @@ enum BlockLayout {
                     - child.borders.top - child.borders.bottom)
                 child.frame = ParentLocalRect(rawValue: CGRect(x: frame.minX, y: frame.minY,
                                                                width: frame.width, height: height))
+                // Its own boxes pinned by `bottom` were placed against the height it had.
+                placeBottomPinned(in: child, rootFontSize: rootFontSize,
+                                  viewportHeight: viewportHeight, viewportWidth: viewportWidth)
                 continue
             }
             let y = end - frame.height

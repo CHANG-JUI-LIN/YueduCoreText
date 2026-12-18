@@ -102,6 +102,13 @@ struct RubyPictureTests {
         #expect(hints.map(\.reading) == ["かな"])
     }
 
+    /// An ideographic space is a character of the source, in an `rtc` too.
+    @Test func anRtcOfAnIdeographicSpaceKeepsIt() async throws {
+        let result = try await layout("<p>甲<ruby>字<rt>じ</rt><rtc>\u{3000}</rtc></ruby>乙</p>")
+        #expect((result.doc.lastSourceText as NSString).range(of: "甲字\u{3000}乙").location != NSNotFound,
+                "\(result.doc.lastSourceText)")
+    }
+
     @Test func anRtcAfterTheLastReadingIsBaseTextOnTheLine() async throws {
         let result = try await layout("<p>甲<ruby>漢字<rt>かんじ</rt><rtc>カンジ</rtc></ruby>乙</p>")
         let source = result.doc.lastSourceText as NSString
@@ -170,6 +177,15 @@ struct RubyPictureTests {
         #expect(BrowserLayoutTestSupport.allImageFragments(result.pages).isEmpty)
         #expect(BrowserLayoutTestSupport.fragment("後", in: result) != nil)
         // Inside an inline element too.
+        // The ruby takes in the character of a picture that did not load: its reading, and an
+        // anchor on it, are where the ruby is.
+        let anchored = try await BrowserLayoutTestSupport.webKitReference(
+            "<p>前<ruby id='r'><img class='gaiji' src='missing.png'/>字<rt>じ</rt></ruby>後</p>",
+            css: Self.css, lang: "ja", imageLoader: { _ in nil })
+        let anchoredSource = anchored.doc.lastSourceText as NSString
+        let reading = try #require(BrowserLayoutTestSupport.allTextFragments(anchored.pages)
+            .first { $0.renderedTextOverride == "じ" })
+        #expect(reading.sourceRange == anchoredSource.range(of: "\u{FFFC}字"), "\(reading.sourceRange)")
         let wrapped = try await BrowserLayoutTestSupport.webKitReference(
             "<p>前<ruby><span><img class='gaiji' src='missing.png'/></span><rt>かん</rt></ruby>後</p>",
             css: Self.css, lang: "ja", imageLoader: { _ in nil })

@@ -251,12 +251,12 @@ final class BrowserViewportLayoutState {
         var rowWidth: CGFloat = 0
         var rowExtent: CGFloat = 0
         for run in runs where run.sourceRange.location >= sourceStart {
-            if let atomic = run.atomic {
-                if rowWidth > 0, rowWidth + atomic.usedSize.width > lineWidth {
+            if let size = run.atomic?.usedSize ?? Self.rubyPictureSize(run.ruby) {
+                if rowWidth > 0, rowWidth + size.width > lineWidth {
                     extent += rowExtent; rowWidth = 0; rowExtent = 0
                 }
-                rowWidth += atomic.usedSize.width
-                rowExtent = max(rowExtent, atomic.usedSize.height - lineHeight)
+                rowWidth += size.width
+                rowExtent = max(rowExtent, size.height - lineHeight)
             } else if run.isHardBreak
                         || (run.text as NSString).rangeOfCharacter(from: Self.forcedBreaks).location != NSNotFound {
                 extent += rowExtent; rowWidth = 0; rowExtent = 0
@@ -266,6 +266,18 @@ final class BrowserViewportLayoutState {
     }
 
     private static let forcedBreaks = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}")
+
+    /// A ruby holding pictures, as one picture: its base's pictures side by side, the tallest
+    /// of its readings' pictures over them. Nil for a ruby of text.
+    private static func rubyPictureSize(_ ruby: RubyInlineUnit?) -> CGSize? {
+        guard let ruby else { return nil }
+        let base = ruby.base.compactMap { $0.atomic?.usedSize }
+        let readings = ([ruby.annotation] + ruby.inner.map(\.annotation))
+            .flatMap(\.pieces).compactMap { $0.atomic?.usedSize.height }
+        guard !base.isEmpty || !readings.isEmpty else { return nil }
+        return CGSize(width: base.reduce(0) { $0 + $1.width },
+                      height: (base.map(\.height).max() ?? 0) + (readings.max() ?? 0))
+    }
 
     func updateGeometry(root: BlockBox, origin: CGPoint) {
         geometryRevision &+= 1

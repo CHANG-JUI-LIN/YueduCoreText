@@ -1479,6 +1479,7 @@ enum BoxTreeBuilder {
             var inner: [RubyInnerAnnotation] = []
             var localAnchors = anchorStack
             if let own = node.anchorID { localAnchors.append(own) }
+            let baseStart = sourceText.currentOffset
             collectRubyBase(
                 structure.baseChildren,
                 inheritedNode: node,
@@ -1490,6 +1491,7 @@ enum BoxTreeBuilder {
                 combinesUpright: combinesUpright,
                 imageLoader: imageLoader
             )
+            let baseEnd = sourceText.currentOffset
             let pieces = baseRuns.map {
                 RubyInlinePiece(
                     text: $0.text,
@@ -1528,9 +1530,11 @@ enum BoxTreeBuilder {
                 imageLoader: imageLoader
             )
             annotationPieces = trimRubyAnnotationEdges(annotationPieces)
+            // All the base took of the source: a picture that did not load keeps its character
+            // there with no piece, and an anchor on it resolves into the ruby.
             let range = NSRange(
-                location: first.sourceRange.location,
-                length: NSMaxRange(last.sourceRange) - first.sourceRange.location
+                location: min(baseStart, first.sourceRange.location),
+                length: max(NSMaxRange(last.sourceRange), baseEnd) - min(baseStart, first.sourceRange.location)
             )
             var unit = RubyInlineUnit(
                 base: pieces,

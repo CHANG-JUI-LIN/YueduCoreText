@@ -64,6 +64,24 @@ struct FlexSingleItemTests {
         #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
+    /// Along a column of no height of its own, `flex-basis` is an item's size, its content
+    /// the least; in vertical text the column runs from right to left.
+    @Test func aBasisSizesAnItemAlongAColumn() async throws {
+        let html = "<html><body><div class=\"f\"><div class=\"a\">甲</div><div class=\"b\">乙</div></div></body></html>"
+        let css = "body { margin: 0; font-size: 20px; line-height: 1; } .f { display: flex; flex-direction: column; }"
+            + " .a { flex: 0 0 100px; } .b { flex-basis: 5px; }"
+        let pages = try await BrowserLayoutTestSupport.layout(html, cssTexts: [css], width: 300, height: 800).0
+        let texts = BrowserLayoutTestSupport.allTextFragments(pages).map(\.rect.rawValue)
+        #expect(texts.count == 2 && abs(texts[1].minY - 100) < 0.5, "\(texts)")
+        var config = BrowserLayoutConfig(renderWidth: 400, renderHeight: 800, rootFontSize: 20,
+                                         fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = .verticalRTL
+        let doc = BrowserLayoutDocument(html: html, cssTexts: [css], config: config)
+        let vertical = BrowserLayoutTestSupport.allTextFragments(
+            try await doc.renderPages(containerSize: CGSize(width: 400, height: 800))).map(\.rect.rawValue)
+        #expect(vertical.count == 2 && abs(vertical[1].maxX - 300) < 0.5, "\(vertical)")
+    }
+
     @Test func whatFlexStillFallsBack() {
         // Items against their source order.
         #expect(scan("<div class=\"f\">A</div>", css: ".f { display: flex; flex-direction: row-reverse; }").unsupportedFeatures == [.flexGrid])
