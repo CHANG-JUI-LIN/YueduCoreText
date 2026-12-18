@@ -97,6 +97,13 @@ enum FlexSupport {
             // where a row runs down the column and a column from right to left, as CSS
             // Flexbox §2 has them follow the inline and block axes.
             guard elements.allSatisfy(acceptsItem) else { return false }
+            // A column wraps once its height is definite, and the layout sets a column on one
+            // line (`FlexLayout.describe`). In vertical text that height is the box's width.
+            let canonical = LogicalFlow.style(node.style, mode: writingMode)
+            if node.style.flexIsColumn, node.style.flex.wraps,
+               canonical.height != .auto || canonical.maxHeight != nil {
+                return false
+            }
         }
         return node.children.allSatisfy {
             if case .element(let child) = $0 { return accepts(child, writingMode: writingMode) }

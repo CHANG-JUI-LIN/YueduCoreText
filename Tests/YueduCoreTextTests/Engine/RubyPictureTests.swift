@@ -58,6 +58,8 @@ struct RubyPictureTests {
         for body in [
             "<p><ruby>漢<rt>かん</rt><rtc>カン</rtc>字<rt>じ</rt></ruby></p>",
             "<p><ruby><ruby>漢<rt>かん</rt></ruby><rtc>カン</rtc><rt>かんじ</rt></ruby></p>",
+            // An inner ruby's text after its reading, which the outer base would not collect.
+            "<p><ruby><ruby>甲<rt>a</rt>乙</ruby><rt>b</rt></ruby>丙</p>",
             "<p><ruby><img style='float:left' src='gaiji.png'/><rt>かん</rt></ruby></p>",
             "<p><ruby><svg width='10' height='10'><rect width='10' height='10'/></svg><rt>かん</rt></ruby></p>",
         ] {
@@ -94,6 +96,10 @@ struct RubyPictureTests {
         let layout = try HTMLLayoutDocument(html: html, css: [Self.css], configuration: config,
                                             images: ["gaiji.png": Self.gaiji]).prepareContinuous()
         #expect(layout.pronunciationHints.map(\.reading) == ["かな"])
+        // Nor one whose picture did not load: what is left of it is not the reading.
+        let lost = BrowserLayoutDocument(html: html, cssTexts: [Self.css], config: config, imageLoader: { _ in nil })
+        let hints = try lost.makeLayout(containerSize: CGSize(width: 366, height: 3000)).pronunciationHints
+        #expect(hints.map(\.reading) == ["かな"])
     }
 
     @Test func anRtcAfterTheLastReadingIsBaseTextOnTheLine() async throws {
@@ -163,5 +169,11 @@ struct RubyPictureTests {
         #expect(source.range(of: "前\u{FFFC}後").location != NSNotFound)
         #expect(BrowserLayoutTestSupport.allImageFragments(result.pages).isEmpty)
         #expect(BrowserLayoutTestSupport.fragment("後", in: result) != nil)
+        // Inside an inline element too.
+        let wrapped = try await BrowserLayoutTestSupport.webKitReference(
+            "<p>前<ruby><span><img class='gaiji' src='missing.png'/></span><rt>かん</rt></ruby>後</p>",
+            css: Self.css, lang: "ja", imageLoader: { _ in nil })
+        #expect((wrapped.doc.lastSourceText as NSString).range(of: "前\u{FFFC}後").location != NSNotFound)
+        #expect(BrowserLayoutTestSupport.fragment("後", in: wrapped) != nil)
     }
 }

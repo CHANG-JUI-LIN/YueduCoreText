@@ -22,7 +22,10 @@ import AppKit
 ///   or is not a block made of blocks (the box would sit among lines of text);
 /// - a box with neither `top` nor `bottom`, or neither `left` nor `right`: its place
 ///   would be where the flow left it, which the engine does not track for it;
-/// - a percentage `top` or `bottom`, which needs the containing block's height.
+/// - a percentage `top` or `bottom`, which needs the containing block's height;
+/// - a box pinned by `bottom` alone with a box of the flow after it: pages are walked in
+///   the document's order, and the box, placed at the block's end, would turn the page
+///   before the text that comes after it in the document and stands above it on the page.
 ///
 /// In vertical text the box is judged on the canonical axes the layout runs on
 /// (`LogicalFlow.style`): its `right` and `left` are the canonical top and bottom, and
@@ -51,11 +54,24 @@ enum PositionSupport {
         guard element.style.display == .block,
               parent.style.display == .block,
               parent.style.position == .relative || parent.style.position == .absolute,
-              let vertical = style.insetTop ?? style.insetBottom,
+              style.insetTop != nil || style.insetBottom != nil,
               style.insetLeft != nil || style.insetRight != nil
         else { return false }
         // A percentage of the containing block's height, which layout knows only after.
-        if case .percent = vertical { return false }
+        for inset in [style.insetTop, style.insetBottom] {
+            if case .percent = inset { return false }
+        }
+        if style.insetTop == nil {
+            let index = parent.children.firstIndex { child in
+                if case .element(let node) = child { return node === element }
+                return false
+            } ?? parent.children.endIndex
+            let laterFlow = parent.children[index...].dropFirst().contains { child in
+                guard case .element(let sibling) = child else { return false }
+                return !sibling.style.isHidden && !sibling.style.isAbsolutelyPositioned
+            }
+            if laterFlow { return false }
+        }
         // The parent holds blocks only, so nothing of it is a line of text.
         return parent.children.allSatisfy { child in
             switch child {

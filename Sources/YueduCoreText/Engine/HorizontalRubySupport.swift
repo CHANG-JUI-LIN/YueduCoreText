@@ -174,10 +174,11 @@ enum HorizontalRubySupport {
         }
     }
 
-    /// A ruby inside another's base: one base and one `rt`, with no ruby or `rtc` of its own.
+    /// A ruby inside another's base: one base and one `rt`, with no ruby or `rtc` of its own
+    /// and nothing after the `rt`, which the outer base collects no text from.
     static func innerRuby(_ node: ComputedStyleNode) -> HorizontalRubyStructure? {
         guard isSupportedRuby(node), !containsTag(node, names: ["ruby", "rtc"], excludingRoot: true),
-              let pairs = structures(for: node), pairs.count == 1 else { return nil }
+              let pairs = structures(for: node), pairs.count == 1, pairs[0].trailing.isEmpty else { return nil }
         return pairs[0]
     }
 
@@ -245,7 +246,12 @@ enum HorizontalRubySupport {
             case .text:
                 return true
             case .element(let element):
-                if allowsPictures, isBasePicture(element) { return true }
+                if allowsPictures, isBasePicture(element) {
+                    // A MathML or SVG picture drawn later (`BrowserExternalRenderRequest`) may
+                    // never be drawn, and a ruby has no place for one that is not.
+                    let src = element.semanticElement?.attribute("src") ?? ""
+                    return !src.hasPrefix(BrowserExternalRenderRequest.sourcePrefix)
+                }
                 guard element.style.display == .inline,
                       !element.style.isFloated,
                       !isStructural(element) else {
@@ -305,6 +311,8 @@ struct RubyAnnotationPiece {
 
 struct RubyAnnotation {
     var pieces: [RubyAnnotationPiece]
+    /// Whether the reading has a picture that did not load, which leaves it incomplete.
+    var lostPicture = false
 
     /// The reading as text: a 縦中横 cell's characters, a picture's U+FFFC.
     var text: String {
@@ -313,6 +321,9 @@ struct RubyAnnotation {
 
     /// Whether a picture stands for some of the reading, which text cannot then say.
     var hasPicture: Bool { pieces.contains { $0.atomic != nil } }
+
+    /// Whether the reading is all text a voice can say: no picture stands for any of it.
+    var isSpeakable: Bool { !hasPicture && !lostPicture }
 }
 
 /// A ruby inside another's base: the base pieces it covers, and its annotation and side.

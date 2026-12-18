@@ -1854,7 +1854,11 @@ struct PageWalker {
                 renderedTextOverride: isBase ? nil : combined.unit.text
             )
             fragment.isCombinedUpright = true
-            if isBase { fragment.textEmphasis = step.textEmphasis }
+            if isBase {
+                // One mark for the cell, as for a 縦中横 cell outside a ruby (`TextEmphasisLayout`).
+                fragment.textEmphasis = step.textEmphasis
+                fragment.textEmphasis?.cell = true
+            }
             fragment.paintTransform = pageTransform(step.rotation, displacementY: displacementY, pageIndex: pageIndex)
             return .text(fragment)
         }

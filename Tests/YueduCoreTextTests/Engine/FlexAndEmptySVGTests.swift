@@ -77,6 +77,19 @@ struct FlexSingleItemTests {
                      css: ".f { display: flex; position: relative; } .a { position: absolute; top: 0; left: 0; }").unsupportedFeatures.contains(.flexGrid))
         #expect(scan("<div class=\"g\">A</div>", css: ".g { display: grid; }").unsupportedFeatures.contains(.unknownBlockDisplay))
         #expect(scan("<div class=\"g\">A</div>", css: ".g { grid-template-columns: 1fr 1fr; }").unsupportedFeatures == [.flexGrid])
+        // A wrapping column whose height is definite, which would wrap; in vertical text that
+        // height is the width. With no height it does not wrap and is laid out.
+        let column = ".f { display: flex; flex-direction: column; flex-wrap: wrap; }"
+        #expect(scan("<div class=\"f\">A</div>", css: column).supported)
+        #expect(scan("<div class=\"f\">A</div>", css: column + " .f { height: 100px; }").unsupportedFeatures == [.flexGrid])
+        #expect(scan("<div class=\"f\">A</div>", css: column + " .f { max-height: 100px; }").unsupportedFeatures == [.flexGrid])
+        let vertical = BrowserLayoutCapabilityScanner.scan(
+            html: "<html><head></head><body><div class=\"f\">甲</div></body></html>",
+            cssTexts: [column + " .f { width: 100px; }"], writingMode: .verticalRTL)
+        #expect(vertical.unsupportedFeatures == [.flexGrid], "\(vertical.unsupportedFeatures)")
+        #expect(BrowserLayoutCapabilityScanner.scan(
+            html: "<html><head></head><body><div class=\"f\">甲</div></body></html>",
+            cssTexts: [column + " .f { height: 100px; }"], writingMode: .verticalRTL).supported)
     }
 
     @Test func containersOfSeveralItemsAreAdmitted() {

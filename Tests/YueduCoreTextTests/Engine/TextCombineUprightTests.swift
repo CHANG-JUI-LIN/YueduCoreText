@@ -141,6 +141,18 @@ struct TextCombineUprightTests {
         #expect(cell.sourceRange == (source as NSString).range(of: "十二"))
     }
 
+    @Test("A 縦中横 cell in a ruby's base takes one emphasis mark, as any cell does")
+    func cellInABaseTakesOneMark() async throws {
+        let (list, _, supported) = try await layout(
+            "<span class='dot'>第<ruby><span class='tcy'>12</span><rt>じゅうに</rt></ruby>巻</span>",
+            // On the left, the side the reading leaves free (a base takes marks only there).
+            css: ".dot{-webkit-text-emphasis:filled dot;text-emphasis:filled dot;"
+                + "-webkit-text-emphasis-position:over left;text-emphasis-position:over left}")
+        #expect(supported)
+        let cell = try #require(texts(list).first { $0.writingMode == .horizontal && $0.text == "12" })
+        #expect(cell.textEmphasis?.cell == true, "\(String(describing: cell.textEmphasis))")
+    }
+
     @Test("A ruby element that combines, handing the value to base and reading, is not laid out here; horizontal text ignores the property")
     func outsideScope() async throws {
         let (_, _, rubySupported) = try await layout("<ruby class='tcy'>12<rt>じゅうに</rt></ruby>")

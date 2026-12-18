@@ -273,7 +273,7 @@ enum BrowserLayoutSemanticContent {
                     for piece in ruby.base { record(piece.sourceRange, nodeID: piece.nodeID) }
                     // A reading a picture stands in for is not text a voice can say.
                     let reading = ruby.reading.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !reading.isEmpty, !ruby.reading.hasPicture {
+                    if !reading.isEmpty, ruby.reading.isSpeakable {
                         rubyHints.append(TTSPronunciationHint(range: ruby.sourceRange, reading: reading))
                     }
                 } else { record(run.sourceRange, nodeID: run.nodeID) }

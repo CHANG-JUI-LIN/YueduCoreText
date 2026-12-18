@@ -974,14 +974,26 @@ enum BlockLayout {
     @inline(never)
     private static func placeBottomPinned(in box: BlockBox, rootFontSize: CGFloat,
                                           viewportHeight: CGFloat?, viewportWidth: CGFloat?) {
-        for child in box.children where child.isAbsolutelyPositioned && child.style.insetTop == nil {
+        for child in box.children where child.isAbsolutelyPositioned {
             guard let bottom = child.style.insetBottom,
                   let used = CSSLengthResolver.resolve(
                       bottom, emBase: child.style.fontSize, remBase: rootFontSize, percentBase: 0,
                       viewportHeight: viewportHeight, viewportWidth: viewportWidth)
             else { continue }
             let frame = child.frame.rawValue
-            let y = box.contentSize.height + box.padding.bottom - used - child.margins.bottom - frame.height
+            let end = box.contentSize.height + box.padding.bottom - used - child.margins.bottom
+            if child.style.insetTop != nil {
+                // Pinned by both with no height, it spans between them (CSS 2.1 §10.6.4); with
+                // one, `bottom` is ignored.
+                guard child.style.height == .auto, child.style.maxHeight == nil else { continue }
+                let height = max(0, end - frame.minY)
+                child.contentSize.height = max(0, height - child.padding.top - child.padding.bottom
+                    - child.borders.top - child.borders.bottom)
+                child.frame = ParentLocalRect(rawValue: CGRect(x: frame.minX, y: frame.minY,
+                                                               width: frame.width, height: height))
+                continue
+            }
+            let y = end - frame.height
             child.logicalBlockOrigin = y
             child.frame = ParentLocalRect(rawValue: CGRect(x: frame.minX, y: y, width: frame.width, height: frame.height))
         }

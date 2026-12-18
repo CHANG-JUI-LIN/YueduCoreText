@@ -161,6 +161,52 @@ struct PositionedLayoutTests {
         #expect(abs(vertical[2].minX - 325) < 0.5 && abs(vertical[2].minY - 7) < 0.5, "\(vertical)")
     }
 
+    /// Pinned by `top` and `bottom` with no height, a box spans between them; in vertical text
+    /// by `right` and `left`, across the page.
+    @Test func aBoxPinnedByBothSidesSpansBetweenThem() async throws {
+        let body = "<div class=\"panel\"><p>文字</p><p>文字</p><div class=\"pin\">甲</div></div>"
+        let css = "body { margin: 0; line-height: 1; font-size: 20px; } p { margin: 0; }"
+            + " .panel { position: relative; padding: 20px; } .pin { position: absolute; background: #ccc; }"
+        func fills(_ pages: [PageFragments]) -> [CGRect] {
+            func walk(_ fragments: [Fragment]) -> [CGRect] {
+                fragments.flatMap { fragment -> [CGRect] in
+                    switch fragment {
+                    case .fill(let fill): return [fill.rect.rawValue]
+                    case .group(let children): return walk(children)
+                    default: return []
+                    }
+                }
+            }
+            return pages.flatMap { walk($0.fragments) }
+        }
+        let horizontal = try await layout(body, css: css + " .pin { top: 5px; bottom: 15px; left: 0; }")
+        // The panel's padding box is 20 + 40 + 20 = 80 tall: the box from 5 to 65.
+        let box = try #require(fills(horizontal).last)
+        #expect(abs(box.minY - 5) < 0.5 && abs(box.height - 60) < 0.5, "\(box)")
+
+        var config = BrowserLayoutConfig(renderWidth: 400, renderHeight: 800, rootFontSize: 20,
+                                         fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = .verticalRTL
+        let doc = BrowserLayoutDocument(html: "<html><body>\(body)</body></html>",
+                                        cssTexts: [css + " .pin { right: 5px; left: 15px; top: 0; }"], config: config)
+        let vertical = try #require(fills(try await doc.renderPages(containerSize: CGSize(width: 400, height: 800))).last)
+        // The panel spans 320 to 400 across the page: the box from 335 to 395.
+        #expect(abs(vertical.minX - 335) < 0.5 && abs(vertical.width - 60) < 0.5, "\(vertical)")
+    }
+
+    /// Shrinking to its text, a box takes no more than the containing block leaves after the
+    /// side it is pinned by.
+    @Test func aBoxShrinksWithinWhatItsInsetLeaves() async throws {
+        let body = "<div class=\"panel\"><p>文字</p><div class=\"pin\">甲乙丙丁戊</div></div>"
+        let css = "body { margin: 0; line-height: 1; font-size: 20px; } p { margin: 0; }"
+            + " .panel { position: relative; width: 100px; } .pin { position: absolute; left: 30px; top: 0; }"
+        let texts = BrowserLayoutTestSupport.allTextFragments(try await layout(body, css: css))
+            .filter { $0.rect.rawValue.minX > 29 }.map(\.rect.rawValue)
+        // Five 20px characters in 70: two lines.
+        #expect(Set(texts.map { Int($0.minY.rounded()) }).count == 2, "\(texts)")
+        #expect(texts.allSatisfy { $0.maxX <= 100.5 }, "\(texts)")
+    }
+
     /// Pinned by one side, a box shrinks to its text; in vertical text it is as long down the
     /// column as its text, not the panel's height.
     @Test func aBoxPinnedByOneSideShrinksInVerticalText() async throws {
@@ -200,15 +246,22 @@ struct PositionedLayoutTests {
         #expect(!scan(item, css: css + ".name { left: auto; }").supported)
         #expect(!scan(item, css: css + ".name { top: 10%; }").supported)
         #expect(!scan(item, css: css + ".name { top: auto; bottom: 10%; }").supported)
-        #expect(scan(item, css: css + ".name { top: auto; bottom: 4px; }").supported)
+        #expect(!scan(item, css: css + ".name { bottom: 10%; }").supported)
+        // Pinned by its bottom, it comes after the flow it is placed below, so pages, walked in
+        // the document's order, do not turn at it before that flow is set.
+        let last = "<div class=\"item\"><div class=\"bar\"></div><div class=\"name\">a</div></div>"
+        #expect(scan(last, css: css + ".name { top: auto; bottom: 4px; }").supported)
+        #expect(!scan(item, css: css + ".name { top: auto; bottom: 4px; }").supported)
         // Among lines of text.
         #expect(!scan("<div class=\"item\">text<div class=\"name\">a</div></div>", css: css).supported)
         #expect(!scan(item, css: css + ".name { position: fixed; }").supported)
         // In vertical text `left` and `right` are across the page, the canonical bottom and
         // top, and `top` and `bottom` the canonical left and right.
-        #expect(scan(item, css: css, writingMode: .verticalRTL).supported)
+        #expect(scan(last, css: css, writingMode: .verticalRTL).supported)
+        #expect(!scan(item, css: css, writingMode: .verticalRTL).supported)
         #expect(scan(item, css: css + ".name { left: auto; right: 5px; }", writingMode: .verticalRTL).supported)
-        #expect(!scan(item, css: css + ".name { left: 10%; }", writingMode: .verticalRTL).supported)
+        #expect(!scan(last, css: css + ".name { left: 10%; }", writingMode: .verticalRTL).supported)
+        #expect(!scan(item, css: css + ".name { left: 10%; right: 5px; }", writingMode: .verticalRTL).supported)
         #expect(!scan(item, css: css + ".name { top: auto; }", writingMode: .verticalRTL).supported)
         // Hidden, it is not laid out at all.
         #expect(scan(item, css: css + ".item { position: static; } .name { display: none; }").supported)

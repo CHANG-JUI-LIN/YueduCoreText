@@ -248,10 +248,14 @@ enum BoxTreeBuilder {
             // positioned by one side (§10.3.7), in vertical text on the
             // canonical axes: across the column it is as long as its text
             // (measured, WKWebView iOS 27.2, the app's S038).
-            let available = max(
-                0,
-                containerWidth - horizontalExtras(of: boxStyle, percentBase: containerWidth, config: config)
-            )
+            var available = containerWidth - horizontalExtras(of: boxStyle, percentBase: containerWidth, config: config)
+            if boxStyle.isAbsolutelyPositioned {
+                // The side it is pinned by takes that much of the containing block (§10.3.7).
+                for inset in [boxStyle.insetLeft, boxStyle.insetRight].compactMap({ $0 }) {
+                    available -= config.resolve(inset, emBase: boxStyle.fontSize, percentBase: containerWidth) ?? 0
+                }
+            }
+            available = max(0, available)
             boxStyle.width = .px(shrinkToFitWidth(
                 kids: kids, trailingInline: visibleRuns(pendingInline),
                 available: available, config: config, flexRow: flexRowGap(of: boxStyle, config: config)
@@ -1501,20 +1505,25 @@ enum BoxTreeBuilder {
                 // A base of pictures only, none of which loaded: nothing to set the reading
                 // over. The pictures keep their characters of the source, undrawn, as a
                 // missing picture elsewhere does (`appendImageRun`).
-                assert(structure.baseChildren.contains { child in
-                    if case .element(let element) = child { return HorizontalRubySupport.isBasePicture(element) }
-                    return false
-                }, "validated Ruby produced no base pieces")
+                func holdsPicture(_ children: [StyleTreeChild]) -> Bool {
+                    children.contains { child in
+                        guard case .element(let element) = child else { return false }
+                        return HorizontalRubySupport.isBasePicture(element) || holdsPicture(element.children)
+                    }
+                }
+                assert(holdsPicture(structure.baseChildren), "validated Ruby produced no base pieces")
                 anchorStack.removeAll()
                 continue
             }
             anchorStack.removeAll()
 
             var annotationPieces: [RubyAnnotationPiece] = []
+            var lostPicture = false
             collectRubyAnnotation(
                 structure.annotation.children,
                 inheritedNode: structure.annotation,
                 pieces: &annotationPieces,
+                lostPicture: &lostPicture,
                 combinesUpright: combinesUpright,
                 imageLoader: imageLoader
             )
@@ -1526,7 +1535,8 @@ enum BoxTreeBuilder {
             var unit = RubyInlineUnit(
                 base: pieces,
                 annotation: RubyAnnotation(
-                    pieces: annotationPieces
+                    pieces: annotationPieces,
+                    lostPicture: lostPicture
                 ),
                 sourceRange: range,
                 nodeID: node.nodeID,
@@ -1609,11 +1619,13 @@ enum BoxTreeBuilder {
                 )
                 if let structure, runs.count > start {
                     var pieces: [RubyAnnotationPiece] = []
+                    var lostPicture = false
                     collectRubyAnnotation(structure.annotation.children, inheritedNode: structure.annotation,
-                                          pieces: &pieces, combinesUpright: combinesUpright, imageLoader: imageLoader)
+                                          pieces: &pieces, lostPicture: &lostPicture,
+                                          combinesUpright: combinesUpright, imageLoader: imageLoader)
                     inner.append(RubyInnerAnnotation(
                         pieces: start..<runs.count,
-                        annotation: RubyAnnotation(pieces: trimRubyAnnotationEdges(pieces)),
+                        annotation: RubyAnnotation(pieces: trimRubyAnnotationEdges(pieces), lostPicture: lostPicture),
                         position: structure.annotation.style.rubyPosition))
                 }
             }
@@ -1627,6 +1639,7 @@ enum BoxTreeBuilder {
         _ children: [StyleTreeChild],
         inheritedNode: ComputedStyleNode,
         pieces: inout [RubyAnnotationPiece],
+        lostPicture: inout Bool,
         combinesUpright: Bool,
         imageLoader: (String) -> PlatformImage?
     ) {
@@ -1654,7 +1667,10 @@ enum BoxTreeBuilder {
                 if HorizontalRubySupport.isBasePicture(element) {
                     // A picture that does not load leaves nothing in the reading.
                     let src = element.semanticElement?.attribute("src") ?? ""
-                    guard let image = imageLoader(src), image.size.width > 0, image.size.height > 0 else { continue }
+                    guard let image = imageLoader(src), image.size.width > 0, image.size.height > 0 else {
+                        lostPicture = true
+                        continue
+                    }
                     var piece = RubyAnnotationPiece(text: "\u{FFFC}", style: element.style,
                                                     nodeID: element.nodeID, linkTarget: element.linkTarget)
                     piece.atomic = AtomicInline(source: src, image: image, usedSize: image.size,
@@ -1663,7 +1679,8 @@ enum BoxTreeBuilder {
                     continue
                 }
                 collectRubyAnnotation(element.children, inheritedNode: element, pieces: &pieces,
-                                      combinesUpright: combinesUpright, imageLoader: imageLoader)
+                                      lostPicture: &lostPicture, combinesUpright: combinesUpright,
+                                      imageLoader: imageLoader)
             }
         }
     }
