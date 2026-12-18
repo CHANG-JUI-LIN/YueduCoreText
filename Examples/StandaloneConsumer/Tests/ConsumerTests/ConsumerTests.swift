@@ -193,11 +193,12 @@ extension ConsumerTests {
         }.count > 100)
         let vertical = BrowserLayoutConfig(writingMode: .verticalRTL)
         // (A float is laid out in vertical text since 0.29.0, an unknown `text-combine-upright`
-        // value is dropped since 0.41.0 and `max-width` is laid out since 0.42.0; vector SVG
-        // with no host to draw it is not.)
+        // value is dropped since 0.41.0, `max-width` is laid out since 0.42.0 and 縦中横 in a
+        // ruby's reading since 0.44.0; vector SVG with no host to draw it is not, nor a ruby
+        // element that combines.)
         for html in ["<p><svg width='10' height='10'><circle cx='5' cy='5' r='5'/></svg></p>",
                      "<p style='writing-mode:vertical-lr'>未支援</p>",
-                     "<p><ruby>年<rt><span style='text-combine-upright:all'>12</span></rt></ruby></p>"] {
+                     "<p><ruby style='text-combine-upright:all'>12<rt>じゅうに</rt></ruby></p>"] {
             do { _ = try HTMLLayoutDocument(html: html, configuration: vertical).makePageSession(); Issue.record("Unsupported vertical subset accepted") }
             catch HTMLLayoutError.unsupported(let reasons) { #expect(reasons.contains(.verticalWritingMode)) }
         }
