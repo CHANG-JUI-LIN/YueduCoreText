@@ -28,6 +28,21 @@ struct LogicalPropertyTests {
         return node.style
     }
 
+    /// A box shorthand's values are split where a function's arguments are not: in
+    /// `calc(1em + 2px) 3px` the calc is one value, the 3px the other, so the 3px lands on
+    /// both inline sides. The calc itself is not computed (admission reports it,
+    /// `UnsupportedFeature.calcOrModernFunctions`).
+    @Test func aShorthandKeepsAFunctionInOneValue() throws {
+        let style = try Self.paragraphStyle("p { margin: calc(1em + 2px) 3px; padding: 4px calc(1em + 2px) }",
+                                            mode: .horizontal)
+        #expect(style.marginLeft == .px(3))
+        #expect(style.marginRight == .px(3))
+        #expect(style.paddingTop == .px(4))
+        #expect(style.paddingBottom == .px(4))
+        #expect(style.paddingLeft == .px(0))
+        #expect(style.paddingRight == .px(0))
+    }
+
     /// The physical side each logical side lands on.
     private static let sides: [(logical: String, horizontal: KeyPath<ComputedStyle, CSSLength>,
                                 vertical: KeyPath<ComputedStyle, CSSLength>)] = [

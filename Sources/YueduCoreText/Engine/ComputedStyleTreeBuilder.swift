@@ -1305,7 +1305,7 @@ enum ComputedStylePropertyApplier {
                 if part == "nowrap" || part.hasPrefix("wrap") { style.flex.wraps = part.hasPrefix("wrap") }
             }
         case "gap":
-            let parts = value.split(separator: " ").map(String.init)
+            let parts = components(value)
             if let row = parts.first.flatMap(Self.gapLength) {
                 style.flex.rowGap = row
                 style.flex.columnGap = parts.count > 1 ? Self.gapLength(parts[1]) ?? row : row
@@ -1410,7 +1410,7 @@ enum ComputedStylePropertyApplier {
             default: break
             }
         case "border-spacing":
-            let parts = value.split(separator: " ").map(String.init).map { CSSLengthResolver.parse($0) }
+            let parts = components(value).map { CSSLengthResolver.parse($0) }
             switch parts.count {
             case 1:
                 if let v = parts[0] { style.borderSpacingHorizontal = v; style.borderSpacingVertical = v }
@@ -1703,7 +1703,8 @@ enum ComputedStylePropertyApplier {
         case "margin-bottom": if let l = CSSLengthResolver.parse(value) { style.marginBottom = l }
         case "margin-left": if let l = Self.inlineAxisLength(value) { style.marginLeft = l }
         case "padding":
-            let parts = value.split(separator: " ").map(String.init).map { CSSLengthResolver.parse($0) }
+            // A function's arguments stay one component (`calc(1em + 2px)`), as in `margin`.
+            let parts = components(value).map { CSSLengthResolver.parse($0) }
             assignPadding(parts, to: &style)
         case "padding-top": if let l = CSSLengthResolver.parse(value) { style.paddingTop = l }
         case "padding-right": if let l = Self.inlineAxisLength(value) { style.paddingRight = l }
@@ -1773,7 +1774,8 @@ enum ComputedStylePropertyApplier {
     }
 
     fileprivate static func applyMarginShorthand(_ value: String, to style: inout ComputedStyle) {
-        let parts = value.split(separator: " ").map(String.init).map(CSSLengthResolver.parse)
+        // A function's arguments stay one component: `calc(1em + 2px) 0` is two values.
+        let parts = components(value).map(CSSLengthResolver.parse)
         switch parts.count {
         case 1: if let v = parts[0] { style.marginTop = v; style.marginRight = v; style.marginBottom = v; style.marginLeft = v }
         case 2:
@@ -1863,7 +1865,7 @@ enum ComputedStylePropertyApplier {
         default:
             var numbers: [CGFloat] = []
             var basis: (length: CSSLength?, isAuto: Bool)?
-            for part in value.split(separator: " ").map(String.init) {
+            for part in components(value) {
                 // A unitless number is a factor until two are read; then `0` is the basis.
                 if let number = Double(part), number >= 0, numbers.count < 2 {
                     numbers.append(CGFloat(number))
@@ -1909,7 +1911,7 @@ enum ComputedStylePropertyApplier {
         _ value: String,
         to style: inout ComputedStyle
     ) {
-        let widths = value.split(separator: " ").map(String.init).map(borderLength)
+        let widths = components(value).map(borderLength)
         guard !widths.isEmpty else { return }
         func w(_ i: Int) -> CSSLength? { widths[min(i, widths.count - 1)] }
         switch widths.count {
@@ -1921,8 +1923,7 @@ enum ComputedStylePropertyApplier {
     }
 
     fileprivate static func shorthandBackgroundColor(_ value: String) -> String {
-        value.split(separator: " ")
-            .map(String.init)
+        components(value)
             .first { $0.hasPrefix("#") || $0.hasPrefix("rgb") || $0.hasPrefix("hsl") }
             ?? ""
     }
