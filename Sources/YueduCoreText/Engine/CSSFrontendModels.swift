@@ -182,10 +182,6 @@ struct FrontendCapabilityFacts: Equatable {
     var domFeatures: Set<FrontendDOMFeature> = []
     var ingestionFailures: [StylesheetIdentity] = []
 
-    var blocksCutover: Bool {
-        !unsupportedDeclarations.isEmpty || !domFeatures.isEmpty || !ingestionFailures.isEmpty
-    }
-
     mutating func recordAdapterGap(_ declaration: FrontendWinningDeclaration,
                                   semanticPath: String = "", reason: String = "Unsupported value") {
         let fact = FrontendUnsupportedDeclaration(

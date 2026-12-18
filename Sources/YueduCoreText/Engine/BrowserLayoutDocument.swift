@@ -146,12 +146,6 @@ final class BrowserLayoutDocument {
                 metrics: &metrics
             )
         }
-        // A partial frontend snapshot is diagnostic evidence, never permission
-        // to render dropped declarations. Task 8 will route these facts through
-        // whole-chapter admission; direct frontend injection must also fail closed.
-        guard !frontendResult.capabilityFacts.blocksCutover else {
-            throw BrowserLayoutError.unsupportedFrontendCapabilities
-        }
         let semanticMedia = metrics.time("semanticMedia") {
             BrowserLayoutSemanticContent.prepareMedia(
                 in: ExternalEmbeds.replacing(in: frontendResult.rootNode, requests: ExternalEmbeds.requestsByNode(
