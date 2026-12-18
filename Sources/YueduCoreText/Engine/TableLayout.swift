@@ -540,7 +540,8 @@ enum TableLayout {
         guard let sizing = wrapper.tableWrapperSizing, let table = wrapper.children.first(where: \.styleIsTable) else { return }
         let margins = [wrapper.style.marginLeft, wrapper.style.marginRight].reduce(CGFloat(0)) {
             $0 + (CSSLengthResolver.resolve($1, emBase: wrapper.style.fontSize, remBase: rootFontSize,
-                                            percentBase: containerWidth) ?? 0)
+                                            percentBase: containerWidth, viewportHeight: viewportHeight,
+                                            viewportWidth: viewportWidth) ?? 0)
         }
         guard let widths = sizing.widths(table: table.style, preferred: table.shrinkToFitContentWidth,
                                          wrapperMargins: margins, containerWidth: containerWidth,

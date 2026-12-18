@@ -155,6 +155,17 @@ struct VerticalTableTests {
         #expect(abs(caption.midY - 194) < 1, "centred down the table: \(caption)")
     }
 
+    @Test("A captioned table squeezed to the page keeps its viewport-unit margins")
+    func captionedTableMarginsInViewportUnits() async throws {
+        let long = String(repeating: "長い内容の表の文字", count: 12)
+        let pages = try await layout("<table style='margin:10vh 0'><caption>見出し</caption><tr><td>\(long)</td></tr></table>",
+                                     css: Self.bordered)
+        let page = try #require(pages.first)
+        let cell = try #require(cells(page).first)
+        // 10vh of a 776pt page above and below: the table runs from 77.6 to 698.4.
+        #expect(abs(cell.minY - 77.6) < 0.5 && abs(cell.maxY - 698.4) < 0.5, "\(cell)")
+    }
+
     @Test("A header group comes first and a footer group last, whatever their order in the source")
     func rowGroups() async throws {
         let pages = try await layout(

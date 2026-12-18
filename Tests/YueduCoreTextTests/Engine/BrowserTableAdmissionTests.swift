@@ -121,6 +121,42 @@ struct BrowserTableAdmissionTests {
         }
     }
 
+    /// The root is built as a block whatever its display: as a table it would lay out
+    /// none of its rows, so the chapter is turned away, in either writing mode.
+    @Test func aBodyLaidOutAsATableIsRejected() {
+        for mode: ReaderWritingMode in [.horizontal, .verticalRTL] {
+            let result = scan("<html><body style=\"display: table\"><div style=\"display: table-row\">"
+                + "<div style=\"display: table-cell\">N</div></div></body></html>", writingMode: mode)
+            #expect(!result.supported, "\(mode)")
+            #expect(result.unsupportedFeatures.contains(.table), "\(mode)")
+        }
+    }
+
+    /// A picture given a table role would lose its image and the U+FFFC it holds.
+    @Test func aPictureInATableRoleIsRejected() {
+        for html in ["<p>A<img src=\"p.png\" style=\"display: table-cell\"/>B</p>",
+                     "<table><tr><td>A</td><img src=\"p.png\" style=\"display: table-cell\"/></tr></table>",
+                     "<p><svg width=\"9\" height=\"9\" style=\"display: table\"><image href=\"p.png\"/></svg></p>"] {
+            let result = scan("<html><body>" + html + "</body></html>")
+            #expect(!result.supported, "\(html)")
+            #expect(result.unsupportedFeatures.contains(.table), "\(html)")
+        }
+        let inCell = scan("<html><body><table><tr><td><img src=\"p.png\" style=\"display: block\"/></td></tr></table></body></html>")
+        #expect(inCell.supported, "\(inCell.unsupportedFeatures)")
+    }
+
+    /// A caption is laid out as a block, so its `text-indent` is judged as a block's.
+    @Test func aCaptionsUnsupportedIndentIsRejected() {
+        for mode: ReaderWritingMode in [.horizontal, .verticalRTL] {
+            let result = scan("<html><body><table><caption style=\"text-indent: 1vh\">T</caption>"
+                + "<tr><td>N</td></tr></table></body></html>", writingMode: mode)
+            #expect(!result.supported, "\(mode)")
+            let indented = scan("<html><body><table><caption style=\"text-indent: 2em\">T</caption>"
+                + "<tr><td>N</td></tr></table></body></html>", writingMode: mode)
+            #expect(indented.supported, "\(mode): \(indented.unsupportedFeatures)")
+        }
+    }
+
     /// A row in a cell's content would need a table around it, which the box
     /// tree does not build.
     @Test func aRowInACellIsRejected() {

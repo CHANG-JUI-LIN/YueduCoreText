@@ -19,6 +19,9 @@ enum TableSupport {
     ]
 
     static func validate(root: ComputedStyleNode) -> [UnsupportedFeature] {
+        // The root is built as a block whatever its display (`BoxTreeBuilder.buildBlock`):
+        // as a table it would lay out none of its rows.
+        if takesTableRole(root) { return [.table] }
         var rejected = false
         walk(root, insideTable: false, tablesAround: 0, rejected: &rejected)
         return rejected ? [.table] : []
@@ -48,6 +51,23 @@ enum TableSupport {
         return exceeds(root, tablesAround: 0)
     }
 
+    /// Elements the box tree builds as pictures or embeds, never as a table part: given
+    /// a table role, one would lose its picture and the U+FFFC it holds in the text.
+    private static let pictureTags: Set<String> = [
+        "img", "svg", "video", "audio", "iframe", "embed", "object", "canvas", "math",
+    ]
+
+    /// Whether `display` makes the node a table or a part of one.
+    private static func takesTableRole(_ node: ComputedStyleNode) -> Bool {
+        switch node.style.display {
+        case .table, .tableRowGroup, .tableHeaderGroup, .tableFooterGroup, .tableRow, .tableCell,
+             .tableCaption, .tableColumn, .tableColumnGroup:
+            return true
+        default:
+            return laysOutAsInlineTable(node)
+        }
+    }
+
     private static func walk(
         _ node: ComputedStyleNode,
         insideTable: Bool,
@@ -55,6 +75,10 @@ enum TableSupport {
         rejected: inout Bool
     ) {
         guard !rejected else { return }
+        if pictureTags.contains(node.tag), takesTableRole(node) {
+            rejected = true
+            return
+        }
         let display = node.style.display
 
         // An inline-table around plain content is one anonymous cell: a
