@@ -67,10 +67,10 @@ struct BrowserTableAdmissionTests {
         #expect(long.supported, "\(long.unsupportedFeatures)")
     }
 
-    @Test func colspanZeroIsRejected() {
+    /// HTML §4.9.11: a colspan that does not parse to one or more is 1.
+    @Test func colspanZeroIsOne() {
         let result = scan("<html><body><table><tr><td colspan=\"0\">A</td></tr></table></body></html>")
-        #expect(!result.supported)
-        #expect(result.unsupportedFeatures.contains(.table))
+        #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
     /// A table in a cell is a table of its own (`BrowserTableNestingTests`);
@@ -100,10 +100,11 @@ struct BrowserTableAdmissionTests {
         #expect(!inlineInTwo.supported)
     }
 
-    /// Layout keeps to the nesting limit when the host skips the capability check:
-    /// a third table in a cell would overflow a 512 KB stack, in either writing mode.
+    /// Layout keeps to the nesting limit when the host skips the capability check: a third
+    /// table in a cell, which would overflow a 512 KB stack, is laid out as blocks, every
+    /// character kept, in either writing mode. Admission still reports it.
     @MainActor
-    @Test func layoutTurnsAwayAThirdTableInsideWithoutTheCheck() throws {
+    @Test func aThirdTableInsideIsLaidOutAsBlocks() throws {
         let cell = "<table><tr><td>", close = "</td></tr></table>"
         for mode: ReaderWritingMode in [.horizontal, .verticalRTL] {
             var config = BrowserLayoutConfig(renderWidth: 320, renderHeight: 600, rootFontSize: 10)
@@ -112,12 +113,10 @@ struct BrowserTableAdmissionTests {
                 "<html><body>" + String(repeating: cell, count: depth) + "N" + String(repeating: close, count: depth) + "</body></html>"
             }
             _ = try HTMLLayoutDocument(html: html(2), configuration: config).prepareContinuous(validateCapabilities: false)
-            do {
-                _ = try HTMLLayoutDocument(html: html(3), configuration: config).prepareContinuous(validateCapabilities: false)
-                Issue.record("\(mode): a third table inside was laid out")
-            } catch HTMLLayoutError.unsupported(let features) {
-                #expect(features == [.table], "\(mode)")
-            }
+            let deep = HTMLLayoutDocument(html: html(3), configuration: config)
+            #expect(deep.capabilities().unsupportedFeatures == [.table], "\(mode)")
+            let layout = try deep.prepareContinuous(validateCapabilities: false)
+            #expect(layout.makeDocument().sourceText == "N", "\(mode)")
         }
     }
 
@@ -157,12 +156,10 @@ struct BrowserTableAdmissionTests {
         }
     }
 
-    /// A row in a cell's content would need a table around it, which the box
-    /// tree does not build.
-    @Test func aRowInACellIsRejected() {
+    /// A row in a cell's content gets the anonymous table CSS 2.1 §17.2.1 puts around it.
+    @Test func aRowInACellGetsATable() {
         let result = scan("<html><body><table><tr><td><div style=\"display: table-row\">N</div></td></tr></table></body></html>")
-        #expect(!result.supported)
-        #expect(result.unsupportedFeatures.contains(.table))
+        #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
     /// The collapsing border model is laid out (`BrowserTableCollapseTests`).
@@ -171,10 +168,11 @@ struct BrowserTableAdmissionTests {
         #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
-    @Test func fosterParentedTextIsRejected() {
+    /// Text a table holds gets an anonymous row and cell (CSS 2.1 §17.2.1), as an XHTML
+    /// chapter's table keeps it in WKWebView: the XML parser lifts nothing out of a table.
+    @Test func textInATableGetsACell() {
         let result = scan("<html><body><table>stray<tr><td>A</td></tr></table></body></html>")
-        #expect(!result.supported)
-        #expect(result.unsupportedFeatures.contains(.table))
+        #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
     @Test func captionIsAdmitted() {
@@ -182,12 +180,12 @@ struct BrowserTableAdmissionTests {
         #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
-    /// A caption, a column or a column group outside a table has no table to
-    /// belong to.
-    @Test func tablePartsOutsideATableAreRejected() {
+    /// A caption, a column or a column group outside a table gets the anonymous table
+    /// CSS 2.1 §17.2.1 puts around it (what a column holds is never rendered).
+    @Test func tablePartsOutsideATableGetATable() {
         for display in ["table-caption", "table-column", "table-column-group"] {
             let result = scan("<html><body><div style=\"display: \(display)\">C</div></body></html>")
-            #expect(result.unsupportedFeatures.contains(.table), "\(display)")
+            #expect(result.supported, "\(display): \(result.unsupportedFeatures)")
         }
     }
 

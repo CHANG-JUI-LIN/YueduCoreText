@@ -306,9 +306,20 @@ final class ComputedStyleTreeBuilder {
             parent: defaultParent,
             parentElement: body.parent()
         )
+        // The root is built as a block whatever its display (`BoxTreeBuilder.buildBlock`), so
+        // what it holds is wrapped as a block's content is: a table part in it gets the
+        // anonymous table around it (`wrappingStrayTableContent`). Admission reports a root
+        // of a table role (`TableSupport.validate`).
+        var contentParent = bodyStyle
+        let tableRoles: [CSSDisplay] = [.table, .tableRowGroup, .tableHeaderGroup, .tableFooterGroup, .tableRow,
+                                        .tableCell, .tableCaption, .tableColumn, .tableColumnGroup]
+        if tableRoles.contains(bodyStyle.display) || bodyStyle.isInlineTable {
+            contentParent.display = .block
+            contentParent.isInlineTable = false
+        }
         let root = ComputedStyleNode(
             tag: "body", semanticElement: bodySemantic, style: bodyStyle,
-            children: children(of: body, path: bodySemantic.semanticPath, parentStyle: bodyStyle, parentElement: body,
+            children: children(of: body, path: bodySemantic.semanticPath, parentStyle: contentParent, parentElement: body,
                                inheritedLink: nil),
             nodeID: nextNodeID,
             linkTarget: nil,
@@ -450,7 +461,8 @@ final class ComputedStyleTreeBuilder {
             return FlexSupport.items(of: result, container: parentStyle, nextNodeID: &nextNodeID,
                                      linkTarget: inheritedLink)
         }
-        return applyingFirstLetter(to: Self.wrappingStrayTableCells(result, parent: parentStyle),
+        let tabled = Self.wrappingStrayTableContent(result, parent: parentStyle, nextNodeID: &nextNodeID)
+        return applyingFirstLetter(to: Self.wrappingStrayTableCells(tabled, parent: parentStyle),
                                    element: element, style: parentStyle)
     }
 
@@ -466,6 +478,102 @@ final class ComputedStyleTreeBuilder {
                 semanticPath: Self.diagnosticPath(element), property: nil,
                 message: "externalEmbed=\(kind.rawValue) serializeFailed=\(error)"))
         }
+    }
+
+    /// The rest of CSS 2.1 §17.2.1's anonymous table objects (`wrappingStrayTableCells` makes
+    /// the row and table a stray cell takes): content a table, a row group or a row holds that
+    /// is not a part of it — text, an inline or a block, as a `display: table` div may hold —
+    /// gets the anonymous cell, and the row around it, that a browser puts there; rows, row
+    /// groups, captions and columns outside a table get one anonymous table. White space at
+    /// either end of such a run stays outside it, where the box tree passes it by. A run of
+    /// cells alone is left to `wrappingStrayTableCells`.
+    @inline(never)
+    static func wrappingStrayTableContent(_ children: [StyleTreeChild], parent: ComputedStyle,
+                                          nextNodeID: inout Int) -> [StyleTreeChild] {
+        // A column group's columns are its own; nothing in it is rendered.
+        guard parent.display != .tableColumnGroup, parent.display != .tableColumn else { return children }
+        let parts: Set<CSSDisplay> = [.tableRowGroup, .tableHeaderGroup, .tableFooterGroup, .tableRow,
+                                      .tableCaption, .tableColumn, .tableColumnGroup]
+        let groups: Set<CSSDisplay> = [.tableRowGroup, .tableHeaderGroup, .tableFooterGroup]
+        func display(_ child: StyleTreeChild) -> CSSDisplay? {
+            if case .element(let node) = child { return node.style.display }
+            return nil
+        }
+        func isBlank(_ child: StyleTreeChild) -> Bool {
+            if case .text(let text) = child { return text.allSatisfy(\.isWhitespace) }
+            return false
+        }
+        // An inline-table of plain content is one box on the line (`TableSupport.laysOutAsInlineTable`).
+        let inTable = parent.display == .table || (parent.isInlineTable && children.contains {
+            display($0).map { parts.contains($0) || $0 == .tableCell } == true })
+        let inGroup = groups.contains(parent.display)
+        let inRow = parent.display == .tableRow
+        // Whether `child` belongs to the run being wrapped, and whether a run is wrapped at all.
+        let belongs: (StyleTreeChild) -> Bool
+        let wraps: ([StyleTreeChild]) -> Bool
+        if inRow {
+            belongs = { display($0).map { $0 != .tableCell && $0 != CSSDisplay.none } ?? true }
+            wraps = { $0.contains { !isBlank($0) } }
+        } else if inTable || inGroup {
+            let own: Set<CSSDisplay> = inTable ? parts : [.tableRow]
+            belongs = { display($0).map { !own.contains($0) && $0 != CSSDisplay.none } ?? true }
+            wraps = { $0.contains { !isBlank($0) && display($0) != .tableCell } }
+        } else {
+            belongs = { display($0).map { parts.contains($0) || $0 == .tableCell } ?? false }
+            wraps = { $0.contains { display($0).map(parts.contains) == true } }
+        }
+        guard children.contains(where: { belongs($0) && !isBlank($0) }) else { return children }
+        func anonymous(_ display: CSSDisplay, _ kids: [StyleTreeChild], nextNodeID: inout Int) -> StyleTreeChild {
+            var style = BoxTreeBuilder.anonymousBlockStyle(inheriting: parent)
+            style.display = display
+            if display == .table {
+                style.borderCollapse = .separate
+                style.borderSpacingHorizontal = .px(0)
+                style.borderSpacingVertical = .px(0)
+            }
+            // Where the run's first element stands; a run that opens with text takes a new identity.
+            let id: Int
+            if case .element(let first)? = kids.first(where: { if case .element = $0 { return true }; return false }) {
+                id = first.nodeID
+            } else {
+                id = nextNodeID
+                nextNodeID += 1
+            }
+            // What the new box holds is wrapped as its own role asks: a row's stray content in
+            // cells, a table's stray cells in rows, table parts in a new cell's flow in a table.
+            let inner = wrappingStrayTableCells(
+                wrappingStrayTableContent(kids, parent: style, nextNodeID: &nextNodeID), parent: style)
+            return .element(ComputedStyleNode(tag: "", semanticElement: nil, style: style, children: inner,
+                                              nodeID: id, linkTarget: nil, anchorID: nil))
+        }
+        var result: [StyleTreeChild] = []
+        var run: [StyleTreeChild] = []
+        var trailingBlank: [StyleTreeChild] = []
+        func flush(nextNodeID: inout Int) {
+            if wraps(run) {
+                result.append(anonymous(inRow ? .tableCell : (inTable || inGroup) ? .tableRow : .table, run,
+                                        nextNodeID: &nextNodeID))
+            } else {
+                result += run
+            }
+            result += trailingBlank
+            run = []
+            trailingBlank = []
+        }
+        for child in children {
+            if belongs(child) && !isBlank(child) {
+                run += trailingBlank
+                trailingBlank = []
+                run.append(child)
+            } else if isBlank(child), !run.isEmpty {
+                trailingBlank.append(child)
+            } else {
+                flush(nextNodeID: &nextNodeID)
+                result.append(child)
+            }
+        }
+        flush(nextNodeID: &nextNodeID)
+        return result
     }
 
     /// A `display: table-cell` box whose parent is not a row gets the row and

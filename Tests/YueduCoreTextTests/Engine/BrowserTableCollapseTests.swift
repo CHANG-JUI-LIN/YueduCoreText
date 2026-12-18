@@ -168,9 +168,9 @@ struct BrowserTableCollapseTests {
         #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 
-    @Test func whatTablesStillFallBack() {
-        // A caption outside a table.
-        #expect(scan("<div><p style=\"display: table-caption\">T</p></div>", css: "").unsupportedFeatures == [.table])
+    @Test func aCaptionOutsideATableGetsATable() {
+        // CSS 2.1 §17.2.1: a caption outside a table gets an anonymous table around it.
+        #expect(scan("<div><p style=\"display: table-caption\">T</p></div>", css: "").supported)
     }
 
     // MARK: - A cell without a table

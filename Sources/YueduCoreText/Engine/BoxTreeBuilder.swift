@@ -139,7 +139,7 @@ enum BoxTreeBuilder {
                         appendImageRun(elementNode, to: &pendingInline, sourceText: &sourceText,
                                        imageLoader: imageLoader)
                     }
-                } else if elementNode.tag == "ruby" {
+                } else if elementNode.tag == "ruby", HorizontalRubySupport.structures(for: elementNode) != nil {
                     appendRubyRun(
                         elementNode,
                         to: &pendingInline,
@@ -1170,6 +1170,16 @@ enum BoxTreeBuilder {
         boxCount: inout Int,
         hoist: BlockHoist
     ) {
+        // A ruby the layout cannot set as ruby (`HorizontalRubySupport.structures`) is laid
+        // out as the inline element it is: its base text runs on the line, an `rp` shows
+        // nothing (html.css), and a reading follows its base in its own small type. The
+        // reading holds no source text, as a ruby's never does, so positions stay where a
+        // later release that sets the ruby would put them.
+        if node.tag == "rp" { return }
+        if node.tag == "rt" {
+            appendReadingAsText(node, to: &runs, at: sourceText.currentOffset)
+            return
+        }
         var localStack = anchorStack
         if let anchor = node.anchorID { localStack.append(anchor) }
         // A block child splits this inline box into pieces. Each piece keeps the
@@ -1245,7 +1255,7 @@ enum BoxTreeBuilder {
                                     anchors: &anchors, at: sourceText.currentOffset)
                     appendImageRun(elementNode, to: &runs, sourceText: &sourceText,
                                    imageLoader: imageLoader)
-                } else if elementNode.tag == "ruby" {
+                } else if elementNode.tag == "ruby", HorizontalRubySupport.structures(for: elementNode) != nil {
                     appendRubyRun(
                         elementNode,
                         to: &runs,
@@ -1276,6 +1286,22 @@ enum BoxTreeBuilder {
                         boxCount: &boxCount, hoist: split
                     )
                 }
+            }
+        }
+    }
+
+    /// A reading of a ruby the layout cannot set as ruby, as text on the line after its base:
+    /// each of its text nodes in its own style, white space collapsed, no source text. A
+    /// picture in it is left out (a reading's picture holds no source text either).
+    private static func appendReadingAsText(_ node: ComputedStyleNode, to runs: inout [InlineRun], at offset: Int) {
+        guard !node.style.isHidden, node.style.display != .none else { return }
+        for child in node.children {
+            switch child {
+            case .text(let raw):
+                let text = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                if !text.isEmpty { runs.append(generatedTextRun(text, node: node, at: offset)) }
+            case .element(let element):
+                if element.tag != "rp" { appendReadingAsText(element, to: &runs, at: offset) }
             }
         }
     }
@@ -1469,10 +1495,8 @@ enum BoxTreeBuilder {
         combinesUpright: Bool,
         imageLoader: (String) -> PlatformImage?
     ) {
-        guard let structures = HorizontalRubySupport.structures(for: node) else {
-            assertionFailure("unsupported Ruby reached BoxTreeBuilder")
-            return
-        }
+        // Callers send only a ruby with structures; any other is laid out inline (`collectInline`).
+        guard let structures = HorizontalRubySupport.structures(for: node) else { return }
 
         for structure in structures {
             var baseRuns: [InlineRun] = []

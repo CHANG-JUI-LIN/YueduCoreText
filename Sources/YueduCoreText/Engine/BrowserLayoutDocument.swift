@@ -162,25 +162,13 @@ final class BrowserLayoutDocument {
                 rootFontSize: config.rootFontSize,
                 hasPicture: { [imageLoader] in imageLoader($0) != nil })
         }
-        if config.writingMode == .verticalRTL, !VerticalTextSupport.accepts(semanticMedia.root, mediaPrepared: true) {
-            throw HTMLLayoutError.unsupported([.verticalWritingMode])
-        }
-        if TableSupport.exceedsLayoutLimits(semanticMedia.root) {
-            throw HTMLLayoutError.unsupported([.table])
-        }
-        let rootNode = LogicalFlow.styleTree(semanticMedia.root, mode: config.writingMode)
+        // What admission reports as laid out with less than its CSS asks is laid out as
+        // blocks or in the flow here, never refused: a table past the layout's limits, a
+        // positioned box the engine does not place.
+        let laidOutRoot = PositionSupport.placingUnplaceableInFlow(
+            TableSupport.flatteningTablesPastLimits(semanticMedia.root), writingMode: config.writingMode)
+        let rootNode = LogicalFlow.styleTree(laidOutRoot, mode: config.writingMode)
         let linkAnchors = frontendResult.linkAnchors
-        let rubyValidation = HorizontalRubySupport.validate(
-            rootNode,
-            writingMode: config.writingMode
-        )
-        if !rubyValidation.isSupported {
-            throw BrowserLayoutError.unsupportedRubySubset
-        }
-        let textIndentUsage = HorizontalTextIndentSupport.usage(in: rootNode)
-        if textIndentUsage == .unsupported {
-            throw BrowserLayoutError.unsupportedTextIndentSubset
-        }
 
         let contentWidth = max(1, containerSize.width - config.contentInsets.left - config.contentInsets.right)
         let contentHeight = max(1, containerSize.height - config.contentInsets.top - config.contentInsets.bottom)

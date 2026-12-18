@@ -48,6 +48,30 @@ enum PositionSupport {
         return visit(root)
     }
 
+    /// `root` with every absolutely positioned box `accepts` turns away laid out where it
+    /// stands in the flow (`position: static`), its insets unused: on the page in reading
+    /// order, over nothing and never above the page, where CSS would take it out of the flow
+    /// against a containing block the engine does not place it in. Admission reports such a
+    /// chapter (`UnsupportedFeature.positioned`).
+    static func placingUnplaceableInFlow(_ root: ComputedStyleNode, writingMode: ReaderWritingMode) -> ComputedStyleNode {
+        guard !accepts(root, writingMode: writingMode) else { return root }
+        func rebuilt(_ node: ComputedStyleNode, style: ComputedStyle) -> ComputedStyleNode {
+            let children = node.children.map { child -> StyleTreeChild in
+                guard case .element(let element) = child else { return child }
+                var childStyle = element.style
+                if childStyle.isAbsolutelyPositioned, !childStyle.isHidden,
+                   !canPlace(element, in: node, writingMode: writingMode) {
+                    childStyle.position = .static
+                }
+                return .element(rebuilt(element, style: childStyle))
+            }
+            return ComputedStyleNode(tag: node.tag, semanticElement: node.semanticElement, style: style,
+                                     children: children, nodeID: node.nodeID, linkTarget: node.linkTarget,
+                                     anchorID: node.anchorID, listItemOrdinal: node.listItemOrdinal)
+        }
+        return rebuilt(root, style: root.style)
+    }
+
     private static func canPlace(_ element: ComputedStyleNode, in parent: ComputedStyleNode,
                                  writingMode: ReaderWritingMode) -> Bool {
         let style = LogicalFlow.style(element.style, mode: writingMode)

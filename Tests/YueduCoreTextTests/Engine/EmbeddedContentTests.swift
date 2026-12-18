@@ -300,17 +300,14 @@ struct EmbeddedContentTests {
         let playing = try BrowserChapterDocument(input: .currentCompatibility(
             html: Self.html("<p>甲<video src=\"clip.mp4\"></video>乙</p>"), cssTexts: []))
         #expect(playing.evaluate(configuration: vertical, writingMode: .verticalRTL).capabilities.supported)
-        // Laid out directly by a host that plays no video, the video is not made a picture.
+        // Laid out directly by a host that plays no video, the video is not made a picture:
+        // its content is laid out, as admission reports (`.verticalWritingMode` above).
         var noVideo = Self.config([])
         noVideo.writingMode = .verticalRTL
         let direct = BrowserLayoutDocument(html: Self.html("<p>甲<video src=\"clip.mp4\">代替</video>乙</p>"),
                                            cssTexts: [], config: noVideo)
-        do {
-            _ = try await direct.renderPages(containerSize: CGSize(width: 366, height: 700))
-            Issue.record("a video with nothing to play was laid out")
-        } catch HTMLLayoutError.unsupported(let features) {
-            #expect(features == [.verticalWritingMode])
-        }
+        _ = try await direct.renderPages(containerSize: CGSize(width: 366, height: 700))
+        #expect(direct.lastSourceText == "甲代替乙")
     }
 
     /// WebKit shows a frame's `srcdoc` whatever its `src`: it is not laid out here, so the

@@ -461,7 +461,9 @@ enum BlockLayout {
                         rightToLeft: box.styleIsRightToLeft
                     )
                 case .unsupported:
-                    assertionFailure("unsupported text-indent reached BlockLayout")
+                    // A value outside the subset (`CSSTextIndent.declaration`) indents
+                    // nothing: admission reports the chapter as laid out with less than
+                    // its CSS asks (`UnsupportedFeature.textIndent`), never refused.
                     firstLineConstraint = .none
                 }
             } else {

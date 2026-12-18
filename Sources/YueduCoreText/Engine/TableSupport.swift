@@ -35,10 +35,64 @@ enum TableSupport {
     /// many times the innermost table is laid out.
     static let maximumTableNesting = 2
 
+    /// `root` with every table past `maximumTableNesting`, or over the grid budget, laid out as
+    /// blocks: the table, its row groups, rows, cells and captions stack in source order, its
+    /// columns show nothing. A table in one of those cells counts the tables around it as
+    /// before. Every character stays and stays in order; the layout stays within its stack and
+    /// its time. A root of a table role is a block, as the box tree builds it, its content
+    /// wrapped as a block's (`ComputedStyleTreeBuilder.buildTree`). Admission reports such a
+    /// chapter (`UnsupportedFeature.table`).
+    static func flatteningTablesPastLimits(_ root: ComputedStyleNode) -> ComputedStyleNode {
+        var root = root
+        if takesTableRole(root) {
+            var style = root.style
+            style.display = .block
+            style.isInlineTable = false
+            root = ComputedStyleNode(tag: root.tag, semanticElement: root.semanticElement, style: style,
+                                     children: root.children, nodeID: root.nodeID, linkTarget: root.linkTarget,
+                                     anchorID: root.anchorID, listItemOrdinal: root.listItemOrdinal)
+        }
+        guard exceedsLayoutLimits(root) else { return root }
+        return flattening(root, tablesAround: 0, inFlattened: false)
+    }
+
+    @inline(never)
+    private static func flattening(_ node: ComputedStyleNode, tablesAround: Int, inFlattened: Bool) -> ComputedStyleNode {
+        let isTable = node.style.display == .table || laysOutAsInlineTable(node)
+        var style = node.style
+        var around = tablesAround
+        var flattensChildren = false
+        if isTable, tablesAround >= maximumTableNesting || !withinGridBudget(node) {
+            style.display = .block
+            style.isInlineTable = false
+            flattensChildren = true
+        } else if inFlattened {
+            switch style.display {
+            case .tableRowGroup, .tableHeaderGroup, .tableFooterGroup, .tableRow:
+                style.display = .block
+                flattensChildren = true
+            case .tableCell, .tableCaption:
+                style.display = .block
+            case .tableColumn, .tableColumnGroup:
+                style.display = .none
+            default:
+                break
+            }
+        } else if isTable {
+            around += 1
+        }
+        let children = node.children.map { child -> StyleTreeChild in
+            guard case .element(let element) = child else { return child }
+            return .element(flattening(element, tablesAround: around, inFlattened: flattensChildren))
+        }
+        return ComputedStyleNode(tag: node.tag, semanticElement: node.semanticElement, style: style,
+                                 children: children, nodeID: node.nodeID, linkTarget: node.linkTarget,
+                                 anchorID: node.anchorID, listItemOrdinal: node.listItemOrdinal)
+    }
+
     /// Whether a tree holds a table past `maximumTableNesting` or over the grid
     /// budget: the limits that keep layout within its stack and its time. Layout
-    /// checks them again where it starts (`BrowserLayoutDocument`), for a host that
-    /// lays out without the capability check, in either writing mode.
+    /// sets such a table as blocks (`flatteningTablesPastLimits`), in either writing mode.
     static func exceedsLayoutLimits(_ root: ComputedStyleNode) -> Bool {
         func exceeds(_ node: ComputedStyleNode, tablesAround: Int) -> Bool {
             let isTable = node.style.display == .table || laysOutAsInlineTable(node)
@@ -130,12 +184,8 @@ enum TableSupport {
                 rejected = true
                 return
             }
-            // colspan: 0 spans to the table's end, which is not in the subset.
-            // Unparseable values compute to 1 in HTML.
-            if let span = integerAttribute("colspan", of: node), span < 1 {
-                rejected = true
-                return
-            }
+            // colspan="0", as any value that does not parse to one or more, is 1 in HTML
+            // (§4.9.11), as the box tree takes it (`BoxTreeBuilder.tableColspan`).
         }
 
         // What a cell or a caption holds is flow content again: a table in it
