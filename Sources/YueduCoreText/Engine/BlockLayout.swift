@@ -50,7 +50,7 @@ enum BlockLayout {
                 table: box,
                 containerWidth: containerWidth,
                 rootFontSize: rootFontSize,
-                writingMode: writingMode,
+                textWritingMode: textWritingMode ?? writingMode,
                 sourceText: sourceText,
                 fontResolver: fontResolver,
                 cjkTypographyStyle: cjkTypographyStyle,

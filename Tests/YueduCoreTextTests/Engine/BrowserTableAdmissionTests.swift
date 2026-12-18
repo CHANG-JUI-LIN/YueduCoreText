@@ -100,6 +100,27 @@ struct BrowserTableAdmissionTests {
         #expect(!inlineInTwo.supported)
     }
 
+    /// Layout keeps to the nesting limit when the host skips the capability check:
+    /// a third table in a cell would overflow a 512 KB stack, in either writing mode.
+    @MainActor
+    @Test func layoutTurnsAwayAThirdTableInsideWithoutTheCheck() throws {
+        let cell = "<table><tr><td>", close = "</td></tr></table>"
+        for mode: ReaderWritingMode in [.horizontal, .verticalRTL] {
+            var config = BrowserLayoutConfig(renderWidth: 320, renderHeight: 600, rootFontSize: 10)
+            config.writingMode = mode
+            func html(_ depth: Int) -> String {
+                "<html><body>" + String(repeating: cell, count: depth) + "N" + String(repeating: close, count: depth) + "</body></html>"
+            }
+            _ = try HTMLLayoutDocument(html: html(2), configuration: config).prepareContinuous(validateCapabilities: false)
+            do {
+                _ = try HTMLLayoutDocument(html: html(3), configuration: config).prepareContinuous(validateCapabilities: false)
+                Issue.record("\(mode): a third table inside was laid out")
+            } catch HTMLLayoutError.unsupported(let features) {
+                #expect(features == [.table], "\(mode)")
+            }
+        }
+    }
+
     /// A row in a cell's content would need a table around it, which the box
     /// tree does not build.
     @Test func aRowInACellIsRejected() {

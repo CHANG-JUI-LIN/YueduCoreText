@@ -154,7 +154,7 @@ enum TableLayout {
         table box: BlockBox,
         containerWidth: CGFloat,
         rootFontSize: CGFloat,
-        writingMode: ReaderWritingMode,
+        textWritingMode: ReaderWritingMode,
         sourceText: String = "",
         fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)? = nil,
         cjkTypographyStyle: CJKTypographyStyle? = nil,
@@ -165,13 +165,13 @@ enum TableLayout {
     ) -> CGFloat {
         if box.isTableWrapper {
             return layOutWrapper(
-                box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: writingMode,
+                box, containerWidth: containerWidth, rootFontSize: rootFontSize, textWritingMode: textWritingMode,
                 sourceText: sourceText,
                 fontResolver: fontResolver, cjkTypographyStyle: cjkTypographyStyle, fragmentHeight: fragmentHeight,
                 viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport)
         }
         let sides = BlockLayout.resolveSides(
-            box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: writingMode,
+            box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal,
             viewportHeight: viewportHeight, viewportWidth: viewportWidth
         )
         box.margins = sides.margins
@@ -192,7 +192,8 @@ enum TableLayout {
             return 0
         }
 
-        let spacing = borderSpacing(of: box.style, rootFontSize: rootFontSize)
+        let spacing = borderSpacing(of: box.style, rootFontSize: rootFontSize,
+                                    viewportWidth: viewportWidth, viewportHeight: viewportHeight)
         let columns = distribute(
             bases: bases, kinds: box.tableColumnKinds,
             spacingH: spacing.horizontal, contentWidth: box.contentSize.width
@@ -245,7 +246,8 @@ enum TableLayout {
                     root: cell,
                     containerWidth: width,
                     rootFontSize: rootFontSize,
-                    writingMode: writingMode,
+                    writingMode: .horizontal,
+                    textWritingMode: textWritingMode,
                     floatContext: nil,
                     sourceText: sourceText,
                     fontResolver: fontResolver,
@@ -312,7 +314,8 @@ enum TableLayout {
                     root: cell.box,
                     containerWidth: cell.width,
                     rootFontSize: rootFontSize,
-                    writingMode: writingMode,
+                    writingMode: .horizontal,
+                    textWritingMode: textWritingMode,
                     floatContext: nil,
                     sourceText: sourceText,
                     fontResolver: fontResolver,
@@ -556,7 +559,7 @@ enum TableLayout {
         _ wrapper: BlockBox,
         containerWidth: CGFloat,
         rootFontSize: CGFloat,
-        writingMode: ReaderWritingMode,
+        textWritingMode: ReaderWritingMode,
         sourceText: String,
         fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?,
         cjkTypographyStyle: CJKTypographyStyle?,
@@ -568,7 +571,7 @@ enum TableLayout {
         sizeWrapper(wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize,
                     viewportWidth: viewportWidth, viewportHeight: viewportHeight)
         let sides = BlockLayout.resolveSides(
-            wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: writingMode,
+            wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal,
             viewportHeight: viewportHeight, viewportWidth: viewportWidth
         )
         wrapper.margins = sides.margins
@@ -582,15 +585,15 @@ enum TableLayout {
             let contentHeight: CGFloat
             if child.styleIsTable {
                 contentHeight = layOut(
-                    table: child, containerWidth: width, rootFontSize: rootFontSize, writingMode: writingMode,
+                    table: child, containerWidth: width, rootFontSize: rootFontSize, textWritingMode: textWritingMode,
                     sourceText: sourceText,
                     fontResolver: fontResolver, cjkTypographyStyle: cjkTypographyStyle,
                     fragmentHeight: fragmentHeight, viewportHeight: viewportHeight,
                     viewportWidth: viewportWidth, viewport: viewport)
             } else {
                 contentHeight = BlockLayout.layOut(
-                    root: child, containerWidth: width, rootFontSize: rootFontSize, writingMode: writingMode,
-                    floatContext: nil, sourceText: sourceText, fontResolver: fontResolver,
+                    root: child, containerWidth: width, rootFontSize: rootFontSize, writingMode: .horizontal,
+                    textWritingMode: textWritingMode, floatContext: nil, sourceText: sourceText, fontResolver: fontResolver,
                     cjkTypographyStyle: cjkTypographyStyle, fragmentHeight: fragmentHeight,
                     viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport)
             }
@@ -623,12 +626,15 @@ enum TableLayout {
     /// Percentages are invalid for this property and compute to zero here.
     static func borderSpacing(
         of style: ComputedStyle,
-        rootFontSize: CGFloat
+        rootFontSize: CGFloat,
+        viewportWidth: CGFloat?,
+        viewportHeight: CGFloat?
     ) -> (horizontal: CGFloat, vertical: CGFloat) {
         func resolve(_ length: CSSLength?) -> CGFloat {
             guard let length else { return 0 }
             return CSSLengthResolver.resolve(
-                length, emBase: style.fontSize, remBase: rootFontSize, percentBase: 0
+                length, emBase: style.fontSize, remBase: rootFontSize, percentBase: 0,
+                viewportHeight: viewportHeight, viewportWidth: viewportWidth
             ).map { max(0, $0) } ?? 0
         }
         return (resolve(style.borderSpacingHorizontal), resolve(style.borderSpacingVertical))

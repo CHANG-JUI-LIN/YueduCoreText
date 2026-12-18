@@ -432,12 +432,18 @@ enum BoxTreeBuilder {
         return widths.reduce(0, +) + gap * CGFloat(max(0, widths.count - 1))
     }
 
+    /// A block picture's natural size along the line, before layout sizes it: in
+    /// vertical text its height runs across the column (`LogicalFlow.size`).
+    private static func naturalInlineSize(of attachment: AtomicInline, config: BrowserLayoutConfig) -> CGFloat {
+        LogicalFlow.size(attachment.image.size, mode: config.writingMode).width
+    }
+
     /// A child box's margin-box contribution to its parent's preferred width.
     private static func preferredOuterWidth(of box: BlockBox, available: CGFloat, config: BrowserLayoutConfig) -> CGFloat {
         let style = box.style
         let extras = horizontalExtras(of: style, percentBase: available, config: config)
         if let attachment = box.imageAttachment {
-            return attachment.usedSize.width + extras
+            return naturalInlineSize(of: attachment, config: config) + extras
         }
         if let explicit = config.resolve(style.width, emBase: style.fontSize, percentBase: available) {
             return max(explicit, 0) + extras
@@ -450,7 +456,9 @@ enum BoxTreeBuilder {
     /// for a table of no columns.
     private static func tablePreferredContentWidth(of box: BlockBox, config: BrowserLayoutConfig) -> CGFloat? {
         guard box.styleIsTable, let columns = box.tableColumnMaxContent, !columns.isEmpty else { return nil }
-        let spacing = TableLayout.borderSpacing(of: box.style, rootFontSize: config.rootFontSize).horizontal
+        let spacing = TableLayout.borderSpacing(
+            of: box.style, rootFontSize: config.rootFontSize,
+            viewportWidth: config.layoutViewport?.width, viewportHeight: config.layoutViewport?.height).horizontal
         return spacing * CGFloat(columns.count + 1) + TableLayout.preferredWidth(bases: columns, kinds: box.tableColumnKinds)
     }
 
@@ -711,7 +719,9 @@ enum BoxTreeBuilder {
         table.style.minWidth = nil; table.style.maxWidth = nil
         var wrapperSizing: TableWrapperSizing?
         if let widths = sizing.widths(table: style, preferred: table.shrinkToFitContentWidth, wrapperMargins: margins,
-                                      containerWidth: containerWidth, rootFontSize: config.rootFontSize) {
+                                      containerWidth: containerWidth, rootFontSize: config.rootFontSize,
+                                      viewportWidth: config.layoutViewport?.width,
+                                      viewportHeight: config.layoutViewport?.height) {
             table.style.width = .px(widths.table)
             wrapperStyle.width = .px(widths.wrapper)
             wrapperSizing = sizing
@@ -957,7 +967,7 @@ enum BoxTreeBuilder {
         let style = box.style
         let extras = horizontalExtras(of: style, percentBase: available, config: config)
         if let attachment = box.imageAttachment {
-            return attachment.usedSize.width + extras
+            return naturalInlineSize(of: attachment, config: config) + extras
         }
         // A table in the cell: its columns' preferred width, a percentage
         // being of the cell this measure decides.

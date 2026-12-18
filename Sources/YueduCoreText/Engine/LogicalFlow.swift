@@ -59,8 +59,11 @@ enum LogicalFlow {
             flex.basis = flex.basis?.turned
             s.flex = flex
         }
-        // `border-spacing` stays as written: WKWebView (iOS 27.2) takes its first length
+        // `border-spacing` keeps its slots: WKWebView (iOS 27.2) takes its first length
         // along the inline axis and its second along the block axis, in vertical text too.
+        // Only the viewport units in them turn, as in every other length.
+        s.borderSpacingHorizontal = p.borderSpacingHorizontal?.turned
+        s.borderSpacingVertical = p.borderSpacingVertical?.turned
         s.borderTopWidth = p.borderRightWidth; s.borderRightWidth = p.borderBottomWidth
         s.borderBottomWidth = p.borderLeftWidth; s.borderLeftWidth = p.borderTopWidth
         s.borderTopStyle = p.borderRightStyle; s.borderRightStyle = p.borderBottomStyle

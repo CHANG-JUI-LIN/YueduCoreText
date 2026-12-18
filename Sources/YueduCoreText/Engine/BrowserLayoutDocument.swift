@@ -165,6 +165,9 @@ final class BrowserLayoutDocument {
         if config.writingMode == .verticalRTL, !VerticalTextSupport.accepts(semanticMedia.root, mediaPrepared: true) {
             throw HTMLLayoutError.unsupported([.verticalWritingMode])
         }
+        if TableSupport.exceedsLayoutLimits(semanticMedia.root) {
+            throw HTMLLayoutError.unsupported([.table])
+        }
         let rootNode = LogicalFlow.styleTree(semanticMedia.root, mode: config.writingMode)
         let linkAnchors = frontendResult.linkAnchors
         let rubyValidation = HorizontalRubySupport.validate(

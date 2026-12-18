@@ -1,5 +1,6 @@
 import Testing
 import UIKit
+import CoreText
 @testable import YueduCoreText
 
 /// Tables in vertical-rl text, against WKWebView (iOS 27.2) on a 366 by 776 viewport,
@@ -12,7 +13,7 @@ import UIKit
 /// disagrees with what WebKit paints, the numbers here are read from its snapshots.
 @Suite("vertical tables") @MainActor
 struct VerticalTableTests {
-    private func layout(_ body: String, css: String) async throws -> [PageFragments] {
+    private func layout(_ body: String, css: String, images: [String: UIImage] = [:]) async throws -> [PageFragments] {
         var config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 776, rootFontSize: 17,
                                          fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
         config.writingMode = .verticalRTL
@@ -20,8 +21,19 @@ struct VerticalTableTests {
         let sheet = "html{font-size:17px} body{margin:0} p{margin:0;line-height:1.75} " + css
         let scan = BrowserLayoutCapabilityScanner.scan(html: html, cssTexts: [sheet], writingMode: .verticalRTL)
         #expect(scan.supported, "\(scan.unsupportedFeatures)")
-        let doc = BrowserLayoutDocument(html: html, cssTexts: [sheet], config: config, imageLoader: { _ in nil })
-        return try await doc.renderPages(containerSize: CGSize(width: 366, height: 776))
+        let doc = BrowserLayoutDocument(html: html, cssTexts: [sheet], config: config, imageLoader: { images[$0] })
+        let pages = try await doc.renderPages(containerSize: CGSize(width: 366, height: 776))
+        // Every line is shaped for a vertical line: its runs carry vertical glyph forms.
+        let verticalForms = kCTVerticalFormsAttributeName as String
+        let horizontal = BrowserLayoutTestSupport.allTextFragments(pages).filter { fragment in
+            guard let line = fragment.ctLine else { return true }
+            let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+            return !runs.contains { run in
+                ((CTRunGetAttributes(run) as NSDictionary)[verticalForms] as? Bool) == true
+            }
+        }
+        #expect(horizontal.isEmpty, "text shaped as horizontal lines: \(horizontal.map(\.sourceRange))")
+        return pages
     }
 
     /// Each cell's border box on a page, in paint order (row by row).
@@ -53,6 +65,17 @@ struct VerticalTableTests {
                                      css: "table { border-spacing: 3px 10px } td { border: 1px solid #000; padding: 0 }")
         let expected = [CGRect(x: 329, y: 3, width: 27, height: 19), CGRect(x: 329, y: 25, width: 27, height: 19),
                         CGRect(x: 292, y: 3, width: 27, height: 19), CGRect(x: 292, y: 25, width: 27, height: 19)]
+        let found = cells(try #require(pages.first))
+        #expect(found.count == 4 && zip(found, expected).allSatisfy { close($0, $1) }, "\(found)")
+    }
+
+    @Test("Viewport units in border-spacing resolve against the page: 2vh down it, 1vw across")
+    func spacingInViewportUnits() async throws {
+        let pages = try await layout("<table><tr><td>一</td><td>二</td></tr><tr><td>三</td><td>四</td></tr></table>",
+                                     css: "table { border-spacing: 2vh 1vw } td { border: 1px solid #000; padding: 0 }")
+        // 2vh = 15.52 between cells down the page, 1vw = 3.66 between rows across it.
+        let expected = [CGRect(x: 335.34, y: 15.52, width: 27, height: 19), CGRect(x: 335.34, y: 50.04, width: 27, height: 19),
+                        CGRect(x: 304.68, y: 15.52, width: 27, height: 19), CGRect(x: 304.68, y: 50.04, width: 27, height: 19)]
         let found = cells(try #require(pages.first))
         #expect(found.count == 4 && zip(found, expected).allSatisfy { close($0, $1) }, "\(found)")
     }
@@ -99,6 +122,37 @@ struct VerticalTableTests {
         #expect(text[7].maxX <= found[2].minX + 0.5, "bottom caption after its row: \(text) \(found)")
         // Centred down a table two cells long.
         #expect(abs(text[2].midY - (found[0].minY + found[1].maxY) / 2) < 0.5, "\(text[2]) \(found)")
+    }
+
+    @Test("Text in a cell, a caption, a table in a cell and an inline table is set in vertical lines")
+    func textInTablesIsVertical() async throws {
+        let pages = try await layout(
+            "<table><caption>「見出し」</caption><tr><td>外の表、<table><tr><td>内の表。</td></tr></table></td></tr></table><p>行内<span style='display:inline-table'><span style='display:table-row'><span style='display:table-cell'>表</span></span></span>。</p>",
+            css: Self.bordered)
+        #expect(BrowserLayoutTestSupport.allTextFragments(pages).count >= 5)
+    }
+
+    @Test("A block picture in a cell makes its column as long as the picture is tall")
+    func pictureInACell() async throws {
+        let picture = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 40, height: 160), color: .red)
+        let pages = try await layout(
+            "<table><tr><td><img src='p.png' style='display:block'/></td><td>文</td></tr></table>",
+            css: Self.bordered, images: ["p.png": picture])
+        let image = try #require(BrowserLayoutTestSupport.allImageFragments(pages).first).rect.rawValue
+        #expect(abs(image.width - 40) < 0.5 && abs(image.height - 160) < 0.5, "\(image)")
+        let found = cells(try #require(pages.first))
+        #expect(found.count == 2 && abs(found[0].height - 162) < 0.5, "the column holds the picture: \(found)")
+    }
+
+    @Test("A table with a caption takes a viewport-unit length down the page, and its caption with it")
+    func captionedTableInViewportUnits() async throws {
+        let pages = try await layout("<table style='height:50vh'><caption>見出し</caption><tr><td>一</td><td>二</td></tr></table>",
+                                     css: Self.bordered)
+        let found = cells(try #require(pages.first))
+        // 50vh of a 776pt page: 388 down it, split between the two cells.
+        #expect(found.count == 2 && abs(found[0].height + found[1].height - 388) < 0.5, "\(found)")
+        let caption = try #require(BrowserLayoutTestSupport.allTextFragments(pages).first).rect.rawValue
+        #expect(abs(caption.midY - 194) < 1, "centred down the table: \(caption)")
     }
 
     @Test("A header group comes first and a footer group last, whatever their order in the source")

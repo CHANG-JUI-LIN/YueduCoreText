@@ -32,6 +32,22 @@ enum TableSupport {
     /// many times the innermost table is laid out.
     static let maximumTableNesting = 2
 
+    /// Whether a tree holds a table past `maximumTableNesting` or over the grid
+    /// budget: the limits that keep layout within its stack and its time. Layout
+    /// checks them again where it starts (`BrowserLayoutDocument`), for a host that
+    /// lays out without the capability check, in either writing mode.
+    static func exceedsLayoutLimits(_ root: ComputedStyleNode) -> Bool {
+        func exceeds(_ node: ComputedStyleNode, tablesAround: Int) -> Bool {
+            let isTable = node.style.display == .table || laysOutAsInlineTable(node)
+            if isTable, tablesAround >= maximumTableNesting || !withinGridBudget(node) { return true }
+            return node.children.contains { child in
+                guard case .element(let element) = child else { return false }
+                return exceeds(element, tablesAround: tablesAround + (isTable ? 1 : 0))
+            }
+        }
+        return exceeds(root, tablesAround: 0)
+    }
+
     private static func walk(
         _ node: ComputedStyleNode,
         insideTable: Bool,
