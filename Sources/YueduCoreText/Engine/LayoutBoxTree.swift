@@ -203,6 +203,10 @@ final class BlockBox {
     /// overlaps (`PageWalker.nextStep`), and the document's extent takes it in
     /// (`LogicalFlow.documentExtent`). Set each time `BlockLayout` lays the box out.
     var overflowBlockEnd: CGFloat? = nil
+    /// Whether the box's own content runs past it, a `height` or `max-height` holding it
+    /// shorter (`BlockLayout`): where pagination starts gathering (`PageWalker.nextStep`).
+    /// A box whose overflow is only a child's is not.
+    var holdsOverflow = false
     /// Whether `max-height` held the box shorter than its content (`BlockLayout`).
     var heightHeldByMaximum = false
     /// Border-box rect in PARENT content-local coordinates (Phase 2C contract).

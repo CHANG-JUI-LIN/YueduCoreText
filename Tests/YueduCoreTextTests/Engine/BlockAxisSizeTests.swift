@@ -94,7 +94,10 @@ struct BlockAxisSizeTests {
     /// A box held shorter than its text, on a page 300 tall: the text runs on over
     /// several pages, and the paragraph after the box starts at the box's end, under it.
     @Test("What follows a box held shorter than its text stays in sight", arguments: [
-        ("div{height:40px}", false), ("div{max-height:40px}", false), ("div{max-width:40px}", true)])
+        ("div{height:40px}", false), ("div{max-height:40px}", false), ("div{max-width:40px}", true),
+        // A filled or bordered paragraph inside ends where the held text does.
+        ("div{max-height:40px} div p{background-color:#eee}", false),
+        ("div{max-height:40px} div p{border:1px solid #000}", false)])
     func whatFollowsAHeldBoxStaysInSight(_ css: String, _ vertical: Bool) async throws {
         let text = String(repeating: "滿紙荒唐言一把辛酸淚都云作者痴誰解其中味", count: 120)
         var config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 300, rootFontSize: 17,
@@ -120,6 +123,55 @@ struct BlockAxisSizeTests {
         // Every character is on a page: the paragraph after on the first, under the held text.
         let shown = BrowserLayoutTestSupport.visibleText(pages, sourceText: doc.lastSourceText)
         #expect(shown.count == text.count + 3 && shown.hasSuffix("味"), "\(css): \(shown.count) of \(text.count + 3)")
+    }
+
+    /// A flex line taller than a page after a box held shorter than its text: the line's
+    /// items, side by side, are gathered whole with the held text.
+    @Test("A flex line after a held box keeps its items side by side")
+    func aFlexLineAfterAHeldBox() async throws {
+        let short = String(repeating: "滿紙荒唐言", count: 8)
+        let long = String(repeating: "一把辛酸淚都云作者痴誰解其中味", count: 40)
+        var config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 300, rootFontSize: 17,
+                                         fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = .horizontal
+        let html = "<html><body><div class='h'><p>\(short)</p></div><div class='f'><p>甲\(long)</p><p>乙\(long)</p></div><p>後段落</p></body></html>"
+        let css = "body{margin:0} p{margin:0} .h{max-height:20px} .f{display:flex} .f p{flex:1}"
+        #expect(BrowserLayoutCapabilityScanner.scan(html: html, cssTexts: [css], writingMode: .horizontal).supported)
+        let doc = BrowserLayoutDocument(html: html, cssTexts: [css], config: config)
+        let pages = try await doc.renderPages(containerSize: CGSize(width: 366, height: 300))
+        let source = doc.lastSourceText as NSString
+        for mark in ["甲", "乙"] {
+            let at = source.range(of: mark).location
+            let page = pages.first { BrowserLayoutTestSupport.allTextFragments([$0]).contains { NSLocationInRange(at, $0.sourceRange) } }
+            #expect(page?.index == 0, "\(mark) on page \(String(describing: page?.index))")
+        }
+        let bounds = CGRect(x: 0, y: 0, width: 366, height: 300).insetBy(dx: -0.5, dy: -0.5)
+        for page in pages {
+            for fragment in BrowserLayoutTestSupport.allTextFragments([page]) {
+                #expect(bounds.contains(fragment.rect.rawValue), "page \(page.index) \(fragment.rect.rawValue)")
+            }
+        }
+        let shown = BrowserLayoutTestSupport.visibleText(pages, sourceText: doc.lastSourceText)
+        #expect(shown.count == short.count + 2 * (long.count + 1) + 3, "\(shown.count)")
+    }
+
+    /// A reading position in the held text: laying out pages lazily up to it stops at the
+    /// page holding it, not at the first page, which also holds the paragraph after.
+    @Test("Laying out up to a position in held text reaches its page")
+    func layingOutUpToHeldText() async throws {
+        let text = String(repeating: "滿紙荒唐言一把辛酸淚都云作者痴誰解其中味", count: 120)
+        let html = "<html><body><div><p>\(text)</p></div><p>後段落</p></body></html>"
+        let css = ["body{margin:0} p{margin:0} div{height:40px}"]
+        let config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 300, rootFontSize: 17,
+                                         fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        let session = BrowserLayoutSession(html: html, cssTexts: css, config: config,
+                                           imageLoader: { _ in nil }, generation: 0)
+        let target = 1_500
+        try await session.layout(untilSourceOffset: target)
+        let holding = session.completedPages.contains { page in
+            BrowserLayoutTestSupport.allTextFragments([page]).contains { NSLocationInRange(target, $0.sourceRange) }
+        }
+        #expect(holding, "\(session.pageCountSoFar()) pages laid out")
     }
 
     /// The document's extent takes in text that runs past the last box: across a vertical

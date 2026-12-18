@@ -329,7 +329,11 @@ public final class BrowserLayoutSession {
     func layoutPages(untilSourceOffset offset: Int) throws {
         while try nextPage() != nil {
             guard walker != nil, let range = completedRanges.last else { break }
-            if range.length > 0, range.location + range.length > offset {
+            // A page holding text from further on — beside a float, or under text that
+            // runs past a box held shorter than it — may come before pages holding the
+            // text before it.
+            if range.length > 0, range.location + range.length > offset,
+               walker?.holdsPendingSource(atOrBefore: offset) != true {
                 return
             }
         }

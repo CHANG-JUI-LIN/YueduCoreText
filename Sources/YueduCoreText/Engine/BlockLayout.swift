@@ -601,6 +601,7 @@ enum BlockLayout {
         let opening = LogicalGeometry.blockStart(edge: box.borders, mode: writingMode)
             + LogicalGeometry.blockStart(edge: box.padding, mode: writingMode)
         var end = opening + contentHeight
+        box.holdsOverflow = end > box.frame.rawValue.height + 0.5
         for child in box.children where !child.isAbsolutelyPositioned {
             if let childEnd = child.overflowBlockEnd {
                 end = max(end, opening + child.frame.rawValue.minY + childEnd)

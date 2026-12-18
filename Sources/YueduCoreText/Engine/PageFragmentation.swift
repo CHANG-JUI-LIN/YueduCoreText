@@ -428,6 +428,8 @@ struct PageWalker {
         var imageEmitted = false
         var floatBoundaryEmitted = false
         var flexLineEmitted = false
+        /// A box holding overflow (`BlockBox.holdsOverflow`) whose walk is gathered.
+        var opensOverflow = false
         /// The root (html/body) frame. Its background belongs to the CANVAS,
         /// not to the box — see the paint guard in `nextStep`.
         var isRoot = false
@@ -566,6 +568,10 @@ struct PageWalker {
     /// (`BlockBox.overflowBlockEnd`), while the walk over what it overlaps is gathered
     /// (`nextStep`).
     private var overflowEnd: CGFloat? = nil
+    /// How many boxes holding overflow are on the stack while it is gathered: the walk
+    /// leaves them before a step below the content's end ends the gathering (a filled
+    /// paragraph inside ends exactly there).
+    private var overflowOpen = 0
     private struct BesideFloat {
         /// The float being walked, until the walk leaves it. Floats do not nest
         /// (`BrowserLayoutCapabilityScanner`), so there is one at a time.
@@ -685,17 +691,18 @@ struct PageWalker {
     /// The gathered steps are placed from the top down, each line box's steps
     /// together.
     mutating func nextStep() -> Step? {
-        if !sideBySideSteps.isEmpty { return sideBySideSteps.removeFirst() }
+        // Held in reverse: the next step is the last.
+        if let next = sideBySideSteps.popLast() { return next }
         let step = walkToNextStep()
         guard sideBySide != nil || besideFloat != nil || overflowEnd != nil else { return step }
         var gathered = step.map { [$0] } ?? []
         var sortTops: [Int: CGFloat] = [:]
-        if besideFloat != nil {
-            sortTops = gatherBesideFloat(into: &gathered)
-        } else if sideBySide != nil {
-            while sideBySide != nil, let next = walkToNextStep() { gathered.append(next) }
-        } else {
+        if overflowEnd != nil {
             gatherOverflow(into: &gathered)
+        } else if besideFloat != nil {
+            sortTops = gatherBesideFloat(into: &gathered)
+        } else {
+            while sideBySide != nil, let next = walkToNextStep() { gathered.append(next) }
         }
         var lineTops: [Int: CGFloat] = [:]
         let keyed = gathered.enumerated().map { index, step -> (top: CGFloat, index: Int, step: Step) in
@@ -705,7 +712,8 @@ struct PageWalker {
             }
             return (top, index, step)
         }
-        sideBySideSteps = keyed.sorted { $0.top != $1.top ? $0.top < $1.top : $0.index < $1.index }.map(\.step)
+        sideBySideSteps = keyed.sorted { $0.top != $1.top ? $0.top < $1.top : $0.index < $1.index }
+            .reversed().map(\.step)
         return nextStep()
     }
 
@@ -742,14 +750,39 @@ struct PageWalker {
     }
 
     /// Gathers the walk over content that runs past a box held shorter than it, and
-    /// what that content overlaps, until a step starts below the content's end (see
-    /// `nextStep`).
+    /// what that content overlaps, until the walk has left every such box and a step
+    /// starts below the content's end (see `nextStep`). Boxes side by side that it
+    /// meets — a float or a flex line or table row taller than a page — are gathered
+    /// whole with it; their steps are placed by their own tops.
     private mutating func gatherOverflow(into gathered: inout [Step]) {
-        while let end = overflowEnd, gathered.last.map({ $0.blockStart < end - 0.001 }) ?? true,
-              let next = walkToNextStep() {
+        while true {
+            if sideBySide == nil, besideFloat == nil, overflowOpen == 0, let end = overflowEnd,
+               let last = gathered.last, last.blockStart >= end - 0.001 { break }
+            let wasSideBySide = sideBySide != nil
+            guard let next = walkToNextStep() else {
+                // The end of a line side by side, or of the walk.
+                if wasSideBySide, sideBySide == nil { continue }
+                break
+            }
             gathered.append(next)
+            if let float = besideFloat, float.inside == nil, next.blockStart >= float.bottom - 0.001 {
+                besideFloat = nil
+            }
         }
         overflowEnd = nil
+    }
+
+    /// Whether a step gathered but not yet placed (`nextStep`) draws source at or
+    /// before `offset`: a page drawing text from further on may come before pages
+    /// holding it.
+    func holdsPendingSource(atOrBefore offset: Int) -> Bool {
+        sideBySideSteps.contains { step in
+            switch step {
+            case .text(let text): return text.sourceRange.location <= offset
+            case .image(let image): return image.sourceRange.location <= offset
+            default: return false
+            }
+        }
     }
 
     private mutating func walkToNextStep() -> Step? {
@@ -789,7 +822,7 @@ struct PageWalker {
                     )),
                     nodeID: frame.box.debugNodeID
                 )
-                if !isContinuous, frame.box.isFloated, sideBySide == nil, overflowEnd == nil,
+                if !isContinuous, frame.box.isFloated, sideBySide == nil,
                    marker.marginRect.height > pageHeight + 0.001 {
                     marker.isFloatTallerThanPage = true
                     besideFloat = BesideFloat(
@@ -804,8 +837,7 @@ struct PageWalker {
                 // side, so the line goes to the next page whole when it fits one.
                 stack[index].flexLineEmitted = true
                 let frame = stack[index]
-                if !isContinuous, line.height > pageHeight, sideBySide == nil, besideFloat == nil, overflowEnd == nil,
-                   index > 0 {
+                if !isContinuous, line.height > pageHeight, sideBySide == nil, besideFloat == nil, index > 0 {
                     // The parent's `childIndex` is already past this item.
                     sideBySide = (index - 1, stack[index - 1].childIndex - 1 + (frame.box.flexItem?.lineItemCount ?? 1))
                 }
@@ -830,7 +862,7 @@ struct PageWalker {
                 let frame = stack[index]
                 let bandRows = frame.box.tableBandRows
                 let height = bandRows > 1 ? frame.box.tableBandHeight : frame.box.frame.height
-                if height > pageHeight, sideBySide == nil, besideFloat == nil, overflowEnd == nil {
+                if height > pageHeight, sideBySide == nil, besideFloat == nil {
                     if bandRows > 1, index > 0 {
                         // The parent's `childIndex` is already past this row.
                         sideBySide = (index - 1, stack[index - 1].childIndex - 1 + bandRows)
@@ -987,9 +1019,11 @@ struct PageWalker {
                     }
                 }
                 childFrame.sharedLineSerial = parent.sharedLineSerial
-                if !isContinuous, !child.isAbsolutelyPositioned, let end = child.overflowBlockEnd,
-                   sideBySide == nil, besideFloat == nil {
+                if !isContinuous, !child.isAbsolutelyPositioned, child.holdsOverflow, let end = child.overflowBlockEnd,
+                   overflowEnd != nil || (sideBySide == nil && besideFloat == nil) {
                     overflowEnd = max(overflowEnd ?? -.infinity, childFrame.borderY + end)
+                    overflowOpen += 1
+                    childFrame.opensOverflow = true
                 }
                 stack.append(childFrame)
                 continue
@@ -1280,6 +1314,7 @@ struct PageWalker {
                     adjoiningExtents.append((start, max(start, boxEnd - gap)))
                 }
             }
+            if stack[index].opensOverflow { overflowOpen -= 1 }
             stack.removeLast()
         }
         return nil
