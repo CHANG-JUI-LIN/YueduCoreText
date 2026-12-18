@@ -2,6 +2,22 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.39.0] - 2026-12-18
+
+### Added
+
+- Formulas and vector pictures the host draws. A host that can draw MathML or vector SVG into pictures lists the kinds in `BrowserLayoutConfig.supportedExternalEmbeds` (`BrowserExternalEmbedKind`: `mathML`, `vectorSVG`); admission then takes chapters with them, a prefixed `<m:math>` included. `BrowserChapterEvaluation.externalRenderRequests` lists each displayed element to draw (`BrowserExternalRenderRequest`): a key, its markup as written, its font size and text colour (and whether the colour is the theme's, so a theme change redraws only what uses it), block or inline, its alternative text (`alttext` or `aria-label` for a formula, `aria-label` or `<title>` for an svg, none when it or an ancestor is hidden from assistive technology) and its `width` and `height` attributes. The same formula drawn and read the same way has one key, so a host draws it once. An element displayed as a table part has no picture to stand for it: its chapter is turned away. Layout takes each element as the picture the image loader returns for its key, at the picture's size: one U+FFFC in the source text whether the host drew it or not, nothing drawn without a picture, and the collapsible space after it kept either way, so no offset after it moves. Admission judges the tree layout builds, with each element as its picture: a vector svg in a vertical chapter is accepted, and a formula inside a ruby base is turned away.
+- An inline picture that carries a baseline offset (UIKit `withBaselineOffset(fromBottom:)`) keeps that share of its height below the line's baseline, at the size it is laid out at, as a formula's depth below its baseline. Horizontal writing only.
+- `DisplayList.spokenText(pageText:pageRange:paragraphRanges:alternatives:)` reads the text a host names for a picture's source in place of its U+FFFC, so a formula is read aloud by its alternative text.
+- `<math display="block">` is a block (mathml.css), a default the author's CSS overrides.
+
+### Changed
+
+- A prefixed `<m:math>` is MathML to admission, as `<math>` is: without `.mathML` in `supportedExternalEmbeds` it keeps the chapter off the engine, where its text was laid out before.
+- `::first-letter` stops at a formula or a vector svg the host draws, as at a picture, instead of cutting into it, and stops at the first atomic box at any depth, not only at one among its own children.
+- `HTMLLayoutDocument` made without an evaluation judges admission with its own configuration (its supported embeds, media and fonts), as one made from an evaluation does.
+- With `supportedExternalEmbeds` empty, as by default, 13,841 chapters of the app's test library lay out page for page as with 0.38.0 in three page shapes (41,523 layouts).
+
 ## [0.38.0] - 2026-12-18
 
 ### Added
