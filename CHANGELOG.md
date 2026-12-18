@@ -2,6 +2,27 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.44.0] - 2026-12-19
+
+### Added
+
+- Gaiji pictures in a ruby, as Japanese books draw characters no font has. An `img` in a ruby's base is set on the base's line at its used size, the reading over it, and keeps its one character of the source text as every picture does, so the ruby's range takes it in whether or not it loads; one in a reading is sized by the reading's font and has none, as WKWebView (iOS 27.2) sets them. In vertical text both stand upright. A reading a picture stands in for, or one whose picture did not load, is no pronunciation hint, and the scroll reader's estimate of a box not laid out yet counts a ruby's pictures. A MathML or SVG picture drawn by the host is not taken in a ruby. Such a chapter used to be turned away.
+- 縦中横 in a ruby's base and in its reading, in vertical text: each authored cell is one cell of its line, a reading's in the reading's font, and a base's cell takes one emphasis mark. A ruby element that combines is still turned away.
+- What follows a ruby's last `rt`, an `rtc` among it, runs on the line as base text with no reading, as WKWebView sets an `rtc`; an ideographic or no-break space there is a character of the source. An `rtc` before an `rt`, and an inner ruby with text after its reading, are still turned away.
+- Flex containers in vertical text, laid out on the transposed axes with the item rules of horizontal text: a row runs down the column and a column from right to left.
+- `flex-basis` along a column whose height is not its own, in either writing mode: it is the item's size, its content the least it takes. It was ignored there.
+- Absolutely positioned boxes in vertical text, judged and laid out on the transposed axes: `right` and `left` are across the page, `top` and `bottom` down it. A box pinned by one side shrinks to its text there too.
+- A box pinned by `bottom` (in vertical text by `left`) is placed once its containing block's height is known, in either writing mode, when it is the last box shown in its block. A box pinned by `top` and `bottom` with no height spans between them (in vertical text by `right` and `left`), and places its own boxes pinned by `bottom` against that height.
+
+### Changed
+
+- Admission turns away a wrapping flex column whose height is definite (in vertical text, its width), which layout sets on one line, in horizontal text too; a percentage, alone or in `calc()`, on either of a positioned box's `top` and `bottom`, where only a bare percentage on the side layout used was checked; and a box pinned by `bottom` alone that is not the last box shown in its block.
+- A positioned box with no width shrinks within what its containing block leaves after the side it is pinned by (CSS 2.1 §10.3.7), in horizontal text too; it could take the whole width.
+
+### Fixed
+
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 6, reference extractor 5): the app's test book of ruby pictures goes from 75.9 on the legacy renderer to 96.4 on this engine; its vertical one, with 縦中横 in bases and readings, from 74.2 to 97.5; and its book of flex and positioned boxes in vertical text from 60.6 to 83.6 (chapter by chapter 44.5 to 71.2 and 76.8 to 95.9). A census of the app's corpus, 41,523 layouts of 13,841 chapters, is page for page the same as with 0.43.0, and turns no chapter away.
+
 ## [0.43.0] - 2026-12-19
 
 ### Added
