@@ -2,6 +2,27 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.40.0] - 2026-12-18
+
+### Added
+
+- `audio`, `iframe`, `object`, `embed` and `canvas` are laid out as WKWebView lays them out with content scripts off (iOS 27.2), none of them showing its children except an `object` that loads nothing:
+  - an `audio` with controls is WebKit's 250 by 31 control bar (a gray bar with a play button, the times, and an empty track with its knob), with a source or without;
+  - an `iframe` is a box with html.css's 2px inset border in the text colour (`frameborder="0"` or `"no"` takes it off), its content 300 by 150 unless `width`, `height` or CSS size it; the border is added to the size it is given, and not again under `box-sizing: border-box`;
+  - an `object` or `embed` of a picture type (its `type`, or without one its address's extension) is that picture; any other `object` shows its fallback content, as does one whose picture is missing, and with none is an empty box, as is any other `embed`;
+  - a `canvas` is an empty box; an empty box is 300 by 150 unless sized, each dimension taken on its own.
+- `BrowserLayoutConfig.supportedMediaKinds` (default `[.video]`) says what the host plays when the reader taps a card (`EPUBMediaAttachment`). An `audio` with a source becomes a `.audio` card, an `iframe` whose `src` is a video file a `.video` card and one whose `src` is an `http`, `https` or `data:text/html` page a `.webPage` card (`EPUBMediaKind.webPage`; a frame a pixel or less across is a tracker, an empty box, and one with `srcdoc` loads nothing); a `video` with a source is a `.video` card as before. A chapter with a card of a kind the host does not list is turned away (`scriptedInteractive`), read from the tree layout meets: a hidden element, or one inside an element that stands in for its children, asks nothing.
+- `MediaPlaceholderRenderer.audioImage()`, `webPageImage(size:title:address:)`, `emptyImage(size:)` and `frameSize` draw those cards and boxes.
+- `HTMLResourceReferences.imageSources(in:includingFallbackPictures:)` lists the pictures `object` and `embed` show; a document that lays out validates without an `object`'s picture, which then shows its fallback.
+
+### Changed
+
+- A block formula the host draws (`<math display="block">`, or one CSS makes a block) is as wide as its line with its picture centred, scaled down only when wider than the line; an svg the host draws without `width` and `height` attributes is as wide as its line, its height in the picture's proportions. Horizontal writing only, and only where the author's CSS sets no size.
+- An `inset` or `outset` border in a colour too dark to darken (at or below rgb(32,32,32)) is lightened once for its dark sides and twice for its light sides, as WebKit paints it: black is 84 and 168, an `iframe`'s default border included. It was left as it was on the dark sides and lightened once on the light ones.
+- A book's `width` and `height` on these elements are kept finite and within 20,000 points, and a placeholder is drawn within 4 million pixels.
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 6, reference extractor 5): the app's test book of embedded content, one chapter each for audio bars, a frame holding a video, frames holding a page and a tracker, objects and embeds, and a canvas, goes from 46.2 on the legacy renderer to 99.9 (the chapters from 19.1–65.4 to 99.8–100.0). The 567 chapters of the 36-book corpus lay out and paint as with 0.39.0, every page alike.
+- With `supportedMediaKinds` and `supportedExternalEmbeds` at their defaults, all 13,841 chapters of the app's test library lay out page for page as with 0.39.0 in three page shapes (measured before the border colour and audio bar changes, which paint and lay out nothing else); one chapter fails on a missing picture both times.
+
 ## [0.39.0] - 2026-12-18
 
 ### Added
