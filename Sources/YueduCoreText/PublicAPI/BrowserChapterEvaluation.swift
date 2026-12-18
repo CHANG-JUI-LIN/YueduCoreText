@@ -93,7 +93,8 @@ public final class BrowserChapterDocument {
         let capabilities = BrowserChapterAdmission.judge(
             parsed: parsed, cascade: cascade, writingMode: mode, media: configuration.mediaEnvironment,
             externalEmbeds: configuration.supportedExternalEmbeds.subtracting(embeds?.unplaceable ?? []),
-            externalRequests: Dictionary(uniqueKeysWithValues: externalRequests.map { ($0.nodeID, $0.request) }))
+            externalRequests: Dictionary(uniqueKeysWithValues: externalRequests.map { ($0.nodeID, $0.request) }),
+            mediaKinds: configuration.supportedMediaKinds)
         let prepared = cascade.map {
             BrowserLayoutDocument.PreparedFrontend(result: $0.result,
                                                    stages: parsed.parseStages.merging(metrics.stages) { $0 + $1 })
@@ -188,6 +189,8 @@ extension BrowserLayoutConfig {
         let textConversion: String?
         /// Admission and the drawn elements follow it.
         let supportedExternalEmbeds: Set<BrowserExternalEmbedKind>
+        /// Which media elements become cards.
+        let supportedMediaKinds: Set<EPUBMediaKind>
     }
 
     var cascadeInputs: CascadeInputs {
@@ -196,7 +199,8 @@ extension BrowserLayoutConfig {
                       paragraphSpacing: paragraphSpacing, letterSpacing: letterSpacing, isBold: isBold,
                       defaultTextAlignment: defaultTextAlignment, writingMode: writingMode,
                       textConversion: textConversion?.identifier,
-                      supportedExternalEmbeds: supportedExternalEmbeds)
+                      supportedExternalEmbeds: supportedExternalEmbeds,
+                      supportedMediaKinds: supportedMediaKinds)
     }
 }
 
@@ -208,7 +212,8 @@ enum BrowserChapterAdmission {
                       cascade: (result: CSSFrontendResult, builder: ComputedStyleTreeBuilder)?,
                       writingMode: ReaderWritingMode, media: CSSMediaEnvironment,
                       externalEmbeds: Set<BrowserExternalEmbedKind> = [],
-                      externalRequests: [Int: BrowserExternalRenderRequest] = [:]) -> BrowserLayoutCapabilityResult {
+                      externalRequests: [Int: BrowserExternalRenderRequest] = [:],
+                      mediaKinds: Set<EPUBMediaKind> = [.video]) -> BrowserLayoutCapabilityResult {
         func declaration(key: String, value: String) -> UnsupportedFeature? {
             // In a vertical chapter `writing-mode` is judged once, by what the
             // cascade leaves each element with (`hasHorizontalElement` below),
@@ -230,11 +235,12 @@ enum BrowserChapterAdmission {
             ((try? doc.select(selector).isEmpty()) ?? true) == false
         }
         // A script is never run, here or by a host's fallback, and its element
-        // displays nothing: it is no reason to turn a chapter away. What a
-        // script would have drawn into (`canvas`) or loaded (`iframe`, `object`,
-        // `embed`) still is, and so is an `audio` that shows its controls: one
-        // without them displays nothing (html.css).
-        if hasAny("iframe, object, embed, canvas, audio[controls]") {
+        // displays nothing: it is no reason to turn a chapter away. Nor is what it
+        // would have drawn on or loaded: a `canvas` is an empty box, an `object` or
+        // `embed` its picture, its fallback or an empty box. A card the reader
+        // starts (an `audio` with controls, a frame's video or web page) needs a
+        // host that plays it (`EmbeddedContent`).
+        if !EmbeddedContent.requiredMediaKinds(in: doc).isSubset(of: mediaKinds) {
             reasons.append(.scriptedInteractive)
         }
         // MathML and vector svg are drawn by the host when it says it can

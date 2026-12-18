@@ -203,13 +203,19 @@ enum ExternalEmbeds {
     /// The tree layout reads: each element the host draws (`requests`, by node) as the
     /// `img` it becomes. Admission judges this tree too, so a chapter it accepts is the
     /// chapter layout builds. Hidden subtrees are left as they are; nothing in them is asked for.
+    /// `pictureSize`, given by layout in horizontal writing, is the size of the picture
+    /// the host stored under a key: with it, a picture whose size the author did not
+    /// set takes WebKit's (`picture(for:request:size:)`). Admission passes none: what
+    /// it judges does not depend on a picture's size.
     static func replacing(in root: ComputedStyleNode,
-                          requests: [Int: BrowserExternalRenderRequest]) -> ComputedStyleNode {
+                          requests: [Int: BrowserExternalRenderRequest],
+                          pictureSize: ((String) -> CGSize?)? = nil) -> ComputedStyleNode {
         guard !requests.isEmpty else { return root }
         func transform(_ node: ComputedStyleNode) -> ComputedStyleNode {
             guard !node.style.isHidden, node.style.display != .none else { return node }
             if let request = requests[node.nodeID], isElement(node, of: request.kind) {
-                return picture(for: node, request: request)
+                return picture(for: node, request: request, laidOut: pictureSize != nil,
+                               size: pictureSize?(request.sourceKey))
             }
             var changed = false
             let children = node.children.map { child -> StyleTreeChild in
@@ -230,17 +236,39 @@ enum ExternalEmbeds {
     }
 
     /// The `img` an element the host draws becomes: its style, no content; the alternative
-    /// text is the picture's.
-    static func picture(for node: ComputedStyleNode, request: BrowserExternalRenderRequest) -> ComputedStyleNode {
+    /// text is the picture's. Measured, WKWebView iOS 27.2 (the app's fixtures S030 and
+    /// S031), where its size is not set:
+    /// - a block formula is as wide as its line, its formula centred: given `size`, the
+    ///   picture spans the line at its own height and is drawn centred, scaled down
+    ///   only when wider than the line;
+    /// - an svg without `width` and `height` attributes is as wide as its line, its
+    ///   height in the viewBox's proportions (CSS 2.1 §10.3.2), not the viewBox's width.
+    /// `laidOut` is false for admission, which takes the style as it is; `size` is the
+    /// picture's, when the host drew one.
+    static func picture(for node: ComputedStyleNode, request: BrowserExternalRenderRequest,
+                        laidOut: Bool = false, size: CGSize? = nil) -> ComputedStyleNode {
         var attributes: [String: String] = ["src": request.sourceKey]
         if let alt = request.altText { attributes["alt"] = alt }
+        var style = node.style
+        if laidOut, style.width == .auto, style.height == .auto {
+            switch request.kind {
+            case .mathML:
+                if request.isBlock, let size, size.height > 0 {
+                    style.width = .percent(1)
+                    style.height = .px(size.height)
+                    style.objectFit = .scaleDown
+                }
+            case .vectorSVG:
+                if request.width == nil, request.height == nil { style.width = .percent(1) }
+            }
+        }
         return ComputedStyleNode(
             tag: "img",
             semanticElement: HTMLDOMElementSnapshot(
                 semanticPath: node.semanticElement?.semanticPath ?? "", tagName: "img",
                 namespace: node.semanticElement?.namespace, attributes: attributes, svgRenderability: nil
             ),
-            style: node.style, children: [], nodeID: node.nodeID,
+            style: style, children: [], nodeID: node.nodeID,
             linkTarget: node.linkTarget, anchorID: node.anchorID,
             listItemOrdinal: node.listItemOrdinal
         )

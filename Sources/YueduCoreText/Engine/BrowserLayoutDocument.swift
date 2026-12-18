@@ -155,8 +155,10 @@ final class BrowserLayoutDocument {
         let semanticMedia = metrics.time("semanticMedia") {
             BrowserLayoutSemanticContent.prepareMedia(
                 in: ExternalEmbeds.replacing(in: frontendResult.rootNode, requests: ExternalEmbeds.requestsByNode(
-                    in: frontendResult.rootNode, sources: frontendResult.externalEmbedSources, config: config)),
-                renderWidth: config.renderWidth)
+                    in: frontendResult.rootNode, sources: frontendResult.externalEmbedSources, config: config),
+                    // `object-fit`, which centres a block formula, is horizontal only.
+                    pictureSize: config.writingMode == .horizontal ? { [imageLoader] in imageLoader($0)?.size } : nil),
+                renderWidth: config.renderWidth, mediaKinds: config.supportedMediaKinds, textColor: config.textColor)
         }
         if config.writingMode == .verticalRTL, !VerticalTextSupport.accepts(semanticMedia.root) {
             throw HTMLLayoutError.unsupported([.verticalWritingMode])

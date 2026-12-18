@@ -61,6 +61,41 @@ struct ExternalEmbedTests {
         return belowBaseline.map { image.withBaselineOffset(fromBottom: $0) } ?? image
     }
 
+    /// Measured, WKWebView iOS 27.2 (the app's fixture S030): a block formula's box is
+    /// as wide as its line, the formula centred in it.
+    @Test func blockFormulaSpansItsLineWithThePictureCentred() async throws {
+        let laid = try await Self.lay("<p>a</p><math display=\"block\"><mi>z</mi></math><p>b</p>",
+                                      picture: Self.picture(width: 120, height: 40))
+        let image = try #require(laid.images.first)
+        #expect(image.rect.rawValue.size == CGSize(width: 300, height: 40), "\(image.rect.rawValue)")
+        let tile = try #require(image.tiling).tile
+        #expect(tile.size == CGSize(width: 120, height: 40) && abs(tile.midX - image.rect.rawValue.midX) < 0.5,
+                "\(tile)")
+        // Scaled down to the line when wider, never cut.
+        let wide = try await Self.lay("<math display=\"block\"><mi>z</mi></math>",
+                                      picture: Self.picture(width: 600, height: 40))
+        let wideTile = try #require(wide.images.first?.tiling).tile
+        #expect(wideTile.width == 300 && wideTile.height == 20, "\(wideTile)")
+        // Inline formulas, an author width, and vertical writing keep the picture's size.
+        let sized = try await Self.lay("<math display=\"block\"><mi>z</mi></math>",
+                                       picture: Self.picture(width: 120, height: 40), css: "math { width: 150px }")
+        #expect(sized.images.first?.rect.rawValue.width == 150)
+        let inline = try await Self.lay("<p><math><mi>z</mi></math></p>", picture: Self.picture(width: 120, height: 40))
+        #expect(inline.images.first?.rect.rawValue.size == CGSize(width: 120, height: 40))
+    }
+
+    /// Measured (S031): an svg with only a viewBox is as wide as its line, its height in
+    /// the picture's proportions; one with `width` and `height` keeps them.
+    @Test func svgWithoutASizeSpansItsLine() async throws {
+        let laid = try await Self.lay("<svg viewBox=\"0 0 300 40\"><rect width=\"300\" height=\"40\"/></svg>",
+                                      picture: Self.picture(width: 150, height: 20))
+        #expect(laid.images.first?.rect.rawValue.size == CGSize(width: 300, height: 40))
+        let sized = try await Self.lay(
+            "<svg width=\"150\" height=\"20\" viewBox=\"0 0 300 40\"><rect width=\"300\" height=\"40\"/></svg>",
+            picture: Self.picture(width: 150, height: 20))
+        #expect(sized.images.first?.rect.rawValue.size == CGSize(width: 150, height: 20))
+    }
+
     @Test func admissionFollowsWhatTheHostDraws() throws {
         let math = "<p>a <math><mi>x</mi></math></p>"
         let prefixed = "<p>a <m:math xmlns:m=\"http://www.w3.org/1998/Math/MathML\"><m:mi>x</m:mi></m:math></p>"

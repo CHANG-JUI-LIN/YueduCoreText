@@ -1,0 +1,174 @@
+import Foundation
+import Testing
+import UIKit
+@testable import YueduCoreText
+
+/// PLAN 1-9c: `audio` with controls, `iframe`, `object`, `embed` and `canvas`, laid out
+/// as WKWebView lays them out with content scripts off (iOS 27.2, `EmbeddedContent`):
+/// - an audio with controls is a 250 by 31 inline bar, with a source or without;
+/// - a frame is an inline box with a 2px inset border, 300 by 150 unless sized
+///   (`frameborder="0"` drops the border), and never shows its children;
+/// - an object of a picture type is the picture; one of any other type shows its
+///   fallback content; an embed of a picture type is the picture, of any other type
+///   an empty box;
+/// - a canvas is an empty 300 by 150 box unless sized, and never shows its children.
+@MainActor
+struct EmbeddedContentTests {
+    private static func config(_ kinds: Set<EPUBMediaKind>) -> BrowserLayoutConfig {
+        var config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 3000, rootFontSize: 17, fontFamilies: [],
+                                         textColor: .black, backgroundColor: .white)
+        config.supportedMediaKinds = kinds
+        return config
+    }
+
+    private static func html(_ body: String) -> String {
+        "<html><head></head><body style=\"margin:0;line-height:1.5\">\(body)</body></html>"
+    }
+
+    private static func reasons(_ body: String, _ kinds: Set<EPUBMediaKind> = [.video]) -> [UnsupportedFeature] {
+        BrowserLayoutCapabilityScanner.scan(input: .currentCompatibility(html: html(body), cssTexts: []),
+                                            configuration: config(kinds)).unsupportedFeatures
+    }
+
+    private struct Layout {
+        let pictures: [ImageFragment]
+        let texts: [String]
+        let fills: [FillFragment]
+        let media: [EPUBMediaAttachment]
+    }
+
+    private static func layout(_ body: String, _ kinds: Set<EPUBMediaKind> = [.video],
+                               images: [String: UIImage] = [:]) async throws -> Layout {
+        let configuration = config(kinds)
+        let doc = BrowserLayoutDocument(html: html(body), cssTexts: [], config: configuration,
+                                        imageLoader: { images[$0] })
+        let pages = try await doc.renderPages(containerSize: CGSize(width: 366, height: 3000))
+        let source = doc.lastSourceText as NSString
+        let texts = BrowserLayoutTestSupport.allTextFragments(pages).compactMap { fragment -> String? in
+            guard fragment.sourceRange.length > 0, NSMaxRange(fragment.sourceRange) <= source.length else { return nil }
+            return source.substring(with: fragment.sourceRange)
+        }
+        var fills: [FillFragment] = []
+        func collect(_ fragments: [Fragment]) {
+            for fragment in fragments {
+                switch fragment {
+                case .fill(let fill): fills.append(fill)
+                case .group(let children): collect(children)
+                default: break
+                }
+            }
+        }
+        pages.forEach { collect($0.fragments) }
+        let continuous = try HTMLLayoutDocument(html: html(body), configuration: configuration,
+                                                images: images).prepareContinuous()
+        return Layout(pictures: BrowserLayoutTestSupport.allImageFragments(pages).filter { !$0.isBackgroundPaint },
+                      texts: texts, fills: fills,
+                      media: continuous.mediaAttachments.sorted { $0.key < $1.key }.map(\.value))
+    }
+
+    /// The gray level of one pixel of `image`, 0 to 1.
+    private static func gray(_ image: CGImage, x: Int, y: Int) -> CGFloat? {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
+        return CGFloat(pixel[0]) / 255
+    }
+
+    @Test func canvasObjectsAndEmbedsNeedNoHost() async throws {
+        let body = """
+            <p>Before.</p>
+            <canvas width="200" height="100"><p>Canvas fallback</p></canvas>
+            <object type="application/x-shockwave-flash" data="game.swf" width="300" height="120"><p>Object fallback</p></object>
+            <embed type="application/pdf" src="manual.pdf" width="300" height="120"/>
+            <canvas></canvas>
+            """
+        #expect(Self.reasons(body).isEmpty)
+        let layout = try await Self.layout(body)
+        #expect(layout.texts.joined().contains("Object fallback"), "an object that loads nothing shows its fallback")
+        #expect(!layout.texts.joined().contains("Canvas fallback"), "a canvas never shows its children")
+        let sizes = layout.pictures.map { $0.rect.rawValue.size }
+        #expect(sizes == [CGSize(width: 200, height: 100), CGSize(width: 300, height: 120), CGSize(width: 300, height: 150)],
+                "\(sizes)")
+        #expect(layout.media.isEmpty)
+    }
+
+    @Test func anAudioWithControlsIsABarTheHostPlays() async throws {
+        let body = """
+            <audio controls="controls" title="Evening song"><source src="evening.m4a" type="audio/mp4"/><p>Audio fallback</p></audio>
+            <audio src="chime.m4a"><p>Silent fallback</p></audio>
+            """
+        #expect(Self.reasons(body) == [.scriptedInteractive], "a host that plays no audio turns it away")
+        #expect(Self.reasons(body, [.video, .audio]).isEmpty)
+        let layout = try await Self.layout(body, [.video, .audio])
+        #expect(layout.media == [EPUBMediaAttachment(kind: .audio, sourceHref: "evening.m4a",
+                                                     mediaType: "audio/mp4", title: "Evening song")])
+        #expect(layout.pictures.map { $0.rect.rawValue.size } == [CGSize(width: 250, height: 31)])
+        #expect(layout.texts.allSatisfy { !$0.contains("fallback") }, "\(layout.texts)")
+    }
+
+    @Test func anAudioWithControlsAndNoSourceIsABarWithNothingToPlay() async throws {
+        let body = "<audio controls=\"controls\"><p>Audio fallback</p></audio>"
+        #expect(Self.reasons(body).isEmpty)
+        let layout = try await Self.layout(body)
+        #expect(layout.pictures.map { $0.rect.rawValue.size } == [CGSize(width: 250, height: 31)])
+        #expect(layout.media.isEmpty)
+        #expect(layout.texts.allSatisfy { !$0.contains("fallback") })
+    }
+
+    @Test func aFrameIsABorderedBox() async throws {
+        let page = "<iframe src=\"https://example.invalid/player/42\" width=\"300\" height=\"170\" title=\"Player\"></iframe>"
+        #expect(Self.reasons(page) == [.scriptedInteractive], "a host that loads no web page turns it away")
+        let layout = try await Self.layout(page, [.video, .webPage])
+        #expect(layout.media == [EPUBMediaAttachment(kind: .webPage, sourceHref: "https://example.invalid/player/42",
+                                                     title: "Player")])
+        // The border is drawn into the picture: an inline picture paints none of its own.
+        let picture = try #require(layout.pictures.first)
+        #expect(picture.rect.rawValue.size == CGSize(width: 304, height: 174), "\(picture.rect.rawValue)")
+        let image = try #require(picture.image?.cgImage)
+        let topLeft = try #require(Self.gray(image, x: image.width / 2, y: 0))
+        let bottomRight = try #require(Self.gray(image, x: image.width / 2, y: image.height - 1))
+        #expect(topLeft < 0.05, "inset darkens the top and left: \(topLeft)")
+        #expect(abs(bottomRight - 84 / 255) < 0.02, "and lightens the bottom and right (WebKit: 84): \(bottomRight)")
+    }
+
+    @Test func aFrameOfAVideoFilePlaysAsAVideo() async throws {
+        let body = "<iframe src=\"clip.mp4\" width=\"320\" height=\"180\" title=\"A short clip\"></iframe>"
+        #expect(Self.reasons(body).isEmpty)
+        let layout = try await Self.layout(body)
+        #expect(layout.media == [EPUBMediaAttachment(kind: .video, sourceHref: "clip.mp4", title: "A short clip")])
+        #expect(layout.pictures.first?.rect.rawValue.size == CGSize(width: 324, height: 184))
+    }
+
+    @Test func otherFramesAreEmptyBoxesAndNeverShowTheirChildren() async throws {
+        let body = """
+            <iframe src="other.xhtml" width="200" height="100"><p>Frame fallback</p></iframe>
+            <iframe src="https://example.invalid/pixel" width="1" height="1"></iframe>
+            <iframe src="https://example.invalid/x" frameborder="0" width="100" height="50"></iframe>
+            """
+        #expect(Self.reasons(body) == [.scriptedInteractive], "the borderless page is still a page to load")
+        #expect(Self.reasons(body, [.video, .webPage]).isEmpty)
+        let layout = try await Self.layout(body, [.video, .webPage])
+        #expect(!layout.texts.joined().contains("Frame fallback"))
+        #expect(layout.pictures.map { $0.rect.rawValue.size }
+                == [CGSize(width: 204, height: 104), CGSize(width: 5, height: 5), CGSize(width: 100, height: 50)],
+                "the 2px border counts, frameborder=0 has none")
+        #expect(layout.media.map(\.kind) == [.webPage], "only the page with a size is a card")
+    }
+
+    @Test func objectsAndEmbedsOfPicturesShowThePicture() async throws {
+        let picture = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 120, height: 80), color: .gray)
+        let body = """
+            <object type="image/png" data="picture.png" width="240" height="160"><p>Picture fallback</p></object>
+            <embed type="image/png" src="picture.png" width="240" height="160"/>
+            <embed src="picture.png"/>
+            """
+        #expect(Self.reasons(body).isEmpty)
+        let layout = try await Self.layout(body, images: ["picture.png": picture])
+        #expect(layout.pictures.map(\.source) == ["picture.png", "picture.png", "picture.png"])
+        #expect(layout.pictures.map { $0.rect.rawValue.size }
+                == [CGSize(width: 240, height: 160), CGSize(width: 240, height: 160), CGSize(width: 120, height: 80)])
+        #expect(!layout.texts.joined().contains("Picture fallback"))
+    }
+}

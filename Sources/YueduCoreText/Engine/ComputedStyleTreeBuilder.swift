@@ -155,6 +155,13 @@ public struct BrowserLayoutConfig {
     /// one to draw (`BrowserChapterEvaluation.externalRenderRequests`). Empty turns
     /// such chapters away. A cascade input: it decides what the style tree lays out.
     public var supportedExternalEmbeds: Set<BrowserExternalEmbedKind> = []
+    /// What the host plays when the reader taps its card (`EPUBMediaAttachment`):
+    /// admission accepts an `audio` with controls only with `.audio`, and a frame
+    /// with a web page only with `.webPage`; a frame whose `src` is a video file
+    /// needs `.video`. A frame of anything else is an empty box, and `object`,
+    /// `embed` and `canvas` need nothing from the host (`EmbeddedContent`). A
+    /// cascade input: it decides which elements become cards.
+    public var supportedMediaKinds: Set<EPUBMediaKind> = [.video]
     public init(
         renderWidth: CGFloat = 320,
         renderHeight: CGFloat = 480,
@@ -910,6 +917,9 @@ final class ComputedStyleTreeBuilder {
             case (.borderStyle, .solidBorderStyle):
                 style.borderTopStyle = .solid; style.borderRightStyle = .solid
                 style.borderBottomStyle = .solid; style.borderLeftStyle = .solid
+            case (.borderStyle, .noBorderStyle):
+                style.borderTopStyle = .none; style.borderRightStyle = .none
+                style.borderBottomStyle = .none; style.borderLeftStyle = .none
             case (.borderBottomWidth, .dimension(let dimension)):
                 style.pendingBorderBottomWidth = length(dimension)
             case (.marginLeft, .dimension(let dimension)):

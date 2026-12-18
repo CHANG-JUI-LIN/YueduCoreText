@@ -32,48 +32,164 @@ enum BrowserLayoutSemanticContent {
         let images: [String: PlatformImage]
     }
 
-    static func prepareMedia(in root: ComputedStyleNode, renderWidth: CGFloat) -> MediaTree {
+    static func prepareMedia(in root: ComputedStyleNode, renderWidth: CGFloat,
+                             mediaKinds: Set<EPUBMediaKind> = [.video],
+                             textColor: PlatformColor = .black) -> MediaTree {
         var attachments: [Int: EPUBMediaAttachment] = [:]
         var images: [String: PlatformImage] = [:]
+        /// The element as a picture at `src`, keeping its style and attributes.
+        func picture(_ node: ComputedStyleNode, _ element: HTMLDOMElementSnapshot, src: String) -> ComputedStyleNode {
+            var attributes = element.attributes
+            attributes["src"] = src
+            return ComputedStyleNode(
+                tag: "img",
+                semanticElement: HTMLDOMElementSnapshot(
+                    semanticPath: element.semanticPath, tagName: "img", namespace: element.namespace,
+                    attributes: attributes, svgRenderability: nil
+                ),
+                style: node.style, children: [], nodeID: node.nodeID,
+                linkTarget: node.linkTarget, anchorID: node.anchorID,
+                listItemOrdinal: node.listItemOrdinal
+            )
+        }
+        /// A card the reader starts: the media goes to the host, the card is a
+        /// picture under a synthetic key (the real href stays in the media registry
+        /// and is resolved by the publication adapter).
+        func card(_ node: ComputedStyleNode, _ element: HTMLDOMElementSnapshot, media: EPUBMediaAttachment,
+                  image: PlatformImage) -> ComputedStyleNode {
+            attachments[node.nodeID] = media
+            let key = "browser-\(media.kind.rawValue)-placeholder:\(node.nodeID)"
+            images[key] = image
+            return picture(node, element, src: key)
+        }
+        func dimension(_ element: HTMLDOMElementSnapshot, _ name: String) -> CGFloat? {
+            element.attribute(name).flatMap { Double($0.lowercased().replacingOccurrences(of: "px", with: "")
+                .trimmingCharacters(in: .whitespaces)) }.map { CGFloat(max(0, $0)) }
+        }
+        /// Both `width` and `height`, when both are positive (a video's placeholder).
+        func size(_ element: HTMLDOMElementSnapshot) -> CGSize? {
+            guard let width = dimension(element, "width"), let height = dimension(element, "height"),
+                  width > 0, height > 0 else { return nil }
+            return CGSize(width: width, height: height)
+        }
+        /// A replaced box's size: each of `width` and `height`, else html's 300 by 150.
+        func box(_ element: HTMLDOMElementSnapshot) -> CGSize {
+            CGSize(width: dimension(element, "width") ?? MediaPlaceholderRenderer.frameSize.width,
+                   height: dimension(element, "height") ?? MediaPlaceholderRenderer.frameSize.height)
+        }
+        /// A picture with nothing to start, under a synthetic key.
+        func still(_ node: ComputedStyleNode, _ element: HTMLDOMElementSnapshot, image: PlatformImage) -> ComputedStyleNode {
+            let key = "browser-\(node.tag)-box:\(node.nodeID)"
+            images[key] = image
+            return picture(node, element, src: key)
+        }
+        /// A frame's picture, its border drawn in (`MediaPlaceholderRenderer.framed`):
+        /// the node's border goes, and a length it was sized by grows by the border.
+        func framed(_ node: ComputedStyleNode, content: CGSize, inner: PlatformImage?) -> (ComputedStyleNode, PlatformImage) {
+            var style = node.style
+            let currentColor = style.color ?? textColor
+            func edge(_ width: CGFloat, _ borderStyle: BorderStyle, _ color: PlatformColor?) -> BorderEdge {
+                BorderEdge(width: borderStyle == .none ? 0 : width, color: color ?? currentColor, style: borderStyle)
+            }
+            let top = edge(style.borderTopWidth, style.borderTopStyle, style.borderTopColor)
+            let right = edge(style.borderRightWidth, style.borderRightStyle, style.borderRightColor)
+            let bottom = edge(style.borderBottomWidth, style.borderBottomStyle, style.borderBottomColor)
+            let left = edge(style.borderLeftWidth, style.borderLeftStyle, style.borderLeftColor)
+            let image = MediaPlaceholderRenderer.framed(inner, content: content, top: top, right: right,
+                                                        bottom: bottom, left: left)
+            if case .px(let width) = style.width { style.width = .px(width + left.width + right.width) }
+            if case .px(let height) = style.height { style.height = .px(height + top.width + bottom.width) }
+            style.borderTopWidth = 0; style.borderRightWidth = 0; style.borderBottomWidth = 0; style.borderLeftWidth = 0
+            style.borderTopStyle = .none; style.borderRightStyle = .none
+            style.borderBottomStyle = .none; style.borderLeftStyle = .none
+            let restyled = ComputedStyleNode(tag: node.tag, semanticElement: node.semanticElement, style: style,
+                                             children: node.children, nodeID: node.nodeID, linkTarget: node.linkTarget,
+                                             anchorID: node.anchorID, listItemOrdinal: node.listItemOrdinal)
+            return (restyled, image)
+        }
+        func hidden(_ node: ComputedStyleNode, _ element: HTMLDOMElementSnapshot) -> ComputedStyleNode {
+            var style = node.style
+            style.display = .none
+            style.isHidden = true
+            return ComputedStyleNode(tag: node.tag, semanticElement: element, style: style, children: [],
+                                     nodeID: node.nodeID, linkTarget: node.linkTarget,
+                                     anchorID: node.anchorID, listItemOrdinal: node.listItemOrdinal)
+        }
+        func sources(_ node: ComputedStyleNode) -> [HTMLDOMElementSnapshot] {
+            node.children.compactMap { child -> HTMLDOMElementSnapshot? in
+                guard case .element(let source) = child, source.tag == "source" else { return nil }
+                return source.semanticElement
+            }
+        }
+        func title(_ element: HTMLDOMElementSnapshot) -> String? {
+            element.attribute("title") ?? element.attribute("aria-label")
+        }
         func transform(_ node: ComputedStyleNode) -> ComputedStyleNode {
             guard !node.style.isHidden, node.style.display != .none else { return node }
-            if node.tag == "video", let element = node.semanticElement {
-                let sources = node.children.compactMap { child -> HTMLDOMElementSnapshot? in
-                    guard case .element(let source) = child, source.tag == "source" else { return nil }
-                    return source.semanticElement
-                }
-                let direct = element.attribute("src")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let source = direct.isEmpty
-                    ? sources.first { !($0.attribute("src") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-                    : element
-                if let source, let href = source.attribute("src"), !href.isEmpty {
-                    let media = EPUBMediaAttachment(
-                        kind: .video, sourceHref: href,
-                        mediaType: source.attribute("type"), title: element.attribute("title"),
-                        posterHref: element.attribute("poster")
-                    )
-                    attachments[node.nodeID] = media
-                    // Synthetic image identity only: the real href stays in the
-                    // media registry and is resolved by the publication adapter.
-                    let key = "browser-video-placeholder:\(node.nodeID)"
-                    let width = element.attribute("width").flatMap(Double.init)
-                    let height = element.attribute("height").flatMap(Double.init)
-                    let intrinsic: CGSize? = width.flatMap { w in
-                        height.map { h in CGSize(width: w, height: h) }
+            if let element = node.semanticElement {
+                switch node.tag {
+                case "video":
+                    let direct = element.attribute("src")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let source = direct.isEmpty
+                        ? sources(node).first { !($0.attribute("src") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                        : element
+                    if let source, let href = source.attribute("src"), !href.isEmpty {
+                        let media = EPUBMediaAttachment(
+                            kind: .video, sourceHref: href,
+                            mediaType: source.attribute("type"), title: element.attribute("title"),
+                            posterHref: element.attribute("poster")
+                        )
+                        return card(node, element, media: media, image: MediaPlaceholderRenderer.videoImage(
+                            maxWidth: renderWidth, intrinsicSize: size(element)))
                     }
-                    images[key] = MediaPlaceholderRenderer.videoImage(maxWidth: renderWidth, intrinsicSize: intrinsic)
-                    var attributes = element.attributes
-                    attributes["src"] = key
-                    return ComputedStyleNode(
-                        tag: "img",
-                        semanticElement: HTMLDOMElementSnapshot(
-                            semanticPath: element.semanticPath, tagName: "img", namespace: element.namespace,
-                            attributes: attributes, svgRenderability: nil
-                        ),
-                        style: node.style, children: [], nodeID: node.nodeID,
-                        linkTarget: node.linkTarget, anchorID: node.anchorID,
-                        listItemOrdinal: node.listItemOrdinal
-                    )
+                case "audio":
+                    // html.css shows an audio only with controls (`ComputedStyleTreeBuilder`
+                    // hides the rest): a control bar, never its children.
+                    let source = EmbeddedContent.audioSource(element, sources: sources(node))
+                    let image = MediaPlaceholderRenderer.audioImage(title: title(element))
+                    if mediaKinds.contains(.audio), let source, let href = source.attribute("src") {
+                        let media = EPUBMediaAttachment(kind: .audio, sourceHref: href,
+                                                        mediaType: source.attribute("type"), title: title(element))
+                        return card(node, element, media: media, image: image)
+                    }
+                    // No source: the bar shows, with nothing to play. With one, admission
+                    // turns the chapter away unless the host plays audio.
+                    return still(node, element, image: image)
+                case "iframe":
+                    let frame = box(element)
+                    switch EmbeddedContent.frame(element) {
+                    case .video(let src) where mediaKinds.contains(.video):
+                        let media = EPUBMediaAttachment(kind: .video, sourceHref: src, title: title(element))
+                        let (restyled, image) = framed(node, content: frame, inner: MediaPlaceholderRenderer.videoImage(
+                            maxWidth: frame.width, intrinsicSize: frame))
+                        return card(restyled, element, media: media, image: image)
+                    case .webPage(let src) where mediaKinds.contains(.webPage):
+                        let media = EPUBMediaAttachment(kind: .webPage, sourceHref: src, title: title(element))
+                        let (restyled, image) = framed(node, content: frame, inner: MediaPlaceholderRenderer.webPageImage(
+                            size: frame, title: media.title, address: src))
+                        return card(restyled, element, media: media, image: image)
+                    default:
+                        let (restyled, image) = framed(node, content: frame, inner: nil)
+                        return still(restyled, element, image: image)
+                    }
+                case "object", "embed":
+                    if let src = EmbeddedContent.picture(element) {
+                        return picture(node, element, src: src)
+                    }
+                    // An object that loads nothing shows its fallback content (below);
+                    // an embed has none and keeps its box.
+                    if node.tag == "embed" {
+                        guard element.attribute("width") != nil || element.attribute("height") != nil else {
+                            return hidden(node, element)
+                        }
+                        return still(node, element, image: MediaPlaceholderRenderer.emptyImage(size: box(element)))
+                    }
+                case "canvas":
+                    // Nothing draws on it: an empty box of its `width` and `height`
+                    // (its own size, not presentational hints), never its children.
+                    return still(node, element, image: MediaPlaceholderRenderer.emptyImage(size: box(element)))
+                default:
+                    break
                 }
             }
             var changed = false

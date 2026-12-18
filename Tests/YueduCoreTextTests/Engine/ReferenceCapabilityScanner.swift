@@ -53,7 +53,7 @@ enum ReferenceCapabilityScanner {
             func hasAny(_ selector: String) -> Bool {
                 ((try? doc.select(selector).isEmpty()) ?? true) == false
             }
-            if hasAny("iframe, object, embed, canvas, audio[controls]") {
+            if !EmbeddedContent.requiredMediaKinds(in: doc).isSubset(of: configuration.supportedMediaKinds) {
                 reasons.append(.scriptedInteractive)
             }
             if hasAny("math") {

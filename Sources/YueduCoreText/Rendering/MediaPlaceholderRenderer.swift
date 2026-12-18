@@ -46,4 +46,115 @@ public enum MediaPlaceholderRenderer {
             triangle.fill()
         }
     }
+    /// A replaced box's size when it gives none (300 by 150, as WebKit's frames and canvases).
+    public static let frameSize = CGSize(width: 300, height: 150)
+
+    /// A box with nothing in it: a frame that loads nothing here, a canvas, an embed.
+    public static func emptyImage(size: CGSize) -> PlatformImage {
+        PlatformGraphics.image(size: CGSize(width: max(1, size.width), height: max(1, size.height)), opaque: false) {}
+    }
+
+    /// An `audio` with controls: WebKit's 250 by 31 control bar, with a play button
+    /// and the title.
+    public static func audioImage(title: String?) -> PlatformImage {
+        let width: CGFloat = 250
+        let height: CGFloat = 31
+        return PlatformGraphics.image(size: CGSize(width: width, height: height), opaque: false) {
+            let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+            PlatformColor(white: 0.93, alpha: 1).setFill()
+            PlatformBezierPath(roundedRect: bounds, cornerRadius: height / 2).fill()
+            let diameter = height - 10
+            let disc = CGRect(x: 5, y: 5, width: diameter, height: diameter)
+            PlatformColor(white: 0.15, alpha: 1).setFill()
+            PlatformBezierPath(ovalIn: disc).fill()
+            playTriangle(in: disc, color: .white)
+            let textLeft = disc.maxX + 10
+            let room = CGRect(x: textLeft, y: 0, width: max(0, width - textLeft - 14), height: height)
+            let label = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if label.isEmpty {
+                PlatformColor(white: 0.55, alpha: 1).setFill()
+                PlatformBezierPath(roundedRect: CGRect(x: room.minX, y: height / 2 - 1.5, width: room.width, height: 3),
+                                   cornerRadius: 1.5).fill()
+            } else {
+                draw(label, in: CGRect(x: room.minX, y: (height - 16) / 2, width: room.width, height: 16),
+                     size: 12, color: PlatformColor(white: 0.15, alpha: 1))
+            }
+        }
+    }
+
+    /// A frame's web page before the reader starts it: a dark card with a play
+    /// button, the title and the address's host, so a player can be told from an
+    /// advert before it loads.
+    public static func webPageImage(size: CGSize, title: String?, address: String) -> PlatformImage {
+        let width = max(80, size.width)
+        let height = max(60, size.height)
+        return PlatformGraphics.image(size: CGSize(width: width, height: height), opaque: false) {
+            let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+            PlatformColor(red: 0.11, green: 0.12, blue: 0.14, alpha: 1).setFill()
+            PlatformBezierPath(roundedRect: bounds, cornerRadius: 10).fill()
+            let diameter = min(width, height) * 0.28
+            let disc = CGRect(x: (width - diameter) / 2, y: (height - diameter) / 2 - 8, width: diameter, height: diameter)
+            PlatformColor.white.withAlphaComponent(0.92).setFill()
+            PlatformBezierPath(ovalIn: disc).fill()
+            playTriangle(in: disc, color: PlatformColor(white: 0.1, alpha: 1))
+            let host = address.lowercased().hasPrefix("data:") ? "" : (URL(string: address)?.host ?? "")
+            let label = [title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", host]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+            if !label.isEmpty {
+                draw(label, in: CGRect(x: 12, y: disc.maxY + 8, width: width - 24, height: 18), size: 13,
+                     color: PlatformColor.white.withAlphaComponent(0.85), centred: true)
+            }
+        }
+    }
+
+    /// `inner` inside a frame's border box. An inline picture paints no border of
+    /// its own, so a frame's (html.css: 2px inset) is part of its picture: each side
+    /// a trapezoid meeting its neighbours on the diagonal, inset and outset shaded
+    /// as the painter shades them (`BorderEdge.paintedBevel`).
+    static func framed(_ inner: PlatformImage?, content: CGSize, top: BorderEdge, right: BorderEdge,
+                       bottom: BorderEdge, left: BorderEdge) -> PlatformImage {
+        let (t, r, b, l) = (top.width, right.width, bottom.width, left.width)
+        let size = CGSize(width: content.width + l + r, height: content.height + t + b)
+        return PlatformGraphics.image(size: CGSize(width: max(1, size.width), height: max(1, size.height)),
+                                      opaque: false) {
+            inner?.draw(in: CGRect(x: l, y: t, width: content.width, height: content.height))
+            let (w, h) = (size.width, size.height)
+            let sides: [(BorderEdge, Bool, [CGPoint])] = [
+                (top, true, [CGPoint(x: 0, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w - r, y: t), CGPoint(x: l, y: t)]),
+                (left, true, [CGPoint(x: 0, y: 0), CGPoint(x: l, y: t), CGPoint(x: l, y: h - b), CGPoint(x: 0, y: h)]),
+                (bottom, false, [CGPoint(x: 0, y: h), CGPoint(x: l, y: h - b), CGPoint(x: w - r, y: h - b), CGPoint(x: w, y: h)]),
+                (right, false, [CGPoint(x: w, y: 0), CGPoint(x: w, y: h), CGPoint(x: w - r, y: h - b), CGPoint(x: w - r, y: t)]),
+            ]
+            for (edge, topOrLeft, points) in sides where edge.width > 0 && edge.style != .none {
+                let path = PlatformBezierPath()
+                path.move(to: points[0])
+                points.dropFirst().forEach { path.addLine(to: $0) }
+                path.close()
+                edge.paintedBevel(topOrLeft: topOrLeft).color.setFill()
+                path.fill()
+            }
+        }
+    }
+
+    private static func playTriangle(in disc: CGRect, color: PlatformColor) {
+        let t = disc.width * 0.42
+        let cx = disc.midX + t * 0.12
+        let cy = disc.midY
+        let triangle = PlatformBezierPath()
+        triangle.move(to: CGPoint(x: cx - t * 0.5, y: cy - t * 0.6))
+        triangle.addLine(to: CGPoint(x: cx - t * 0.5, y: cy + t * 0.6))
+        triangle.addLine(to: CGPoint(x: cx + t * 0.64, y: cy))
+        triangle.close()
+        color.setFill()
+        triangle.fill()
+    }
+
+    private static func draw(_ text: String, in rect: CGRect, size: CGFloat, color: PlatformColor, centred: Bool = false) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.alignment = centred ? .center : .natural
+        NSAttributedString(string: text, attributes: [
+            .font: PlatformFont.systemFont(ofSize: size), .foregroundColor: color, .paragraphStyle: paragraph,
+        ]).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+    }
 }

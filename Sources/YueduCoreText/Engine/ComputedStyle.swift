@@ -906,6 +906,7 @@ enum UserAgentStyle {
             return block("0.5em") + inline("auto") + [
                 ("color", "gray"), ("border-width", "1px"), ("border-style", "inset"),
             ]
+        case "iframe": return [("border-width", "2px"), ("border-style", "inset")]
         case "dd": return [("margin-inline-start", "40px")]
         case "big": return [("font-size", "larger")]
         case "small": return [("font-size", "smaller")]
