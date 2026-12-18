@@ -161,6 +161,35 @@ struct PositionedLayoutTests {
         #expect(abs(vertical[2].minX - 325) < 0.5 && abs(vertical[2].minY - 7) < 0.5, "\(vertical)")
     }
 
+    /// Pinned by one side, a box shrinks to its text; in vertical text it is as long down the
+    /// column as its text, not the panel's height.
+    @Test func aBoxPinnedByOneSideShrinksInVerticalText() async throws {
+        let body = "<div class=\"panel\"><p>文字文字文字文字</p><div class=\"pin\">甲乙</div></div>"
+        let css = "body { margin: 0; line-height: 1; font-size: 20px; } p { margin: 0; }"
+            + " .panel { position: relative; padding: 20px; } .pin { position: absolute; bottom: 5px; right: 7px; background: #ccc; }"
+        var config = BrowserLayoutConfig(renderWidth: 400, renderHeight: 800, rootFontSize: 20,
+                                         fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = .verticalRTL
+        let doc = BrowserLayoutDocument(html: "<html><body>\(body)</body></html>", cssTexts: [css], config: config)
+        let pages = try await doc.renderPages(containerSize: CGSize(width: 400, height: 800))
+        func fills(_ fragments: [Fragment]) -> [FillFragment] {
+            fragments.flatMap { fragment -> [FillFragment] in
+                switch fragment {
+                case .fill(let fill): return [fill]
+                case .group(let children): return fills(children)
+                default: return []
+                }
+            }
+        }
+        let pin = try #require(BrowserLayoutTestSupport.allTextFragments(pages).last).rect.rawValue
+        let fill = try #require(pages.flatMap { fills($0.fragments) }.last).rect.rawValue
+        // Two characters down the column, its bottom 5 above the panel's padding edge (800 − 5),
+        // its right 7 in from the page's right.
+        #expect(abs(fill.height - 40) < 0.5, "\(fill)")
+        #expect(abs(fill.maxY - 795) < 0.5 && abs(fill.maxX - 393) < 0.5, "\(fill)")
+        #expect(abs(pin.maxY - 795) < 0.5, "\(pin)")
+    }
+
     @Test func admissionFollowsWhatIsLaidOut() {
         let item = "<div class=\"item\"><div class=\"name\">a</div><div class=\"bar\"></div></div>"
         #expect(scan(item, css: css).supported)

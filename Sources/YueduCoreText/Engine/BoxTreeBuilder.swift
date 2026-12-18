@@ -240,11 +240,14 @@ enum BoxTreeBuilder {
             }
             let line = CTLineCreateWithAttributedString(attributed)
             boxStyle.width = .px(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
-        } else if boxStyle.isFloated || (boxStyle.isAbsolutelyPositioned
+        } else if (boxStyle.isFloated && config.writingMode == .horizontal) || (boxStyle.isAbsolutelyPositioned
                                          && (boxStyle.insetLeft == nil || boxStyle.insetRight == nil)),
-                  boxStyle.width == .auto, config.writingMode == .horizontal {
+                  boxStyle.width == .auto {
             // CSS §10.3.5 shrink-to-fit: the float needs a definite used width
-            // before layout, measured from its own content.
+            // before layout, measured from its own content. So does a box
+            // positioned by one side (§10.3.7), in vertical text on the
+            // canonical axes: across the column it is as long as its text
+            // (measured, WKWebView iOS 27.2, the app's S038).
             let available = max(
                 0,
                 containerWidth - horizontalExtras(of: boxStyle, percentBase: containerWidth, config: config)
