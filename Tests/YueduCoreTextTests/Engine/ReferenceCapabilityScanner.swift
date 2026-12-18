@@ -134,7 +134,7 @@ enum ReferenceCapabilityScanner {
                     reasons.append(.verticalWritingMode)
                 }
                 BrowserLayoutCapabilityScanner.validateFloats(in: styleTree, hasFloatedAncestor: false, reasons: &reasons)
-                reasons.append(contentsOf: TableSupport.validate(root: styleTree, writingMode: writingMode))
+                reasons.append(contentsOf: TableSupport.validate(root: styleTree))
                 textIndentUsage = HorizontalTextIndentSupport.usage(in: styleTree)
                 if textIndentUsage == .unsupported {
                     reasons.append(.textIndent)

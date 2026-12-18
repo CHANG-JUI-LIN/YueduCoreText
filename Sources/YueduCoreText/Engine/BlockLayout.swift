@@ -45,11 +45,12 @@ enum BlockLayout {
         // callers are migrated. It is deliberately not a geometry input:
         // InlineFormattingContext must use this box's final content width.
         _ = inlineContainingSize
-        if box.styleIsTable, writingMode == .horizontal {
+        if box.styleIsTable {
             return TableLayout.layOut(
                 table: box,
                 containerWidth: containerWidth,
                 rootFontSize: rootFontSize,
+                writingMode: writingMode,
                 sourceText: sourceText,
                 fontResolver: fontResolver,
                 cjkTypographyStyle: cjkTypographyStyle,

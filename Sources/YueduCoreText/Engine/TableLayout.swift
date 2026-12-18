@@ -154,6 +154,7 @@ enum TableLayout {
         table box: BlockBox,
         containerWidth: CGFloat,
         rootFontSize: CGFloat,
+        writingMode: ReaderWritingMode,
         sourceText: String = "",
         fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)? = nil,
         cjkTypographyStyle: CJKTypographyStyle? = nil,
@@ -164,12 +165,13 @@ enum TableLayout {
     ) -> CGFloat {
         if box.isTableWrapper {
             return layOutWrapper(
-                box, containerWidth: containerWidth, rootFontSize: rootFontSize, sourceText: sourceText,
+                box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: writingMode,
+                sourceText: sourceText,
                 fontResolver: fontResolver, cjkTypographyStyle: cjkTypographyStyle, fragmentHeight: fragmentHeight,
                 viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport)
         }
         let sides = BlockLayout.resolveSides(
-            box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal,
+            box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: writingMode,
             viewportHeight: viewportHeight, viewportWidth: viewportWidth
         )
         box.margins = sides.margins
@@ -243,7 +245,7 @@ enum TableLayout {
                     root: cell,
                     containerWidth: width,
                     rootFontSize: rootFontSize,
-                    writingMode: .horizontal,
+                    writingMode: writingMode,
                     floatContext: nil,
                     sourceText: sourceText,
                     fontResolver: fontResolver,
@@ -310,7 +312,7 @@ enum TableLayout {
                     root: cell.box,
                     containerWidth: cell.width,
                     rootFontSize: rootFontSize,
-                    writingMode: .horizontal,
+                    writingMode: writingMode,
                     floatContext: nil,
                     sourceText: sourceText,
                     fontResolver: fontResolver,
@@ -554,6 +556,7 @@ enum TableLayout {
         _ wrapper: BlockBox,
         containerWidth: CGFloat,
         rootFontSize: CGFloat,
+        writingMode: ReaderWritingMode,
         sourceText: String,
         fontResolver: (([String], Int, Bool, CGFloat) -> PlatformFont?)?,
         cjkTypographyStyle: CJKTypographyStyle?,
@@ -565,7 +568,7 @@ enum TableLayout {
         sizeWrapper(wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize,
                     viewportWidth: viewportWidth, viewportHeight: viewportHeight)
         let sides = BlockLayout.resolveSides(
-            wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal,
+            wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: writingMode,
             viewportHeight: viewportHeight, viewportWidth: viewportWidth
         )
         wrapper.margins = sides.margins
@@ -579,13 +582,14 @@ enum TableLayout {
             let contentHeight: CGFloat
             if child.styleIsTable {
                 contentHeight = layOut(
-                    table: child, containerWidth: width, rootFontSize: rootFontSize, sourceText: sourceText,
+                    table: child, containerWidth: width, rootFontSize: rootFontSize, writingMode: writingMode,
+                    sourceText: sourceText,
                     fontResolver: fontResolver, cjkTypographyStyle: cjkTypographyStyle,
                     fragmentHeight: fragmentHeight, viewportHeight: viewportHeight,
                     viewportWidth: viewportWidth, viewport: viewport)
             } else {
                 contentHeight = BlockLayout.layOut(
-                    root: child, containerWidth: width, rootFontSize: rootFontSize, writingMode: .horizontal,
+                    root: child, containerWidth: width, rootFontSize: rootFontSize, writingMode: writingMode,
                     floatContext: nil, sourceText: sourceText, fontResolver: fontResolver,
                     cjkTypographyStyle: cjkTypographyStyle, fragmentHeight: fragmentHeight,
                     viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport)

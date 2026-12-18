@@ -59,8 +59,8 @@ enum LogicalFlow {
             flex.basis = flex.basis?.turned
             s.flex = flex
         }
-        // `border-spacing` stays as written: tables are turned away in vertical text
-        // (`VerticalTextSupport`), and its axes there are measured with them.
+        // `border-spacing` stays as written: WKWebView (iOS 27.2) takes its first length
+        // along the inline axis and its second along the block axis, in vertical text too.
         s.borderTopWidth = p.borderRightWidth; s.borderRightWidth = p.borderBottomWidth
         s.borderBottomWidth = p.borderLeftWidth; s.borderLeftWidth = p.borderTopWidth
         s.borderTopStyle = p.borderRightStyle; s.borderRightStyle = p.borderBottomStyle
@@ -223,7 +223,10 @@ enum LogicalFlow {
 /// a video or an audio bar stands at its own width and height, centred on the column, as
 /// WKWebView sets it (iOS 27.2).
 ///
-/// An image as a ruby's base, tables, vector SVG and flex containers of several items
+/// A table lays out on the transposed axes as a horizontal one does: its rows run from
+/// right to left and each row's cells from top to bottom, as WKWebView (iOS 27.2) sets them.
+///
+/// An image as a ruby's base, vector SVG and flex containers of several items
 /// (`FlexSupport`) are still turned away.
 /// Consumers receive a fact, never an empty page.
 enum VerticalTextSupport {
@@ -246,7 +249,7 @@ enum VerticalTextSupport {
         // Before the pass, an embedding element that will be a picture is one already.
         let embedded = !mediaPrepared && displayed && (["video", "audio", "iframe", "embed", "canvas"].contains(node.tag)
             || (node.tag == "object" && EmbeddedContent.objectIsPicture(node)))
-        if (node.tag == "svg" && !image) || node.tag == "table" || unplayedVideo || ((image || embedded) && inRuby) {
+        if (node.tag == "svg" && !image) || unplayedVideo || ((image || embedded) && inRuby) {
             return false
         }
         // A combined run is one upright cell of plain text: never ruby, nor inside it.

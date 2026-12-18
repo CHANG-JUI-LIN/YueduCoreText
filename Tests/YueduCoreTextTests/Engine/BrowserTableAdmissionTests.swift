@@ -168,8 +168,9 @@ struct BrowserTableAdmissionTests {
         #expect(result.supported)
     }
 
-    @Test func verticalWritingModeRejectsTables() {
+    /// Rows run from right to left on the transposed axes (`VerticalTableTests`).
+    @Test func verticalWritingModeTakesTables() {
         let result = scan(simpleTable, writingMode: .verticalRTL)
-        #expect(!result.supported)
+        #expect(result.supported, "\(result.unsupportedFeatures)")
     }
 }

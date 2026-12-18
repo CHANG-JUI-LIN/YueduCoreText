@@ -4,7 +4,7 @@ import Foundation
 /// and collapsed borders). Anything BoxTreeBuilder/TableLayout cannot honor
 /// exactly keeps the chapter on the webview path. The validator mirrors the
 /// structure buildTable consumes: table → (captions | column groups | columns |
-/// row groups | rows) → cells, horizontal only, at most `maximumTableNesting`
+/// row groups | rows) → cells, in either writing mode, at most `maximumTableNesting`
 /// tables deep, no foster-parented text.
 enum TableSupport {
 
@@ -18,9 +18,9 @@ enum TableSupport {
         "inline-table",
     ]
 
-    static func validate(root: ComputedStyleNode, writingMode: ReaderWritingMode) -> [UnsupportedFeature] {
+    static func validate(root: ComputedStyleNode) -> [UnsupportedFeature] {
         var rejected = false
-        walk(root, insideTable: false, tablesAround: 0, writingMode: writingMode, rejected: &rejected)
+        walk(root, insideTable: false, tablesAround: 0, rejected: &rejected)
         return rejected ? [.table] : []
     }
 
@@ -36,7 +36,6 @@ enum TableSupport {
         _ node: ComputedStyleNode,
         insideTable: Bool,
         tablesAround: Int,
-        writingMode: ReaderWritingMode,
         rejected: inout Bool
     ) {
         guard !rejected else { return }
@@ -47,7 +46,7 @@ enum TableSupport {
         // with rows or cells of its own is a table on the line.
         let isTable = display == .table || laysOutAsInlineTable(node)
         if isTable {
-            guard !insideTable, tablesAround < maximumTableNesting, writingMode == .horizontal,
+            guard !insideTable, tablesAround < maximumTableNesting,
                   withinGridBudget(node) else {
                 rejected = true
                 return
@@ -107,7 +106,7 @@ enum TableSupport {
         for child in node.children {
             guard case .element(let element) = child else { continue }
             walk(element, insideTable: inside, tablesAround: tablesAround + (isTable ? 1 : 0),
-                 writingMode: writingMode, rejected: &rejected)
+                 rejected: &rejected)
         }
     }
 

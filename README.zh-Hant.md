@@ -170,7 +170,7 @@ public func drawFirstViewport(of document: BrowserScrollDocument, in context: CG
 | 繪製 | 文字、圖片、背景、邊框與已支援的行內裝飾 |
 | 互動與語意 | 來源範圍、anchor、連結／noteref、選取幾何、已支援的註腳內容、媒體預留畫面與作者標記的發音描述 |
 
-以上是實作子集，不代表完整 CSS 相容性。**目前不支援 grid、fixed 與 sticky 定位、進階直排 HTML 文件、通用向量 SVG 與 MathML；腳本一律不執行。** 表格是子集（分離與合併邊框、跨欄與跨列、caption 與 col、格子裡再放一層表格、有自己的列的行內表格；只支援橫排），flex 支援橫排裡的橫列與直欄（換行、`gap`、伸縮、`justify-content`、`align-items`；不含反向、`order`、基線對齊與 `align-content`），`position: absolute` 只支援以 `top` 加 `left` 或 `right` 釘在已定位區塊內的區塊（依文件順序繪製，不處理 `z-index`），圖片的百分比高度照「高度寫成長度」的外層算，`object-fit` 把圖畫在框的正中（不支援 `object-position`；只支援橫排），`direction` 與 `dir` 屬性讓區塊的行由右到左：行從右邊開始，邏輯方向的外距與內距、清單符號和較窄的子區塊都靠右（同一句裡方向混排時不重排各段、表格欄位順序不變、`dir=auto` 沿用上層方向；只支援橫排），`@media` 會依頁面求值。Float／ruby 可接受的結構也有限制。高階文件 API 會檢查能力並回報不支援的輸入，不會暗中切換到 Reader 的其他後端。
+以上是實作子集，不代表完整 CSS 相容性。**目前不支援 grid、fixed 與 sticky 定位、進階直排 HTML 文件、通用向量 SVG 與 MathML；腳本一律不執行。** 表格是子集（分離與合併邊框、跨欄與跨列、caption 與 col、格子裡再放一層表格、有自己的列的行內表格；直排時表格的列由右到左），flex 支援橫排裡的橫列與直欄（換行、`gap`、伸縮、`justify-content`、`align-items`；不含反向、`order`、基線對齊與 `align-content`），`position: absolute` 只支援以 `top` 加 `left` 或 `right` 釘在已定位區塊內的區塊（依文件順序繪製，不處理 `z-index`），圖片的百分比高度照「高度寫成長度」的外層算，`object-fit` 把圖畫在框的正中（不支援 `object-position`；只支援橫排），`direction` 與 `dir` 屬性讓區塊的行由右到左：行從右邊開始，邏輯方向的外距與內距、清單符號和較窄的子區塊都靠右（同一句裡方向混排時不重排各段、表格欄位順序不變、`dir=auto` 沿用上層方向；只支援橫排），`@media` 會依頁面求值。Float／ruby 可接受的結構也有限制。高階文件 API 會檢查能力並回報不支援的輸入，不會暗中切換到 Reader 的其他後端。
 
 EPUB ZIP／OPF／spine 管理、網路載入、閱讀控制項、手勢、筆記儲存與媒體／TTS 播放由你的 App 負責。**0.4.0** 加入基礎 `vertical-rl` 文字排版與共用 ruby。請參考[參與編譯的直排範例](Examples/StandaloneConsumer/Sources/Consumer/VerticalExample.swift)與[支援範圍及座標契約](docs/VerticalLayout.md)。此套件不宣稱完整 EPUB／CSS 相容或與 DTCoreText 功能對等。
 

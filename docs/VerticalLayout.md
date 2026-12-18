@@ -53,8 +53,9 @@ non-mixed text-orientation report unsupported.
 Ruby with an rtc, inter-character ruby, nested ruby but one level deep (since
 0.17 a ruby's base may hold inner rubies of one base and one rt each beside its
 text, under one outer annotation), and alternate alignment/merge are
-unsupported in both modes. Existing exclusions (tables, flex/grid,
-positioned content, scripts, etc.) still apply. No full CSS Writing Modes or
+unsupported in both modes. Existing exclusions (flex/grid, positioned content,
+scripts, etc.) still apply. Tables lay out on the transposed axes as horizontal
+ones do: rows run from right to left and each row's cells from top to bottom. No full CSS Writing Modes or
 EPUB compliance is claimed.
 
 ## One pipeline, axis conversion at the boundary
