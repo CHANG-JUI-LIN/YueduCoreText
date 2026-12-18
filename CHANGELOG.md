@@ -2,6 +2,25 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.41.0] - 2026-12-19
+
+### Added
+
+- `text-orientation`, and its `-webkit-` and `-epub-` spellings, in vertical text: `upright` stands every character of a run, Latin letters and digits one em each; `sideways` lays every character on its side, ideographs too, centred on the column. Ruby text and the length an inline-block is measured at follow it. The prefixed spellings also take the earlier draft's `sideways-right`, as `sideways`, and `vertical-right`, as `mixed`, which `text-orientation` itself drops, as WKWebView (iOS 27.2) reads them. Inherited. A vertical chapter that declares one is no longer turned away.
+- A vertical chapter takes `video` and `audio` with controls: the audio bar stands at 250 by 31, centred on its column, as WKWebView sets it; the video's card is the block it is in horizontal writing. A video with nothing to play still keeps a vertical chapter away.
+
+### Changed
+
+- `text-combine-upright` and its spellings drop a value they do not know, and the value before it stands (`all` then `digits 5` combines, as in WKWebView); a spelling the cascade does not read, such as `-moz-text-combine-upright`, is ignored. Either used to turn a vertical chapter away. `TextCombineUpright.parse` still returns `.unsupported` for such a value, for callers that read it themselves.
+- A declaration block drops a `text-combine-upright` or `text-orientation` value its property does not take as it is read, as it drops a `text-indent` it cannot take, so an earlier declaration in the same block stands.
+
+### Fixed
+
+- An embedding element inside a ruby is judged by admission as layout meets it: a `video`, `audio`, `iframe`, `embed` or `canvas`, and an `object` of a picture type or with no fallback, are pictures a ruby does not hold, after its last annotation too; an `object` that shows its fallback is that fallback, laid out as the base's text. Admission took a chapter with such a picture in a ruby and layout then refused it.
+- A combining mark that starts a run of another `text-orientation` than its base's is turned with its base.
+- `revert` and `revert-layer` on `text-combine-upright` and `text-orientation` take the parent's value, as `unset` does.
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 6, reference extractor 5): the app's test book of vertical declarations goes from 62.1 on the legacy renderer to 88.5 on this engine, one chapter each for `text-orientation` (79.0 to 99.4), `text-combine-upright` (74.7 to 99.6), and audio and video (32.5 to 66.3; the book packs no media files). All 13,841 chapters of the app's test library lay out page for page as with 0.40.0 in three page shapes.
+
 ## [0.40.0] - 2026-12-18
 
 ### Added
