@@ -2,6 +2,25 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.42.0] - 2026-12-19
+
+### Added
+
+- Vertical text takes sizes across the page, the block axis there: `width`, `min-width` and `max-width` as lengths, percentages, viewport units and sums of a percentage, on blocks and pictures. A `max-width` holds a block and its text runs on past it, under the next block, as WKWebView (iOS 27.2) sets it. A percentage across the page resolves against a block of a definite width for a picture (`max-width: 100%` in a block 200px wide is 200) and leaves the property auto otherwise (`img { max-width: 100% }` in a paragraph keeps the picture's own size), as in WKWebView. Such a chapter used to be turned away.
+- `max-height` on a block: the box is held at it and its content runs on past it. A percentage leaves it none, against a containing block whose height normal flow leaves indefinite.
+
+### Fixed
+
+- Viewport units resolve on the axis they name in vertical text: `height: 50vh` is half the page's height, where it was taken against its width or left unresolved.
+- `vw` and `vh` on a width, a minimum or maximum width, a side margin or a side padding resolve, while the box tree is built and while it is laid out alike; they were left unresolved (`width: 50vw` came out the container's whole width).
+- `max-width: none` lifts an earlier `max-width`; `max-height`, `min-height`, `min-width` and `max-width` ignore a value they cannot read, and the earlier one stands, where an unreadable `max-height` or `min-height` used to wipe it out. `inherit`, `initial` and `unset` are read.
+- Text that runs past a box held shorter than it, by a `height` or a `max-height`, stays in sight. What follows the box starts at its end, under that text, as WKWebView draws it; walked in order, it met a walker already on the page the text had run on to and was put above that page's top edge, out of sight (`div { height: 40px }` around three pages of text left the next paragraph 2,660 points above the last page). Pagination gathers that text and what it overlaps, from the box holding it until the walk has left the box and reached a step below the text's end, and places them from the top down, as beside a float taller than a page; a float, flex line or table row taller than a page met there is gathered whole with it. The document's extent takes such text in, so document positions across a vertical chapter whose last box is held short stay positive, and a lazily laid out chapter looking for a position goes on past a page that holds text from further on while gathered text before that position waits to be placed.
+- The reader's paragraph spacing under a box with a `max-height` it does not reach is a gap at a page break again, as without the limit.
+- The scroll reader's viewport session resolves the `html` element's viewport units as the paged layout does (`padding-left: 10vh` was 0 there).
+- A picture in an inline-block or a shrink-to-fit box counts its own lengths and viewport units, on the axes layout runs on, when the box is measured; a percentage of the container counts as auto there. `width: 50vw` on a 100 by 100 picture in vertical text made the box 100 long, and the picture was held to it.
+- Steps gathered beside a float or a side-by-side line are taken from the end of an array held in reverse instead of removed from its front.
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 6, reference extractor 5): the app's test book of sizes across the page in vertical text goes from 64.2 on the legacy renderer to 96.6 on this engine (60.1 to 94.2 and 68.3 to 98.9 by chapter); its vertical book of user-agent rules, which an `hr` with `width="50%"` used to keep on the legacy renderer, from 49.4 to 99.1; and its book of block limits and viewport units from 90.8 to 99.8. All 13,841 chapters of the app's test library lay out page for page as with 0.41.0 in three page shapes, text and pictures at the same places, except that on two table-of-contents pages in the reader's own spacing a float's text and the text beside it, in a box held shorter than them, come in top-down order.
+
 ## [0.41.0] - 2026-12-19
 
 ### Added
