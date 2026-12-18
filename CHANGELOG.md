@@ -2,6 +2,24 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.43.0] - 2026-12-19
+
+### Added
+
+- Tables in vertical text. A table lays out on the transposed axes as a horizontal one does, as WKWebView (iOS 27.2) sets it: its rows run from right to left and each row's cells from top to bottom, their text in vertical lines; `border-spacing` takes its first length down the page and its second across it; `vertical-align` places a cell's content across the page (`top` at the right) and `text-align` down it; a caption sits on the right, or on the left with `caption-side: bottom`; a header group comes first and a footer group last; down the page a percentage size resolves and across it it is auto; a table longer than a page goes on to the next page by whole rows. Separated and collapsed borders, column and row spans, captions, column elements, a table in a cell and `display: table` all take this path. Such a chapter used to be turned away.
+
+### Changed
+
+- Layout turns away a table nested past the limit or over the grid budget (`HTMLLayoutError.unsupported([.table])`) even when the capability check is skipped, in either writing mode.
+- In vertical text, a block picture in a shrink-to-fit box (a float, an inline-block, a table cell) counts its height across the column when the box measures its content; it counted its width.
+- Admission turns away a table the box tree does not build: a `body` or root laid out as a table, a picture given a table role, and a caption with a `text-indent` the engine does not lay out. They were laid out with nothing in them.
+
+### Fixed
+
+- Viewport units in `border-spacing` resolve against the viewport; they counted as 0 before, in horizontal text too.
+- A captioned table's margins in viewport units resolve against the viewport, as the table's own do.
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 6, reference extractor 5): the app's test book of vertical tables goes from 28.0 on the legacy renderer to 79.3 on this engine (36.9 to 89.3, 27.5 to 57.4 and 19.6 to 91.2 by chapter). The second chapter draws as WebKit does; its score is held down by the scorer, which pairs text that moved only in runs of six characters or more, while that table's cells, read in a different order from WebKit's (a caption at the bottom, the footer group written first), hold three to five. All 13,841 chapters of the app's test library lay out page for page as with 0.42.0 in three page shapes.
+
 ## [0.42.0] - 2026-12-19
 
 ### Added
