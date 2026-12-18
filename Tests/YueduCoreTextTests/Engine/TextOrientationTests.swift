@@ -100,5 +100,10 @@ struct TextOrientationTests {
         #expect(abs(inside - 136) < 0.5, "\(inside)")
         let reset = try await extent("text-orientation:upright", "<span style='text-orientation:initial'>NHK AB12</span>")
         #expect(abs(reset - 81.4) < 0.5, "\(reset)")
+        // No user-agent value to go back to: `revert` takes the parent's, as `unset` does, not
+        // the author's upright.
+        let reverted = try await extent("} .o .u{text-orientation:upright",
+                                        "<span class='u' style='text-orientation:revert'>NHK AB12</span>")
+        #expect(abs(reverted - 81.4) < 0.5, "\(reverted)")
     }
 }

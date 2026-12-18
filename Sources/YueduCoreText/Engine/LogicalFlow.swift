@@ -202,19 +202,26 @@ enum LogicalFlow {
 /// axis's, here) are still turned away.
 /// Consumers receive a fact, never an empty page.
 enum VerticalTextSupport {
-    static func accepts(_ node: ComputedStyleNode, inRuby: Bool = false) -> Bool {
+    /// `mediaPrepared`: the tree layout meets, after the media pass, which has made every
+    /// embedding element it can a picture; without it, the tree as written, which admission
+    /// judges as layout will meet it.
+    static func accepts(_ node: ComputedStyleNode, inRuby: Bool = false, mediaPrepared: Bool = false) -> Bool {
         // An img is `inline-block` by the UA sheet, and laid out as a replaced element
         // whatever its display; only another element's inline-block is a block container.
         // An svg that only wraps one picture (the usual cover page) is that
         // picture: a replaced element, like an img.
         let image = node.tag == "img"
             || node.semanticElement.map { BoxTreeBuilder.svgWrappedImageSource($0) != nil || $0.svgRenderability == .empty } == true
-        // A video with nothing to play is not made a picture, and its children would be
-        // laid out where WebKit shows none: still turned away here.
-        let silentVideo = node.tag == "video" && !node.style.isHidden && node.style.display != .none
-            && node.semanticElement.map {
-            EmbeddedContent.videoSource($0, sources: EmbeddedContent.sources(of: node)) == nil } != false
-        if (node.tag == "svg" && !image) || node.tag == "table" || silentVideo || (image && inRuby)
+        let displayed = !node.style.isHidden && node.style.display != .none
+        // A video the media pass does not make a picture (nothing to play, or a host that
+        // plays no video) would lay out its children, where WebKit shows none: still turned
+        // away here. After the pass any video left is one of those.
+        let unplayedVideo = node.tag == "video" && displayed && (mediaPrepared || node.semanticElement.map {
+            EmbeddedContent.videoSource($0, sources: EmbeddedContent.sources(of: node)) == nil } != false)
+        // Before the pass, an embedding element that will be a picture is one already.
+        let embedded = !mediaPrepared && displayed && (["video", "audio", "iframe", "embed", "canvas"].contains(node.tag)
+            || (node.tag == "object" && EmbeddedContent.objectIsPicture(node)))
+        if (node.tag == "svg" && !image) || node.tag == "table" || unplayedVideo || ((image || embedded) && inRuby)
             || node.style.maxWidth != nil { return false }
         // A width that is a length whatever the container: `1em` on an inline
         // mark is the same physical width as its px value. Across the page is
@@ -232,7 +239,7 @@ enum VerticalTextSupport {
         case .all, .digits: if ruby { return false }
         }
         return node.children.allSatisfy {
-            if case .element(let child) = $0 { return accepts(child, inRuby: ruby) }
+            if case .element(let child) = $0 { return accepts(child, inRuby: ruby, mediaPrepared: mediaPrepared) }
             return true
         }
     }

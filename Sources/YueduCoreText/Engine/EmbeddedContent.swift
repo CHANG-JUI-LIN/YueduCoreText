@@ -74,6 +74,13 @@ enum EmbeddedContent {
         return address
     }
 
+    /// Whether layout meets an `object` as a picture, its own or an empty box: one of a
+    /// picture type (which shows its fallback instead only when the picture is missing,
+    /// and only layout knows that), or one with no fallback. Any other shows its fallback.
+    static func objectIsPicture(_ node: ComputedStyleNode) -> Bool {
+        node.semanticElement.map { picture($0) != nil } == true || !hasFallbackContent(node)
+    }
+
     /// An `object` that loads nothing shows its children when they hold anything but
     /// white space; one without is an empty box.
     static func hasFallbackContent(_ node: ComputedStyleNode) -> Bool {

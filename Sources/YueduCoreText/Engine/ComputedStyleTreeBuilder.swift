@@ -1038,7 +1038,8 @@ enum ComputedStylePropertyApplier {
     fileprivate static func applyTextOrientation(_ value: String, prefixed: Bool, to style: inout ComputedStyle,
                                                  ctx: ApplyContext) {
         switch value {
-        case "inherit", "unset": style.textOrientation = ctx.parent.textOrientation
+        // An inherited property: with no user-agent value to go back to, `revert` is `unset`.
+        case "inherit", "unset", "revert", "revert-layer": style.textOrientation = ctx.parent.textOrientation
         case "initial": style.textOrientation = .mixed
         default:
             if let orientation = CSSTextOrientation.parse(value, prefixed: prefixed) { style.textOrientation = orientation }
@@ -1531,7 +1532,10 @@ enum ComputedStylePropertyApplier {
             style.rubyMerge = RubyMerge.parse(value)
         case "text-combine-upright", "-webkit-text-combine-upright", "-epub-text-combine-horizontal",
              "-ms-text-combine-horizontal", "-webkit-text-combine", "-epub-text-combine":
-            if value == "inherit" || value == "unset" { style.textCombineUpright = ctx.parent.textCombineUpright }
+            // Inherited, with no user-agent value: `revert` is `unset`.
+            if ["inherit", "unset", "revert", "revert-layer"].contains(value) {
+                style.textCombineUpright = ctx.parent.textCombineUpright
+            }
             else if value == "initial" { style.textCombineUpright = .none }
             else {
                 // A value it does not know is ignored, and the one before it stands, as

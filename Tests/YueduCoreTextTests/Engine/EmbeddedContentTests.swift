@@ -269,7 +269,7 @@ struct EmbeddedContentTests {
 
     /// Admission judges an embedding element in a ruby as layout meets it, a picture, which
     /// a ruby does not hold; and a video with nothing to play stays out of vertical text.
-    @Test func embeddingInRubyAndSilentVideoAreTurnedAway() throws {
+    @Test func embeddingInRubyAndSilentVideoAreTurnedAway() async throws {
         for mode in [ReaderWritingMode.horizontal, .verticalRTL] {
             var config = Self.config([.video, .audio])
             config.writingMode = mode
@@ -279,6 +279,20 @@ struct EmbeddedContentTests {
                 #expect(!document.evaluate(configuration: config, writingMode: mode).capabilities.supported, "\(mode) \(body)")
             }
         }
+        // After the last annotation, in vertical text, where the media pass makes it a picture.
+        var verticalAudio = Self.config([.video, .audio])
+        verticalAudio.writingMode = .verticalRTL
+        let trailing = try BrowserChapterDocument(input: .currentCompatibility(html: Self.html(
+            "<p><ruby>字<rt>じ</rt><audio controls=\"controls\" src=\"a.mp3\"></audio></ruby></p>"), cssTexts: []))
+        #expect(!trailing.evaluate(configuration: verticalAudio, writingMode: .verticalRTL).capabilities.supported)
+        // An object that shows its fallback is that fallback, the base's text.
+        for mode in [ReaderWritingMode.horizontal, .verticalRTL] {
+            var config = Self.config([.video])
+            config.writingMode = mode
+            let fallback = try BrowserChapterDocument(input: .currentCompatibility(html: Self.html(
+                "<p><ruby><object data=\"game.swf\">字</object><rt>じ</rt></ruby></p>"), cssTexts: []))
+            #expect(fallback.evaluate(configuration: config, writingMode: mode).capabilities.supported, "\(mode)")
+        }
         var vertical = Self.config([.video])
         vertical.writingMode = .verticalRTL
         let silent = try BrowserChapterDocument(input: .currentCompatibility(html: Self.html("<p>甲<video>代替</video>乙</p>"), cssTexts: []))
@@ -286,6 +300,12 @@ struct EmbeddedContentTests {
         let playing = try BrowserChapterDocument(input: .currentCompatibility(
             html: Self.html("<p>甲<video src=\"clip.mp4\"></video>乙</p>"), cssTexts: []))
         #expect(playing.evaluate(configuration: vertical, writingMode: .verticalRTL).capabilities.supported)
+        // Laid out directly by a host that plays no video, the video is not made a picture.
+        var noVideo = Self.config([])
+        noVideo.writingMode = .verticalRTL
+        let direct = BrowserLayoutDocument(html: Self.html("<p>甲<video src=\"clip.mp4\">代替</video>乙</p>"),
+                                           cssTexts: [], config: noVideo)
+        await #expect(throws: (any Error).self) { _ = try await direct.renderPages(containerSize: CGSize(width: 366, height: 700)) }
     }
 
     /// WebKit shows a frame's `srcdoc` whatever its `src`: it is not laid out here, so the

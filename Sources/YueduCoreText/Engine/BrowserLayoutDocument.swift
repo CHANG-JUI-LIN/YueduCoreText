@@ -162,7 +162,7 @@ final class BrowserLayoutDocument {
                 rootFontSize: config.rootFontSize,
                 hasPicture: { [imageLoader] in imageLoader($0) != nil })
         }
-        if config.writingMode == .verticalRTL, !VerticalTextSupport.accepts(semanticMedia.root) {
+        if config.writingMode == .verticalRTL, !VerticalTextSupport.accepts(semanticMedia.root, mediaPrepared: true) {
             throw HTMLLayoutError.unsupported([.verticalWritingMode])
         }
         let rootNode = LogicalFlow.styleTree(semanticMedia.root, mode: config.writingMode)

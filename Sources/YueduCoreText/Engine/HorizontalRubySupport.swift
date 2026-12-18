@@ -60,8 +60,14 @@ enum HorizontalRubySupport {
     /// which sees them as they are written, must judge them as layout will.
     private static let structuralTags: Set<String> = [
         "ruby", "rt", "rp", "rtc", "br", "img", "svg",
-        "video", "audio", "iframe", "object", "embed", "canvas",
+        "video", "audio", "iframe", "embed", "canvas",
     ]
+
+    /// An `object` counts only when layout meets it as a picture: one that shows its
+    /// fallback is that fallback, laid out as the base's text.
+    private static func isStructural(_ element: ComputedStyleNode) -> Bool {
+        structuralTags.contains(element.tag) || (element.tag == "object" && EmbeddedContent.objectIsPicture(element))
+    }
 
     static func validate(
         _ root: ComputedStyleNode,
@@ -140,7 +146,7 @@ enum HorizontalRubySupport {
                 return innerRuby(element) != nil
             }
             guard element.style.display == .inline, !element.style.isFloated,
-                  !structuralTags.contains(element.tag) else { return false }
+                  !isStructural(element) else { return false }
             return nestedBase(element.children, rubies: &rubies)
         }
     }
@@ -206,7 +212,7 @@ enum HorizontalRubySupport {
             case .element(let element):
                 guard element.style.display == .inline,
                       !element.style.isFloated,
-                      !structuralTags.contains(element.tag) else {
+                      !isStructural(element) else {
                     return false
                 }
                 return supportedInlineBase(element.children)
