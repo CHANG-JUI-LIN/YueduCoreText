@@ -148,8 +148,8 @@ enum ExternalEmbeds {
 
     /// The displayed embeds under `root` whose kind `config` supports, by node, with the
     /// request each makes. Admission (`BrowserChapterEvaluation`) and layout
-    /// (`BrowserLayoutSemanticContent.prepareMedia`) both read this, so the picture the
-    /// host stores under a key is the one layout looks up.
+    /// (`BrowserLayoutDocument`) both read this and replace them with `replacing(in:requests:)`,
+    /// so the picture the host stores under a key is the one layout looks up.
     static func requests(in root: ComputedStyleNode, sources: [Int: ExternalEmbedSource],
                          config: BrowserLayoutConfig) -> [(nodeID: Int, request: BrowserExternalRenderRequest)] {
         guard !sources.isEmpty, !config.supportedExternalEmbeds.isEmpty else { return [] }
@@ -166,15 +166,54 @@ enum ExternalEmbeds {
         return result
     }
 
-    /// `<math display="block">` is a block (WebKit's mathml.css); the engine's tag
-    /// defaults have no attribute selectors, so it is applied here, unless the author's
-    /// CSS gave the element a display of its own.
-    static func display(of node: ComputedStyleNode, kind: BrowserExternalEmbedKind) -> CSSDisplay {
-        if kind == .mathML, node.style.display == .inline,
-           node.semanticElement?.attribute("display")?.trimmingCharacters(in: .whitespaces).lowercased() == "block" {
-            return .block
+    static func requestsByNode(in root: ComputedStyleNode, sources: [Int: ExternalEmbedSource],
+                               config: BrowserLayoutConfig) -> [Int: BrowserExternalRenderRequest] {
+        Dictionary(uniqueKeysWithValues: requests(in: root, sources: sources, config: config)
+            .map { ($0.nodeID, $0.request) })
+    }
+
+    /// The tree layout reads: each element the host draws (`requests`, by node) as the
+    /// `img` it becomes. Admission judges this tree too, so a chapter it accepts is the
+    /// chapter layout builds. Hidden subtrees are left as they are; nothing in them is asked for.
+    static func replacing(in root: ComputedStyleNode,
+                          requests: [Int: BrowserExternalRenderRequest]) -> ComputedStyleNode {
+        guard !requests.isEmpty else { return root }
+        func transform(_ node: ComputedStyleNode) -> ComputedStyleNode {
+            guard !node.style.isHidden, node.style.display != .none else { return node }
+            if let request = requests[node.nodeID] { return picture(for: node, request: request) }
+            var changed = false
+            let children = node.children.map { child -> StyleTreeChild in
+                guard case .element(let element) = child else { return child }
+                let transformed = transform(element)
+                changed = changed || transformed !== element
+                return .element(transformed)
+            }
+            guard changed else { return node }
+            return ComputedStyleNode(
+                tag: node.tag, semanticElement: node.semanticElement, style: node.style,
+                children: children, nodeID: node.nodeID,
+                linkTarget: node.linkTarget, anchorID: node.anchorID,
+                listItemOrdinal: node.listItemOrdinal
+            )
         }
-        return node.style.display
+        return transform(root)
+    }
+
+    /// The `img` an element the host draws becomes: its style, no content; the alternative
+    /// text is the picture's.
+    static func picture(for node: ComputedStyleNode, request: BrowserExternalRenderRequest) -> ComputedStyleNode {
+        var attributes: [String: String] = ["src": request.sourceKey]
+        if let alt = request.altText { attributes["alt"] = alt }
+        return ComputedStyleNode(
+            tag: "img",
+            semanticElement: HTMLDOMElementSnapshot(
+                semanticPath: node.semanticElement?.semanticPath ?? "", tagName: "img",
+                namespace: node.semanticElement?.namespace, attributes: attributes, svgRenderability: nil
+            ),
+            style: node.style, children: [], nodeID: node.nodeID,
+            linkTarget: node.linkTarget, anchorID: node.anchorID,
+            listItemOrdinal: node.listItemOrdinal
+        )
     }
 
     private static func request(for node: ComputedStyleNode, source: ExternalEmbedSource,
@@ -195,7 +234,7 @@ enum ExternalEmbeds {
         return BrowserExternalRenderRequest(
             sourceKey: BrowserExternalRenderRequest.sourcePrefix + "\(source.kind.rawValue):\(String(hash, radix: 16))",
             kind: source.kind, markup: source.markup, fontSize: fontSize, textColor: color,
-            usesThemeTextColor: inherited, isBlock: display(of: node, kind: source.kind) == .block,
+            usesThemeTextColor: inherited, isBlock: node.style.display == .block,
             altText: source.altText, width: length("width"), height: length("height"))
     }
 

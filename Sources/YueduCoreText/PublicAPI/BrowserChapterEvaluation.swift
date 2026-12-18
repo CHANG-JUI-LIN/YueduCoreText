@@ -85,9 +85,14 @@ public final class BrowserChapterDocument {
         configuration.writingMode = mode
         var metrics = LayoutMetrics()
         let cascade = try? CurrentCSSFrontend.cascade(parsed, config: configuration, metrics: &metrics)
-        let capabilities = BrowserChapterAdmission.judge(parsed: parsed, cascade: cascade, writingMode: mode,
-                                                         media: configuration.mediaEnvironment,
-                                                         externalEmbeds: configuration.supportedExternalEmbeds)
+        let externalRequests = cascade.map {
+            ExternalEmbeds.requests(in: $0.result.rootNode, sources: $0.result.externalEmbedSources,
+                                    config: configuration)
+        } ?? []
+        let capabilities = BrowserChapterAdmission.judge(
+            parsed: parsed, cascade: cascade, writingMode: mode, media: configuration.mediaEnvironment,
+            externalEmbeds: configuration.supportedExternalEmbeds,
+            externalRequests: Dictionary(uniqueKeysWithValues: externalRequests.map { ($0.nodeID, $0.request) }))
         let prepared = cascade.map {
             BrowserLayoutDocument.PreparedFrontend(result: $0.result,
                                                    stages: parsed.parseStages.merging(metrics.stages) { $0 + $1 })
@@ -98,11 +103,7 @@ public final class BrowserChapterDocument {
                                             BoxBackgroundLayer.sources(rootElement: $0.result.rootElementStyle,
                                                                        in: $0.result.rootNode)
                                         } ?? [],
-                                        externalRenderRequests: prepared.map {
-                                            ExternalEmbeds.requests(in: $0.result.rootNode,
-                                                                    sources: $0.result.externalEmbedSources,
-                                                                    config: configuration).map(\.request)
-                                        } ?? [])
+                                        externalRenderRequests: externalRequests.map(\.request))
     }
 }
 
@@ -205,7 +206,8 @@ enum BrowserChapterAdmission {
     static func judge(parsed: ParsedChapter,
                       cascade: (result: CSSFrontendResult, builder: ComputedStyleTreeBuilder)?,
                       writingMode: ReaderWritingMode, media: CSSMediaEnvironment,
-                      externalEmbeds: Set<BrowserExternalEmbedKind> = []) -> BrowserLayoutCapabilityResult {
+                      externalEmbeds: Set<BrowserExternalEmbedKind> = [],
+                      externalRequests: [Int: BrowserExternalRenderRequest] = [:]) -> BrowserLayoutCapabilityResult {
         func declaration(key: String, value: String) -> UnsupportedFeature? {
             // In a vertical chapter `writing-mode` is judged once, by what the
             // cascade leaves each element with (`hasHorizontalElement` below),
@@ -305,7 +307,9 @@ enum BrowserChapterAdmission {
         // Ruby, Float and text-indent classification use the SAME resolved cascade
         // as layout. Replaying raw declarations here gets overrides, specificity
         // and !important wrong.
-        if let styleTree = cascade?.result.rootNode {
+        // The tree layout builds: each element the host draws is the picture it becomes,
+        // so a structure check (vertical text, ruby) judges what layout will meet.
+        if let styleTree = cascade.map({ ExternalEmbeds.replacing(in: $0.result.rootNode, requests: externalRequests) }) {
             fontRequests = BrowserLayoutCapabilityScanner.referencedFonts(in: styleTree)
             let hasRubyMarkup = hasAny("ruby, rp, rt, rb, rtc")
             if hasRubyMarkup,

@@ -1696,7 +1696,12 @@ enum BoxTreeBuilder {
         let src = node.semanticElement?.attribute("src") ?? ""
         let image = imageLoader(src)
         let intrinsic = image?.size ?? .zero
-        guard intrinsic.width > 0, intrinsic.height > 0, let image else { return }
+        guard intrinsic.width > 0, intrinsic.height > 0, let image else {
+            if src.hasPrefix(BrowserExternalRenderRequest.sourcePrefix) {
+                runs.append(undrawnPictureMark(node, after: range))
+            }
+            return
+        }
         runs.append(InlineRun(
             text: "\u{FFFC}", style: node.style,
             sourceRange: range,
@@ -1788,8 +1793,21 @@ enum BoxTreeBuilder {
         return style
     }
 
+    /// Where a picture the host draws stands when it was not drawn: nothing is shaped or
+    /// drawn, but the group has content, so the collapsible space after it stays in the
+    /// source text as it does after a drawn picture, and whether the host drew it moves no
+    /// offset after it. `visibleRuns` takes it out. Generated text is never empty
+    /// otherwise.
+    private static func undrawnPictureMark(_ node: ComputedStyleNode, after range: NSRange) -> InlineRun {
+        generatedTextRun("", node: node, at: NSMaxRange(range))
+    }
+
+    private static func isUndrawnPictureMark(_ run: InlineRun) -> Bool {
+        run.isGeneratedText && run.text.isEmpty && run.atomic == nil
+    }
+
     private static func visibleRuns(_ runs: [InlineRun]) -> [InlineRun] {
-        var visible = runs
+        var visible = runs.contains(where: isUndrawnPictureMark) ? runs.filter { !isUndrawnPictureMark($0) } : runs
         while let last = visible.last,
               last.atomic == nil,
               !last.isHardBreak,

@@ -12,17 +12,20 @@ struct ExternalEmbedTests {
 
     private static let css = "body { margin: 0; line-height: 1.5 } p { margin: 0 }"
 
-    private static func config(_ embeds: Set<BrowserExternalEmbedKind>) -> BrowserLayoutConfig {
+    private static func config(_ embeds: Set<BrowserExternalEmbedKind>,
+                               writingMode: ReaderWritingMode = .horizontal) -> BrowserLayoutConfig {
         var config = BrowserLayoutConfig(renderWidth: 300, renderHeight: 2000, rootFontSize: 17,
                                          fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
         config.supportedExternalEmbeds = embeds
+        config.writingMode = writingMode
         return config
     }
 
-    private static func evaluate(_ body: String, _ embeds: Set<BrowserExternalEmbedKind>) throws -> BrowserChapterEvaluation {
+    private static func evaluate(_ body: String, _ embeds: Set<BrowserExternalEmbedKind>, css extra: String = "",
+                                 writingMode: ReaderWritingMode = .horizontal) throws -> BrowserChapterEvaluation {
         let document = try BrowserChapterDocument(input: .currentCompatibility(
-            html: "<html><head></head><body>\(body)</body></html>", cssTexts: [css]))
-        return document.evaluate(configuration: config(embeds))
+            html: "<html><head></head><body>\(body)</body></html>", cssTexts: [css + extra]))
+        return document.evaluate(configuration: config(embeds, writingMode: writingMode), writingMode: writingMode)
     }
 
     private struct Laid {
@@ -33,10 +36,11 @@ struct ExternalEmbedTests {
     }
 
     /// Lays `body` out with every drawn element given `picture` (nil: nothing drawn).
-    private static func lay(_ body: String, picture: UIImage?) async throws -> Laid {
+    private static func lay(_ body: String, picture: UIImage?, css extra: String = "",
+                            writingMode: ReaderWritingMode = .horizontal) async throws -> Laid {
         let doc = BrowserLayoutDocument(
-            html: "<html><head></head><body>\(body)</body></html>", cssTexts: [css],
-            config: config([.mathML, .vectorSVG]),
+            html: "<html><head></head><body>\(body)</body></html>", cssTexts: [css + extra],
+            config: config([.mathML, .vectorSVG], writingMode: writingMode),
             imageLoader: { $0.hasPrefix(BrowserExternalRenderRequest.sourcePrefix) ? picture : nil })
         let size = CGSize(width: 300, height: 2000)
         let pages = try await doc.renderPages(containerSize: size)
@@ -143,6 +147,57 @@ struct ExternalEmbedTests {
         #expect(drawn.images.count == 3)
         #expect(drawn.images.allSatisfy { $0.source.hasPrefix(BrowserExternalRenderRequest.sourcePrefix) })
         #expect(missing.images.isEmpty)
+    }
+
+    /// A picture the host did not draw still holds its place: the space after it stays in
+    /// the source text, so no offset after it moves, and is not drawn at the line's start.
+    @Test func undrawnPictureKeepsTheSpaceAfterIt() async throws {
+        let body = "<p><math><mi>x</mi></math> <span>甲</span></p>"
+        for mode in [ReaderWritingMode.horizontal, .verticalRTL] {
+            let drawn = try await Self.lay(body, picture: Self.picture(width: 12, height: 10), writingMode: mode)
+            let missing = try await Self.lay(body, picture: nil, writingMode: mode)
+            #expect(drawn.source.hasPrefix("\u{FFFC} 甲"), "\(mode)")
+            #expect(missing.source == drawn.source, "\(mode)")
+            #expect(missing.pictures == drawn.pictures, "\(mode)")
+            let first = try #require(missing.list.items.lazy.compactMap { item -> DisplayTextItem? in
+                if case .text(let text) = item { return text }
+                return nil
+            }.first)
+            let start = mode == .horizontal ? first.rect.rawValue.minX : 300 - first.rect.rawValue.maxX
+            #expect(abs(start) < 0.5, "\(mode): the line starts at \(start)")
+        }
+    }
+
+    /// Admission judges the tree layout builds, with each drawn element as its picture.
+    @Test func admissionJudgesThePictureLayoutMeets() throws {
+        let vector = "<p>甲<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>乙</p>"
+        #expect(try Self.evaluate(vector, [.vectorSVG], writingMode: .verticalRTL).capabilities.supported)
+        let ruby = "<p><ruby><math><mi>x</mi></math><rt>注</rt></ruby></p>"
+        #expect(try Self.evaluate(ruby, [.mathML]).capabilities.unsupportedFeatures.contains(.ruby))
+        // A document made without an evaluation judges with its configuration too.
+        let doc = HTMLLayoutDocument(input: .currentCompatibility(
+            html: "<html><head></head><body><p>a <math><mi>x</mi></math></p></body></html>", cssTexts: [Self.css]),
+            configuration: Self.config([.mathML]), imageLoader: { _ in nil })
+        #expect(doc.capabilities().supported)
+    }
+
+    /// A formula is one picture: `::first-letter` does not cut into it.
+    @Test func firstLetterLeavesAFormulaWhole() async throws {
+        let css = "p::first-letter { font-size: 200% }"
+        let body = "<p><math><mi>xy</mi></math>z</p>"
+        #expect(try Self.evaluate(body, [.mathML], css: css).externalRenderRequests.count == 1)
+        let laid = try await Self.lay(body, picture: Self.picture(width: 12, height: 10), css: css)
+        #expect(laid.source.hasPrefix("\u{FFFC}z"))
+        #expect(!laid.source.contains("x") && !laid.source.contains("y"))
+        #expect(laid.images.count == 1)
+    }
+
+    /// `display="block"` is mathml.css's default: the author's CSS overrides it.
+    @Test func authorDisplayOverridesBlockFormula() throws {
+        let body = "<p>a <math display=\"block\" style=\"display: inline\"><mi>x</mi></math> b</p>"
+            + "<p>c <math display=\"block\" class=\"in\"><mi>y</mi></math></p><math display=\"BLOCK\"><mi>z</mi></math>"
+        let requests = try Self.evaluate(body, [.mathML], css: ".in { display: inline }").externalRenderRequests
+        #expect(requests.map(\.isBlock) == [false, false, true])
     }
 
     /// A formula's picture keeps the share of its height it says is below the baseline,

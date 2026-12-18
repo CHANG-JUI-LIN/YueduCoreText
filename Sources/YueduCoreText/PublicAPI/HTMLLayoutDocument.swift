@@ -66,7 +66,8 @@ public final class HTMLLayoutDocument {
     /// Same capability parser/cascade as production; reports facts without choosing a fallback.
     public func capabilities() -> BrowserLayoutCapabilityResult {
         evaluation?.capabilities
-            ?? BrowserLayoutCapabilityScanner.scan(input: input, writingMode: configuration.writingMode)
+            ?? BrowserLayoutCapabilityScanner.scan(input: input, writingMode: configuration.writingMode,
+                                                   configuration: configuration)
     }
 
     private func validate() throws {

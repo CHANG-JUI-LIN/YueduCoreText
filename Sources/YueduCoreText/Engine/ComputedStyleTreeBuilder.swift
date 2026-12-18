@@ -526,9 +526,12 @@ final class ComputedStyleTreeBuilder {
                 switch child {
                 case .text(let value): result += value
                 case .element(let node):
-                    // An inline-block is atomic: its text is not on this line.
+                    // An inline-block is atomic: its text is not on this line. So are a
+                    // formula and a vector svg, which lay out on their own (WebKit's
+                    // `display: math`) or become the host's picture.
                     if [.block, .inlineBlock].contains(node.style.display) || node.style.isFloated
-                        || ["img", "br", "ruby"].contains(node.tag) { return result }
+                        || ["img", "br", "ruby"].contains(node.tag)
+                        || externalEmbedSources[node.nodeID] != nil { return result }
                     result += text(node.children)
                 }
             }
@@ -719,6 +722,16 @@ final class ComputedStyleTreeBuilder {
         ComputedStylePropertyApplier.apply(key: "vertical-align", value: raw, to: &style, ctx: ctx)
     }
 
+    /// mathml.css: `math[display="block" i] { display: block }`, a default the author's CSS
+    /// overrides. A prefixed `<m:math>` is the same element.
+    @inline(never)
+    private static func applyMathDisplay(of element: Element, to style: inout ComputedStyle) {
+        guard ExternalEmbeds.isMath(element),
+              element.getAttributes()?.get(key: "display").trimmingCharacters(in: .whitespaces)
+                .lowercased() == "block" else { return }
+        style.display = .block
+    }
+
     private func resolvedStyle(
         for element: Element,
         semanticElement: HTMLDOMElementSnapshot,
@@ -739,6 +752,7 @@ final class ComputedStyleTreeBuilder {
         // Hidden after the cascade only if no author rule shows it.
         let closedDialog = tag == "dialog" && element.hasAttr("open") == false
         if tag == "dialog" { style.display = closedDialog ? .none : .block }
+        Self.applyMathDisplay(of: element, to: &style)
         let ctx = ApplyContext(parent: parent, rootFontSize: rootFontSize, textColor: textColor, backgroundColor: backgroundColor, configFontFamilies: configFontFamilies, writingMode: readerConfig.writingMode)
         var nestedInList = false
         if UserAgentStyle.nestedListMarginAncestors.contains(tag) {

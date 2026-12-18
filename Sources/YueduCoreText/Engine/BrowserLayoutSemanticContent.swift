@@ -32,18 +32,11 @@ enum BrowserLayoutSemanticContent {
         let images: [String: PlatformImage]
     }
 
-    /// `externalEmbeds` are the elements the host draws (`ExternalEmbeds.requests`), by
-    /// node: each becomes an `img` whose source is its request's key, so it holds one
-    /// U+FFFC and lays out at the size of the host's picture.
-    static func prepareMedia(in root: ComputedStyleNode, renderWidth: CGFloat,
-                             externalEmbeds: [Int: BrowserExternalRenderRequest] = [:]) -> MediaTree {
+    static func prepareMedia(in root: ComputedStyleNode, renderWidth: CGFloat) -> MediaTree {
         var attachments: [Int: EPUBMediaAttachment] = [:]
         var images: [String: PlatformImage] = [:]
         func transform(_ node: ComputedStyleNode) -> ComputedStyleNode {
             guard !node.style.isHidden, node.style.display != .none else { return node }
-            if let request = externalEmbeds[node.nodeID] {
-                return externalPicture(node, request: request)
-            }
             if node.tag == "video", let element = node.semanticElement {
                 let sources = node.children.compactMap { child -> HTMLDOMElementSnapshot? in
                     guard case .element(let source) = child, source.tag == "source" else { return nil }
@@ -100,26 +93,6 @@ enum BrowserLayoutSemanticContent {
         }
         let transformed = transform(root)
         return MediaTree(root: transformed, attachments: attachments, images: images)
-    }
-
-    /// The `img` an element the host draws becomes: its style, a block when the request
-    /// is one, no content; the alternative text is the picture's.
-    private static func externalPicture(_ node: ComputedStyleNode,
-                                        request: BrowserExternalRenderRequest) -> ComputedStyleNode {
-        var style = node.style
-        style.display = ExternalEmbeds.display(of: node, kind: request.kind)
-        var attributes: [String: String] = ["src": request.sourceKey]
-        if let alt = request.altText { attributes["alt"] = alt }
-        return ComputedStyleNode(
-            tag: "img",
-            semanticElement: HTMLDOMElementSnapshot(
-                semanticPath: node.semanticElement?.semanticPath ?? "", tagName: "img",
-                namespace: node.semanticElement?.namespace, attributes: attributes, svgRenderability: nil
-            ),
-            style: style, children: [], nodeID: node.nodeID,
-            linkTarget: node.linkTarget, anchorID: node.anchorID,
-            listItemOrdinal: node.listItemOrdinal
-        )
     }
 
     static func pronunciationHints(root: ComputedStyleNode, box: BlockBox, sourceText: String) -> [TTSPronunciationHint] {
