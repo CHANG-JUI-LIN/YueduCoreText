@@ -85,9 +85,8 @@ final class ListMarker {
     }
 
     /// The marker of `listItem`, or nil when it draws none. Only outside
-    /// markers are drawn yet: an inside marker takes room on the line, which
-    /// nothing here reserves (design §4), and a chapter with one is admitted
-    /// to the legacy engine instead (`ListMarkerSupport`).
+    /// markers are drawn here: an inside marker takes room on the line, and is
+    /// generated text opening the item's first line (`BoxTreeBuilder.insideMarkerText`).
     static func make(
         for listItem: BlockBox, ordinal: Int?, nodeID: Int, sourceLocation: Int, config: BrowserLayoutConfig
     ) -> ListMarker? {
@@ -193,12 +192,12 @@ final class ListMarker {
 /// layout uses, so an `inside` declared and then overridden, or one on a list
 /// of `list-style-type: none`, never counts.
 ///
-/// Fallback: a chapter in which some list item would draw an inside marker is
-/// laid out by the legacy engine, whole (`UnsupportedFeature.listMarker`). An
-/// inside marker takes room on its line and breaks with it; nothing here lays
-/// that out, so the marker would silently go missing (`ListMarker.make`).
-/// None of the 19 books in the corpus uses one (design §3, §4). Delete this
-/// check, and the reason with it, once inside markers are drawn.
+/// A chapter in which some list item draws an inside marker is reported
+/// (`UnsupportedFeature.listMarker`): the marker is laid out as text opening the
+/// item's first line (`BoxTreeBuilder.insideMarkerText`), a bullet as a character
+/// where WebKit draws its own shape. None of the 19 books in the corpus uses one
+/// (design §3, §4). Delete this check, and the reason with it, once the bullet is
+/// WebKit's shape and the marker measures as WebKit's.
 enum ListMarkerSupport {
     static func drawsInsideMarker(in node: ComputedStyleNode) -> Bool {
         let style = node.style

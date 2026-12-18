@@ -135,6 +135,22 @@ struct DegradedLayoutTests {
         #expect(abs(text.rect.rawValue.minY - beside.rect.rawValue.minY) < 0.5)
     }
 
+    /// An inside marker opens its item's first line as generated text: the counter and its
+    /// suffix, or a bullet character and a space, holding no source text.
+    @Test func anInsideMarkerOpensTheFirstLine() async throws {
+        let result = try await Self.layout("<ol style='list-style-position:inside'><li>甲</li><li>乙</li></ol>"
+            + "<ul style='list-style-position:inside'><li>丙</li></ul>")
+        #expect(result.doc.lastSourceText == "甲乙丙")
+        let fragments = BrowserLayoutTestSupport.allTextFragments(result.pages)
+        for (marker, item) in [("1. ", "甲"), ("2. ", "乙"), ("\u{2022} ", "丙")] {
+            let drawn = try #require(fragments.first { $0.renderedTextOverride == marker }, "\(marker)")
+            let text = try #require(BrowserLayoutTestSupport.fragment(item, in: result))
+            #expect(drawn.sourceRange.length == 0)
+            #expect(abs(drawn.rect.rawValue.minY - text.rect.rawValue.minY) < 0.5, "\(marker)")
+            #expect(drawn.rect.rawValue.maxX <= text.rect.rawValue.minX + 0.5, "\(marker)")
+        }
+    }
+
     /// A positioned box the engine does not place is laid out where it stands in the flow.
     @Test func anAbsoluteBoxItDoesNotPlaceStaysInTheFlow() async throws {
         let result = try await Self.layout("<p>前</p><div><div style='position:absolute;top:0;left:0'>絶</div></div><p>後</p>")

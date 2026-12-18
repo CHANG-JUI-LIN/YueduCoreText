@@ -104,6 +104,9 @@ enum BoxTreeBuilder {
         // anchor IDs that will register at the first text run appended under them
         var anchorStack: [String] = []
         if let anchor = node.anchorID { anchorStack.append(anchor) }
+        if let marker = insideMarkerText(of: node) {
+            pendingInline.append(generatedTextRun(marker, node: node, at: sourceText.currentOffset))
+        }
 
         for child in node.children {
             switch child {
@@ -1303,6 +1306,25 @@ enum BoxTreeBuilder {
             case .element(let element):
                 if element.tag != "rp" { appendReadingAsText(element, to: &runs, at: offset) }
             }
+        }
+    }
+
+    /// An inside marker (`list-style-position: inside`), as the text that opens the list
+    /// item's first line: the counter and its suffix (`1. `), or the bullet's character and a
+    /// space where WebKit draws its own shape (`ListMarkerBullet`). Generated, so it holds no
+    /// source text. A first child that is a block leaves the marker on a line of its own.
+    /// Admission still reports the chapter (`UnsupportedFeature.listMarker`): the bullet is a
+    /// character, not WebKit's shape.
+    private static func insideMarkerText(of node: ComputedStyleNode) -> String? {
+        let style = node.style
+        guard style.isListItem, style.listStylePosition == .inside, !style.isHidden,
+              let text = ListMarkerText(type: style.listStyleType, ordinal: node.listItemOrdinal ?? 1)
+        else { return nil }
+        switch text {
+        case .counter: return text.string
+        case .bullet(.disc): return "\u{2022} "
+        case .bullet(.circle): return "\u{25E6} "
+        case .bullet(.square): return "\u{25AA} "
         }
     }
 
