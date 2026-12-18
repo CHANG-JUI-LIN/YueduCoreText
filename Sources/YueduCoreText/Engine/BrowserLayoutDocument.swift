@@ -158,7 +158,8 @@ final class BrowserLayoutDocument {
                     in: frontendResult.rootNode, sources: frontendResult.externalEmbedSources, config: config),
                     // `object-fit`, which centres a block formula, is horizontal only.
                     pictureSize: config.writingMode == .horizontal ? { [imageLoader] in imageLoader($0)?.size } : nil),
-                renderWidth: config.renderWidth, mediaKinds: config.supportedMediaKinds, textColor: config.textColor)
+                renderWidth: config.renderWidth, mediaKinds: config.supportedMediaKinds, textColor: config.textColor,
+                hasPicture: { [imageLoader] in imageLoader($0) != nil })
         }
         if config.writingMode == .verticalRTL, !VerticalTextSupport.accepts(semanticMedia.root) {
             throw HTMLLayoutError.unsupported([.verticalWritingMode])

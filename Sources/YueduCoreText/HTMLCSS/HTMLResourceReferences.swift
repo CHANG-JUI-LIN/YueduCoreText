@@ -10,6 +10,12 @@ public enum HTMLResourceReferences {
             let source = (try? image.attr("src")) ?? ""
             if !source.isEmpty { sources.insert(source) }
         }
+        // An `object` or `embed` of a picture shows it (`EmbeddedContent.picture`).
+        for element in (try? document.select("object, embed").array()) ?? [] {
+            if let source = EmbeddedContent.picture(SwiftSoupHTMLSemanticAdapter.snapshot(element)) {
+                sources.insert(source)
+            }
+        }
         for svg in (try? document.select("svg").array()) ?? [] {
             if let source = BoxTreeBuilder.svgWrappedImageSource(SwiftSoupHTMLSemanticAdapter.snapshot(svg)) {
                 sources.insert(source)

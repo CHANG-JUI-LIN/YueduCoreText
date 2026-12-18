@@ -59,11 +59,10 @@ struct EmbeddedContentTests {
             }
         }
         pages.forEach { collect($0.fragments) }
-        let continuous = try HTMLLayoutDocument(html: html(body), configuration: configuration,
-                                                images: images).prepareContinuous()
+        let pipeline = try doc.makeLayout(containerSize: CGSize(width: 366, height: 3000))
         return Layout(pictures: BrowserLayoutTestSupport.allImageFragments(pages).filter { !$0.isBackgroundPaint },
                       texts: texts, fills: fills,
-                      media: continuous.mediaAttachments.sorted { $0.key < $1.key }.map(\.value))
+                      media: pipeline.mediaAttachments.sorted { $0.key < $1.key }.map(\.value))
     }
 
     /// The gray level of one pixel of `image`, 0 to 1.
@@ -83,14 +82,18 @@ struct EmbeddedContentTests {
             <object type="application/x-shockwave-flash" data="game.swf" width="300" height="120"><p>Object fallback</p></object>
             <embed type="application/pdf" src="manual.pdf" width="300" height="120"/>
             <canvas></canvas>
+            <embed type="application/pdf" src="manual.pdf"/>
+            <object type="application/x-unknown" data="thing.bin" width="200"></object>
             """
         #expect(Self.reasons(body).isEmpty)
         let layout = try await Self.layout(body)
         #expect(layout.texts.joined().contains("Object fallback"), "an object that loads nothing shows its fallback")
         #expect(!layout.texts.joined().contains("Canvas fallback"), "a canvas never shows its children")
         let sizes = layout.pictures.map { $0.rect.rawValue.size }
-        #expect(sizes == [CGSize(width: 200, height: 100), CGSize(width: 300, height: 120), CGSize(width: 300, height: 150)],
-                "\(sizes)")
+        // An unsized embed, and an object with no fallback, are 300 by 150 boxes, each
+        // dimension taken on its own (WKWebView iOS 27.2).
+        #expect(sizes == [CGSize(width: 200, height: 100), CGSize(width: 300, height: 120), CGSize(width: 300, height: 150),
+                          CGSize(width: 300, height: 150), CGSize(width: 200, height: 150)], "\(sizes)")
         #expect(layout.media.isEmpty)
     }
 
@@ -155,6 +158,63 @@ struct EmbeddedContentTests {
                 == [CGSize(width: 204, height: 104), CGSize(width: 5, height: 5), CGSize(width: 100, height: 50)],
                 "the 2px border counts, frameborder=0 has none")
         #expect(layout.media.map(\.kind) == [.webPage], "only the page with a size is a card")
+    }
+
+    @Test func anObjectWhosePictureIsMissingShowsItsFallback() async throws {
+        let body = "<object type=\"image/png\" data=\"missing.png\" width=\"240\" height=\"160\"><p>Picture fallback</p></object>"
+        let layout = try await Self.layout(body)
+        #expect(layout.texts.joined().contains("Picture fallback"))
+        #expect(layout.pictures.isEmpty)
+    }
+
+    @Test func aBookAskingForAHugeBoxDoesNotAllocateIt() async throws {
+        let body = """
+            <canvas width="10000000000000000000" height="100"></canvas>
+            <iframe src="https://example.invalid/p" width="1e30" height="1e30"></iframe>
+            <embed src="x.bin" width="inf" height="nan"/>
+            """
+        let layout = try await Self.layout(body, [.video, .webPage])
+        #expect(layout.pictures.count == 3)
+        for picture in layout.pictures {
+            let image = try #require(picture.image?.cgImage)
+            #expect(CGFloat(image.width * image.height) <= MediaPlaceholderRenderer.maxPixels * 1.01,
+                    "\(image.width)×\(image.height)")
+        }
+        #expect(layout.pictures[0].image?.size == CGSize(width: MediaPlaceholderRenderer.maxDimension, height: 100))
+    }
+
+    /// Admission reads the tree layout meets: what a canvas stands in for, or a hidden
+    /// element, asks nothing of the host.
+    @Test func admissionAsksOnlyForCardsLayoutMakes() async throws {
+        #expect(Self.reasons("<canvas><audio controls=\"controls\" src=\"a.m4a\"></audio></canvas>").isEmpty)
+        #expect(Self.reasons("<div style=\"display:none\"><audio controls=\"controls\" src=\"a.m4a\"></audio></div>").isEmpty)
+        #expect(Self.reasons("<object type=\"image/png\" data=\"p.png\"><audio controls=\"controls\" src=\"a.m4a\"></audio></object>").isEmpty)
+        #expect(Self.reasons("<object data=\"game.swf\"><audio controls=\"controls\" src=\"a.m4a\"></audio></object>")
+                == [.scriptedInteractive], "an object's fallback is laid out")
+    }
+
+    @Test func aVideoNeedsAHostThatPlaysVideo() async throws {
+        let body = "<video src=\"clip.mp4\" width=\"320\" height=\"180\"></video>"
+        #expect(Self.reasons(body).isEmpty)
+        #expect(Self.reasons(body, []) == [.scriptedInteractive])
+        #expect(Self.reasons("<video><p>No source</p></video>", []).isEmpty)
+    }
+
+    /// A frame's border is added to the size it is given however it is given; with
+    /// `box-sizing: border-box` the size already holds it.
+    @Test func aFrameSizedByCSSKeepsItsBorderOutside() async throws {
+        let percent = try await Self.layout("<iframe style=\"width:50%;height:100px\"></iframe>")
+        #expect(percent.pictures.first?.rect.rawValue.size == CGSize(width: 187, height: 104))
+        let borderBox = try await Self.layout("<iframe style=\"box-sizing:border-box;width:200px;height:100px\"></iframe>")
+        #expect(borderBox.pictures.first?.rect.rawValue.size == CGSize(width: 200, height: 100))
+    }
+
+    @Test func resourceDiscoveryFindsPicturesObjectsAndEmbedsShow() throws {
+        let sources = try HTMLResourceReferences.imageSources(in: Self.html("""
+            <object type="image/png" data="a.png"></object><object data="b.jpg"></object>
+            <object type="application/x-shockwave-flash" data="c.swf"></object><embed src="d.png"/><embed src="e.pdf"/>
+            """))
+        #expect(sources == ["a.png", "b.jpg", "d.png"])
     }
 
     @Test func objectsAndEmbedsOfPicturesShowThePicture() async throws {

@@ -234,13 +234,17 @@ enum BrowserChapterAdmission {
         func hasAny(_ selector: String) -> Bool {
             ((try? doc.select(selector).isEmpty()) ?? true) == false
         }
+        // The tree layout builds: each element the host draws is the picture it becomes,
+        // so a structure check (vertical text, ruby) judges what layout will meet. Without
+        // one the cascade failed, and so will layout.
+        let styleTree = cascade.map { ExternalEmbeds.replacing(in: $0.result.rootNode, requests: externalRequests) }
         // A script is never run, here or by a host's fallback, and its element
         // displays nothing: it is no reason to turn a chapter away. Nor is what it
         // would have drawn on or loaded: a `canvas` is an empty box, an `object` or
         // `embed` its picture, its fallback or an empty box. A card the reader
-        // starts (an `audio` with controls, a frame's video or web page) needs a
-        // host that plays it (`EmbeddedContent`).
-        if !EmbeddedContent.requiredMediaKinds(in: doc).isSubset(of: mediaKinds) {
+        // starts (a `video`, an `audio` with controls, a frame's video or web page)
+        // needs a host that plays it (`EmbeddedContent`).
+        if let styleTree, !EmbeddedContent.requiredMediaKinds(in: styleTree).isSubset(of: mediaKinds) {
             reasons.append(.scriptedInteractive)
         }
         // MathML and vector svg are drawn by the host when it says it can
@@ -314,9 +318,7 @@ enum BrowserChapterAdmission {
         // Ruby, Float and text-indent classification use the SAME resolved cascade
         // as layout. Replaying raw declarations here gets overrides, specificity
         // and !important wrong.
-        // The tree layout builds: each element the host draws is the picture it becomes,
-        // so a structure check (vertical text, ruby) judges what layout will meet.
-        if let styleTree = cascade.map({ ExternalEmbeds.replacing(in: $0.result.rootNode, requests: externalRequests) }) {
+        if let styleTree {
             fontRequests = BrowserLayoutCapabilityScanner.referencedFonts(in: styleTree)
             let hasRubyMarkup = hasAny("ruby, rp, rt, rb, rtc")
             if hasRubyMarkup,

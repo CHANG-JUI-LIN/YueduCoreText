@@ -53,7 +53,15 @@ enum ReferenceCapabilityScanner {
             func hasAny(_ selector: String) -> Bool {
                 ((try? doc.select(selector).isEmpty()) ?? true) == false
             }
-            if !EmbeddedContent.requiredMediaKinds(in: doc).isSubset(of: configuration.supportedMediaKinds) {
+            let styleTree = doc.body().map { body -> ComputedStyleNode in
+                let parsed = LegacyCSSFrontendSupport.parseStylesheets(in: fullCSS)
+                return ComputedStyleTreeBuilder(
+                    rules: parsed.regular,
+                    config: configuration, firstLetterRules: parsed.firstLetter
+                ).buildTree(body: body)
+            }
+            if let styleTree,
+               !EmbeddedContent.requiredMediaKinds(in: styleTree).isSubset(of: configuration.supportedMediaKinds) {
                 reasons.append(.scriptedInteractive)
             }
             if hasAny("math") {
@@ -112,12 +120,7 @@ enum ReferenceCapabilityScanner {
             // Ruby, Float and text-indent classification must use the SAME resolved cascade
             // as layout. Replaying raw declarations here gets overrides,
             // specificity and !important wrong.
-            if let body = doc.body() {
-                let parsed = LegacyCSSFrontendSupport.parseStylesheets(in: fullCSS)
-                let styleTree = ComputedStyleTreeBuilder(
-                    rules: parsed.regular,
-                    config: configuration, firstLetterRules: parsed.firstLetter
-                ).buildTree(body: body)
+            if let styleTree {
                 fontRequests = referencedFonts(in: styleTree)
                 let hasRubyMarkup = hasAny("ruby, rp, rt, rb, rtc")
                 if hasRubyMarkup,

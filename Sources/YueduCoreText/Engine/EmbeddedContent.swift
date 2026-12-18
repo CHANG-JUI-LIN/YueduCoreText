@@ -1,5 +1,4 @@
 import Foundation
-import SwiftSoup
 
 /// What an embedding element shows, decided in one place for admission
 /// (`BrowserChapterAdmission`) and for the media pass
@@ -15,8 +14,11 @@ import SwiftSoup
 ///   as `data:text/html`) is a card the host loads live (`.webPage`); anything else,
 ///   and a tracker of a pixel or less, is an empty box.
 /// - `object` and `embed` of a picture type show the picture. Any other type has no
-///   player: an `object` shows its fallback content, an `embed` an empty box.
-/// - `canvas`: an empty box (no script draws on it), 300 by 150 unless sized.
+///   player: an `object` shows its fallback content, or with none an empty box, as
+///   does an `object` whose picture is missing; an `embed` is an empty box.
+/// - `canvas`: an empty box (no script draws on it).
+/// - An empty box, an `embed`'s and an `object`'s included, is 300 by 150 unless
+///   sized, its `width` and `height` each taken on its own.
 enum EmbeddedContent {
     enum Frame: Equatable {
         case video(src: String)
@@ -44,6 +46,19 @@ enum EmbeddedContent {
         return sources.first { !($0.attribute("src") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
+    /// A `video`'s source, as an `audio`'s.
+    static func videoSource(_ element: HTMLDOMElementSnapshot, sources: [HTMLDOMElementSnapshot]) -> HTMLDOMElementSnapshot? {
+        audioSource(element, sources: sources)
+    }
+
+    /// The `source` children of a media element.
+    static func sources(of node: ComputedStyleNode) -> [HTMLDOMElementSnapshot] {
+        node.children.compactMap { child -> HTMLDOMElementSnapshot? in
+            guard case .element(let source) = child, source.tag == "source" else { return nil }
+            return source.semanticElement
+        }
+    }
+
     /// The picture an `object` (`data`) or `embed` (`src`) shows, when its type,
     /// or without one the address's extension, is a picture.
     static func picture(_ element: HTMLDOMElementSnapshot) -> String? {
@@ -56,23 +71,53 @@ enum EmbeddedContent {
         return address
     }
 
-    /// What the host has to play for the chapter to lay out here: one kind per
-    /// element that becomes a card.
-    static func requiredMediaKinds(in document: Document) -> Set<EPUBMediaKind> {
-        var kinds: Set<EPUBMediaKind> = []
-        for element in (try? document.select("audio[controls], iframe[src]").array()) ?? [] {
-            let snapshot = SwiftSoupHTMLSemanticAdapter.snapshot(element)
-            if snapshot.tagName == "audio" {
-                let sources = ((try? element.select("source").array()) ?? []).map(SwiftSoupHTMLSemanticAdapter.snapshot)
-                if audioSource(snapshot, sources: sources) != nil { kinds.insert(.audio) }
-            } else {
-                switch frame(snapshot) {
-                case .video: kinds.insert(.video)
-                case .webPage: kinds.insert(.webPage)
-                case .empty: break
-                }
+    /// An `object` that loads nothing shows its children when they hold anything but
+    /// white space; one without is an empty box.
+    static func hasFallbackContent(_ node: ComputedStyleNode) -> Bool {
+        node.children.contains { child in
+            switch child {
+            case .element: return true
+            case .text(let text): return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
         }
+    }
+
+    /// What the host has to play for the chapter to lay out here: one kind per element
+    /// that becomes a card. Read from the tree layout meets, as
+    /// `BrowserLayoutSemanticContent.prepareMedia` walks it: displayed elements only,
+    /// and never into an element that stands in for its children.
+    static func requiredMediaKinds(in root: ComputedStyleNode) -> Set<EPUBMediaKind> {
+        var kinds: Set<EPUBMediaKind> = []
+        func visit(_ node: ComputedStyleNode) {
+            guard !node.style.isHidden, node.style.display != .none else { return }
+            if let element = node.semanticElement {
+                switch node.tag {
+                case "video":
+                    if videoSource(element, sources: sources(of: node)) != nil {
+                        kinds.insert(.video)
+                        return
+                    }
+                case "audio":
+                    if audioSource(element, sources: sources(of: node)) != nil { kinds.insert(.audio) }
+                    return
+                case "iframe":
+                    switch frame(element) {
+                    case .video: kinds.insert(.video)
+                    case .webPage: kinds.insert(.webPage)
+                    case .empty: break
+                    }
+                    return
+                case "canvas", "embed":
+                    return
+                case "object":
+                    if picture(element) != nil || !hasFallbackContent(node) { return }
+                default:
+                    break
+                }
+            }
+            for case .element(let child) in node.children { visit(child) }
+        }
+        visit(root)
         return kinds
     }
 

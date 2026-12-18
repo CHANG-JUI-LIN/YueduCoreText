@@ -49,9 +49,27 @@ public enum MediaPlaceholderRenderer {
     /// A replaced box's size when it gives none (300 by 150, as WebKit's frames and canvases).
     public static let frameSize = CGSize(width: 300, height: 150)
 
-    /// A box with nothing in it: a frame that loads nothing here, a canvas, an embed.
+    /// The largest `width` or `height` a placeholder takes from a book, in points.
+    static let maxDimension: CGFloat = 20_000
+    /// The most pixels a placeholder is drawn with: past it, it is drawn coarser at the
+    /// same size in points, however large a size the book asks for.
+    static let maxPixels: CGFloat = 4_000_000
+
+    /// The scale to draw a placeholder of `size` points at: the screen's (nil), unless
+    /// that makes more than `maxPixels` pixels.
+    static func drawingScale(for size: CGSize) -> CGFloat? {
+        let area = max(1, size.width) * max(1, size.height)
+        guard area * 9 > maxPixels else { return nil }
+        return max(0.001, (maxPixels / area).squareRoot())
+    }
+
+    /// A box with nothing in it: a canvas, an embed, an object that loads nothing. One
+    /// pixel a point is enough for nothing, and fewer past `maxPixels`.
     public static func emptyImage(size: CGSize) -> PlatformImage {
-        PlatformGraphics.image(size: CGSize(width: max(1, size.width), height: max(1, size.height)), opaque: false) {}
+        let box = CGSize(width: min(maxDimension, max(1, size.width)), height: min(maxDimension, max(1, size.height)))
+        let area = box.width * box.height
+        return PlatformGraphics.image(size: box, scale: area > maxPixels ? (maxPixels / area).squareRoot() : 1,
+                                      opaque: false) {}
     }
 
     /// An `audio` with controls: WebKit's 250 by 31 control bar, with a play button
@@ -86,9 +104,10 @@ public enum MediaPlaceholderRenderer {
     /// button, the title and the address's host, so a player can be told from an
     /// advert before it loads.
     public static func webPageImage(size: CGSize, title: String?, address: String) -> PlatformImage {
-        let width = max(80, size.width)
-        let height = max(60, size.height)
-        return PlatformGraphics.image(size: CGSize(width: width, height: height), opaque: false) {
+        let width = min(maxDimension, max(80, size.width))
+        let height = min(maxDimension, max(60, size.height))
+        let canvas = CGSize(width: width, height: height)
+        return PlatformGraphics.image(size: canvas, scale: drawingScale(for: canvas), opaque: false) {
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
             PlatformColor(red: 0.11, green: 0.12, blue: 0.14, alpha: 1).setFill()
             PlatformBezierPath(roundedRect: bounds, cornerRadius: 10).fill()
@@ -114,9 +133,8 @@ public enum MediaPlaceholderRenderer {
     static func framed(_ inner: PlatformImage?, content: CGSize, top: BorderEdge, right: BorderEdge,
                        bottom: BorderEdge, left: BorderEdge) -> PlatformImage {
         let (t, r, b, l) = (top.width, right.width, bottom.width, left.width)
-        let size = CGSize(width: content.width + l + r, height: content.height + t + b)
-        return PlatformGraphics.image(size: CGSize(width: max(1, size.width), height: max(1, size.height)),
-                                      opaque: false) {
+        let size = CGSize(width: max(1, content.width + l + r), height: max(1, content.height + t + b))
+        return PlatformGraphics.image(size: size, scale: drawingScale(for: size), opaque: false) {
             inner?.draw(in: CGRect(x: l, y: t, width: content.width, height: content.height))
             let (w, h) = (size.width, size.height)
             let sides: [(BorderEdge, Bool, [CGPoint])] = [
