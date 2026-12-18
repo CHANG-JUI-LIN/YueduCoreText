@@ -126,7 +126,7 @@ enum HorizontalRubySupport {
             }
         }
         guard !pairs.isEmpty else { return nil }
-        if containsVisibleBase(pending) {
+        if holdsContent(pending) {
             guard supportedTrailing(pending) else { return nil }
             pairs[pairs.count - 1].trailing = pending
         }
@@ -217,13 +217,14 @@ enum HorizontalRubySupport {
         }
     }
 
-    /// Whether `children` hold a picture or a character white-space processing keeps: an
-    /// ideographic or no-break space is one, and is a character of the source text.
+    /// Whether a base or a reading has something to show: a picture, or text other than white
+    /// space. (Its edges are trimmed of any white space, so one of only an ideographic or a
+    /// no-break space would be left with none.)
     private static func containsVisibleBase(_ children: [StyleTreeChild]) -> Bool {
         children.contains { child in
             switch child {
             case .text(let text):
-                return text.unicodeScalars.contains { !collapsibleSpaces.contains($0) }
+                return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             case .element(let element):
                 return isBasePicture(element) || containsVisibleBase(element.children)
             }
@@ -239,6 +240,18 @@ enum HorizontalRubySupport {
         element.tag == "img" && !element.style.isHidden && !element.style.isFloated
             && !element.style.isAbsolutelyPositioned
             && (element.style.display == .inline || element.style.display == .inlineBlock)
+    }
+
+    /// Whether what follows a ruby's last reading leaves anything on the line: a picture, or a
+    /// character white-space processing keeps, which is one of the source text (an ideographic
+    /// or no-break space is).
+    private static func holdsContent(_ children: [StyleTreeChild]) -> Bool {
+        children.contains { child in
+            switch child {
+            case .text(let text): return text.unicodeScalars.contains { !collapsibleSpaces.contains($0) }
+            case .element(let element): return isBasePicture(element) || holdsContent(element.children)
+            }
+        }
     }
 
     /// CSS Text 3 §4.1: the spaces white-space processing collapses.

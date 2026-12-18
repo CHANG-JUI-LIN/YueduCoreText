@@ -60,6 +60,10 @@ struct RubyPictureTests {
             "<p><ruby><ruby>漢<rt>かん</rt></ruby><rtc>カン</rtc><rt>かんじ</rt></ruby></p>",
             // An inner ruby's text after its reading, which the outer base would not collect.
             "<p><ruby><ruby>甲<rt>a</rt>乙</ruby><rt>b</rt></ruby>丙</p>",
+            // A base or a reading of white space only, an ideographic or no-break space too.
+            "<p><ruby>字<rt>\u{3000}</rt></ruby></p>",
+            "<p><ruby>字<rt>\u{00A0}</rt></ruby></p>",
+            "<p><ruby>\u{3000}<rt>じ</rt></ruby></p>",
             "<p><ruby><img style='float:left' src='gaiji.png'/><rt>かん</rt></ruby></p>",
             "<p><ruby><svg width='10' height='10'><rect width='10' height='10'/></svg><rt>かん</rt></ruby></p>",
         ] {
@@ -100,6 +104,16 @@ struct RubyPictureTests {
         let lost = BrowserLayoutDocument(html: html, cssTexts: [Self.css], config: config, imageLoader: { _ in nil })
         let hints = try lost.makeLayout(containerSize: CGSize(width: 366, height: 3000)).pronunciationHints
         #expect(hints.map(\.reading) == ["かな"])
+    }
+
+    /// A reading of a picture that did not load is left with nothing: the base stands alone.
+    @Test func aReadingOfAMissingPictureLeavesTheBase() async throws {
+        let result = try await BrowserLayoutTestSupport.webKitReference(
+            "<p>前<ruby>漢字<rt><img class='gaiji' src='missing.png'/></rt></ruby>後</p>",
+            css: Self.css, lang: "ja", imageLoader: { _ in nil })
+        #expect((result.doc.lastSourceText as NSString).range(of: "前漢字後").location != NSNotFound)
+        #expect(BrowserLayoutTestSupport.fragment("漢字", in: result) != nil)
+        #expect(BrowserLayoutTestSupport.fragment("後", in: result) != nil)
     }
 
     /// An ideographic space is a character of the source, in an `rtc` too.
