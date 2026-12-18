@@ -144,17 +144,8 @@ public enum BrowserLayoutCapabilityScanner {
             if ["writing-mode", "-webkit-writing-mode", "-epub-writing-mode"].contains(k) {
                 return v == "vertical-rl" || v == "inherit" ? nil : .verticalWritingMode
             }
-            if ["text-combine-upright", "-webkit-text-combine-upright", "-epub-text-combine-horizontal",
-                "-ms-text-combine-horizontal"].contains(k) {
-                return ["inherit", "initial", "unset"].contains(v) || TextCombineUpright.parse(v).isSupported
-                    ? nil : .verticalWritingMode
-            }
-            if ["-webkit-text-combine", "-epub-text-combine"].contains(k) {
-                return ["inherit", "initial", "unset"].contains(v) || TextCombineUpright.parseLegacy(v).isSupported
-                    ? nil : .verticalWritingMode
-            }
-            if k.contains("text-combine"), v != "none" { return .verticalWritingMode }
-            if k.contains("text-orientation"), v != "mixed" { return .verticalWritingMode }
+            // `text-combine-upright`, `text-orientation` and their spellings: the cascade
+            // drops a value it does not know, as WKWebView does, and a spelling it does not read.
         }
         return layoutAffectingDeclaration(key: key, value: value)
     }

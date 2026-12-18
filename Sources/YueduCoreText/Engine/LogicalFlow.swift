@@ -193,7 +193,11 @@ enum LogicalFlow {
 /// the column, `max-height` the longest a column may be, `min-width` the least room a
 /// block takes across the page. Measured against WKWebView on the app's fixture S020.
 ///
-/// An image as a ruby's base, tables, media, vector SVG, flex containers of several items
+/// Media are pictures by the time layout meets them (`BrowserLayoutSemanticContent.prepareMedia`):
+/// a video or an audio bar stands at its own width and height, centred on the column, as
+/// WKWebView sets it (iOS 27.2).
+///
+/// An image as a ruby's base, tables, vector SVG, flex containers of several items
 /// (`FlexSupport`), and a `max-width` or a width that depends on the container (the block
 /// axis's, here) are still turned away.
 /// Consumers receive a fact, never an empty page.
@@ -205,7 +209,12 @@ enum VerticalTextSupport {
         // picture: a replaced element, like an img.
         let image = node.tag == "img"
             || node.semanticElement.map { BoxTreeBuilder.svgWrappedImageSource($0) != nil || $0.svgRenderability == .empty } == true
-        if (node.tag == "svg" && !image) || ["video", "audio", "table"].contains(node.tag) || (image && inRuby)
+        // A video with nothing to play is not made a picture, and its children would be
+        // laid out where WebKit shows none: still turned away here.
+        let silentVideo = node.tag == "video" && !node.style.isHidden && node.style.display != .none
+            && node.semanticElement.map {
+            EmbeddedContent.videoSource($0, sources: EmbeddedContent.sources(of: node)) == nil } != false
+        if (node.tag == "svg" && !image) || node.tag == "table" || silentVideo || (image && inRuby)
             || node.style.maxWidth != nil { return false }
         // A width that is a length whatever the container: `1em` on an inline
         // mark is the same physical width as its px value. Across the page is
@@ -218,8 +227,8 @@ enum VerticalTextSupport {
         // A combined run is one upright cell of plain text: never ruby, nor inside it.
         let ruby = inRuby || ["ruby", "rb", "rt", "rtc", "rp"].contains(node.tag)
         switch node.style.textCombineUpright {
-        case .none: break
-        case .unsupported: return false
+        // The cascade ignores a value it does not know (`ComputedStylePropertyApplier`).
+        case .none, .unsupported: break
         case .all, .digits: if ruby { return false }
         }
         return node.children.allSatisfy {

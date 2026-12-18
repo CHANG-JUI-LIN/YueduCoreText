@@ -1032,6 +1032,19 @@ enum ComputedStylePropertyApplier {
         }
     }
 
+    /// `text-orientation`, kept out of `apply` as `applyCaptionSide` is. A value it does
+    /// not know is dropped, and the one before it stands.
+    @inline(never)
+    fileprivate static func applyTextOrientation(_ value: String, prefixed: Bool, to style: inout ComputedStyle,
+                                                 ctx: ApplyContext) {
+        switch value {
+        case "inherit", "unset": style.textOrientation = ctx.parent.textOrientation
+        case "initial": style.textOrientation = .mixed
+        default:
+            if let orientation = CSSTextOrientation.parse(value, prefixed: prefixed) { style.textOrientation = orientation }
+        }
+    }
+
     /// `object-fit`, kept out of `apply` as `applyCaptionSide` is. Not inherited:
     /// `inherit` takes the parent's. A vertical chapter's pictures fill their boxes:
     /// its layout turns a picture's box, not a painted area inside it.
@@ -1268,6 +1281,8 @@ enum ComputedStylePropertyApplier {
             }
         case "caption-side":
             applyCaptionSide(value, to: &style, ctx: ctx)
+        case "text-orientation", "-webkit-text-orientation", "-epub-text-orientation":
+            applyTextOrientation(value, prefixed: key != "text-orientation", to: &style, ctx: ctx)
         case "object-fit":
             applyObjectFit(value, to: &style, ctx: ctx)
         case "border-collapse":
@@ -1518,10 +1533,12 @@ enum ComputedStylePropertyApplier {
              "-ms-text-combine-horizontal", "-webkit-text-combine", "-epub-text-combine":
             if value == "inherit" || value == "unset" { style.textCombineUpright = ctx.parent.textCombineUpright }
             else if value == "initial" { style.textCombineUpright = .none }
-            else if key == "-webkit-text-combine" || key == "-epub-text-combine" {
-                style.textCombineUpright = TextCombineUpright.parseLegacy(value)
-            } else {
-                style.textCombineUpright = TextCombineUpright.parse(value)
+            else {
+                // A value it does not know is ignored, and the one before it stands, as
+                // WKWebView (iOS 27.2) treats `digits 5` after `all`.
+                let parsed = key == "-webkit-text-combine" || key == "-epub-text-combine"
+                    ? TextCombineUpright.parseLegacy(value) : TextCombineUpright.parse(value)
+                if parsed.isSupported { style.textCombineUpright = parsed }
             }
         case "width": if let l = Self.inlineAxisLength(value) { style.width = l }
         case "height":

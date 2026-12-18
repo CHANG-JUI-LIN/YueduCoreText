@@ -489,8 +489,12 @@ enum BoxTreeBuilder {
             if let style = config.cjkTypographyStyle {
                 CJKTypography.apply(to: segment, style: style, vertical: false)
             }
-            // Down a column the line is set without the font's pair kerning.
-            if config.writingMode == .verticalRTL { InlineLayout.disableFontKerning(in: segment) }
+            // Down a column the line is set without the font's pair kerning, and upright
+            // runs take their vertical advances.
+            if config.writingMode == .verticalRTL {
+                InlineLayout.disableFontKerning(in: segment)
+                InlineLayout.standUprightRuns(in: segment)
+            }
             let line = CTLineCreateWithAttributedString(segment)
             var width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) + segmentBoxes
             if isFirstSegment { width += indent }

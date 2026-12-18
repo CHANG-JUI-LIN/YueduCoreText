@@ -38,8 +38,8 @@ enum ReferenceCapabilityScanner {
                 if ["writing-mode", "-webkit-writing-mode", "-epub-writing-mode"].contains(k) {
                     return v == "vertical-rl" || v == "inherit" ? nil : .verticalWritingMode
                 }
-                if k.contains("text-combine"), v != "none" { return .verticalWritingMode }
-                if k.contains("text-orientation"), v != "mixed" { return .verticalWritingMode }
+                // `text-combine-upright` and `text-orientation`: the cascade drops a value it
+                // does not know, as WKWebView does.
             }
             return BrowserLayoutCapabilityScanner.declaration(key: key, value: value, writingMode: .horizontal)
         }

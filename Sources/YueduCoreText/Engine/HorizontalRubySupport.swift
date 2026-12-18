@@ -55,8 +55,12 @@ struct HorizontalRubyValidation {
 /// Shared structural admission for horizontal and vertical-rl ruby. Both layout admission and the capability scanner consume this
 /// predicate so parsing support cannot drift from geometry support.
 enum HorizontalRubySupport {
+    /// Embedding elements count with pictures: the media pass makes most of them pictures
+    /// before layout meets them (`BrowserLayoutSemanticContent.prepareMedia`), and admission,
+    /// which sees them as they are written, must judge them as layout will.
     private static let structuralTags: Set<String> = [
         "ruby", "rt", "rp", "rtc", "br", "img", "svg",
+        "video", "audio", "iframe", "object", "embed", "canvas",
     ]
 
     static func validate(

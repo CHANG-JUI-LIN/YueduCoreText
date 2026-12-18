@@ -806,16 +806,62 @@ enum InlineLayout {
 
 
 
+    /// A run's `text-orientation` when it is not `mixed`: the raw value of its
+    /// `CSSTextOrientation` (`textAttributes`).
+    static let textOrientationKey = NSAttributedString.Key("YueduTextOrientation")
+
     /// Sets every character of a vertical line as CSS Writing Modes 3
-    /// `text-orientation: mixed` sets it, by the pass the legacy engine runs
-    /// too. The engine's own boxes (images, ruby, inline-box edges) stay
-    /// upright, as they always have. The one copy for a line's text and a list
-    /// marker's.
+    /// `text-orientation` sets it: `mixed` by the pass the legacy engine runs too,
+    /// `upright` stands every character, `sideways` lays every one on its side,
+    /// centred on the column. The engine's own boxes (images, ruby, inline-box
+    /// edges) stay upright, as they always have. The one copy for a line's text and
+    /// a list marker's.
     static func applyVerticalOrientation(to attributed: NSMutableAttributedString) {
-        attributed.addAttribute(kCTVerticalFormsAttributeName as NSAttributedString.Key,
-                                value: true, range: NSRange(location: 0, length: attributed.length))
+        let whole = NSRange(location: 0, length: attributed.length)
+        let verticalForms = kCTVerticalFormsAttributeName as NSAttributedString.Key
+        attributed.addAttribute(verticalForms, value: true, range: whole)
         disableFontKerning(in: attributed)
-        CJKTypography.applyOrientation(to: attributed)
+        attributed.enumerateAttribute(textOrientationKey, in: whole) { value, range, _ in
+            switch orientation(value) {
+            case .mixed: CJKTypography.applyOrientation(to: attributed, in: range)
+            case .upright: break
+            case .sideways: laySideways(attributed, in: range)
+            }
+        }
+    }
+
+    private static func orientation(_ value: Any?) -> CSSTextOrientation {
+        (value as? String).flatMap(CSSTextOrientation.init(rawValue:)) ?? .mixed
+    }
+
+    /// Lays the characters of `range` on their side, centred on the column; the
+    /// engine's own boxes (run delegates) stay upright.
+    private static func laySideways(_ attributed: NSMutableAttributedString, in range: NSRange) {
+        attributed.enumerateAttribute(kCTRunDelegateAttributeName as NSAttributedString.Key,
+                                      in: range) { delegate, text, _ in
+            guard delegate == nil else { return }
+            attributed.removeAttribute(kCTVerticalFormsAttributeName as NSAttributedString.Key, range: text)
+            CJKTypography.centreSideways(attributed, in: text)
+        }
+    }
+
+    /// Ruby text, which stands upright throughout under `mixed` (`RubyInlineLayout`), lays
+    /// its `sideways` runs on their side.
+    static func laySidewaysRuns(in attributed: NSMutableAttributedString) {
+        attributed.enumerateAttribute(textOrientationKey, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
+            if orientation(value) == .sideways { laySideways(attributed, in: range) }
+        }
+    }
+
+    /// For text measured along a horizontal line before it is set down a column (an
+    /// inline-block's width, `BoxTreeBuilder`): its `upright` runs take vertical forms,
+    /// whose advances are what they take down the column, an em for each Latin letter.
+    static func standUprightRuns(in attributed: NSMutableAttributedString) {
+        attributed.enumerateAttribute(textOrientationKey, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
+            if orientation(value) == .upright {
+                attributed.addAttribute(kCTVerticalFormsAttributeName as NSAttributedString.Key, value: true, range: range)
+            }
+        }
     }
 
     /// Turns the fonts' own pair kerning off, wherever the text sets no spacing of its own
@@ -1517,6 +1563,9 @@ enum InlineLayout {
         ]
         if style.whiteSpace == .nowrap {
             attributes[TextBreakingAttributes.noWrap] = true
+        }
+        if style.textOrientation != .mixed {
+            attributes[textOrientationKey] = style.textOrientation.rawValue
         }
         if let language = style.language {
             attributes[TextBreakingAttributes.language] = language

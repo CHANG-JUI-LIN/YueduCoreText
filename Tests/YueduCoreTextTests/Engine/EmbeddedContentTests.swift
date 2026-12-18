@@ -244,6 +244,50 @@ struct EmbeddedContentTests {
         _ = try await doc.renderPages(containerSize: CGSize(width: 366, height: 700))
     }
 
+    /// A vertical chapter takes an audio bar and a video. The bar stands at its own width and
+    /// height, centred on its column, as WKWebView (iOS 27.2) sets it; the video's card is
+    /// the block it is in horizontal writing (`UserAgentStyle`), standing in a column of its own.
+    @Test func mediaInAVerticalChapter() async throws {
+        var config = Self.config([.video, .audio])
+        config.writingMode = .verticalRTL
+        let html = Self.html("<p>音<audio controls=\"controls\" src=\"a.mp3\"></audio>影<video src=\"clip.mp4\" width=\"200\" height=\"100\"></video>末</p>")
+        let document = try BrowserChapterDocument(input: .currentCompatibility(html: html, cssTexts: []))
+        #expect(document.evaluate(configuration: config, writingMode: .verticalRTL).capabilities.supported)
+        let doc = BrowserLayoutDocument(html: html, cssTexts: [], config: config)
+        let pages = try await doc.renderPages(containerSize: CGSize(width: 366, height: 700))
+        let pictures = BrowserLayoutTestSupport.allImageFragments(pages).filter { !$0.isBackgroundPaint }
+        let horizontal = try await Self.layout("<p>影<video src=\"clip.mp4\" width=\"200\" height=\"100\"></video>末</p>")
+        #expect(pictures.map(\.rect.rawValue.size) == [CGSize(width: 250, height: 31)] + horizontal.pictures.map(\.rect.rawValue.size))
+        let audio = try #require(pictures.first?.rect.rawValue)
+        let firstPage = try #require(pages.first)
+        let column = try #require(BrowserLayoutTestSupport.allTextFragments([firstPage])
+            .first { $0.sourceRange.location == 0 }?.rect.rawValue)
+        #expect(abs(audio.midX - column.midX) < 0.5 && abs(audio.minY - column.maxY) < 0.5, "\(audio) \(column)")
+        let pipeline = try doc.makeLayout(containerSize: CGSize(width: 366, height: 700))
+        #expect(Set(pipeline.mediaAttachments.values.map(\.kind)) == [.audio, .video])
+    }
+
+    /// Admission judges an embedding element in a ruby as layout meets it, a picture, which
+    /// a ruby does not hold; and a video with nothing to play stays out of vertical text.
+    @Test func embeddingInRubyAndSilentVideoAreTurnedAway() throws {
+        for mode in [ReaderWritingMode.horizontal, .verticalRTL] {
+            var config = Self.config([.video, .audio])
+            config.writingMode = mode
+            for body in ["<p><ruby>字<audio controls=\"controls\" src=\"a.mp3\"></audio><rt>じ</rt></ruby></p>",
+                         "<p><ruby>字<iframe src=\"x.html\"></iframe><rt>じ</rt></ruby></p>"] {
+                let document = try BrowserChapterDocument(input: .currentCompatibility(html: Self.html(body), cssTexts: []))
+                #expect(!document.evaluate(configuration: config, writingMode: mode).capabilities.supported, "\(mode) \(body)")
+            }
+        }
+        var vertical = Self.config([.video])
+        vertical.writingMode = .verticalRTL
+        let silent = try BrowserChapterDocument(input: .currentCompatibility(html: Self.html("<p>甲<video>代替</video>乙</p>"), cssTexts: []))
+        #expect(silent.evaluate(configuration: vertical, writingMode: .verticalRTL).capabilities.unsupportedFeatures == [.verticalWritingMode])
+        let playing = try BrowserChapterDocument(input: .currentCompatibility(
+            html: Self.html("<p>甲<video src=\"clip.mp4\"></video>乙</p>"), cssTexts: []))
+        #expect(playing.evaluate(configuration: vertical, writingMode: .verticalRTL).capabilities.supported)
+    }
+
     /// WebKit shows a frame's `srcdoc` whatever its `src`: it is not laid out here, so the
     /// frame is an empty box and never plays its `src`.
     @Test func aFrameWithSrcdocNeverLoadsItsSrc() async throws {

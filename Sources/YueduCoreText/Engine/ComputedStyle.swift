@@ -183,6 +183,31 @@ enum CSSBorderCollapse: Equatable {
     case separate, collapse
 }
 
+/// CSS Writing Modes 3 `text-orientation`: how a vertical line sets its characters.
+/// Inherited; initial `mixed`.
+enum CSSTextOrientation: String, Equatable {
+    /// By UAX #50: Han and kana stand, Latin letters and digits lie on their side.
+    case mixed
+    /// Every character stands, Latin letters and digits too, one after another.
+    case upright
+    /// Every character lies on its side, as a horizontal line turned.
+    case sideways
+
+    /// nil for a value it drops. WKWebView (iOS 27.2) takes these three; under the
+    /// prefixed spellings (`prefixed`) also an earlier draft's `sideways-right`, as
+    /// `sideways`, and `vertical-right`, as `mixed`, which `text-orientation` drops.
+    static func parse(_ value: String, prefixed: Bool = false) -> CSSTextOrientation? {
+        switch value {
+        case "mixed": return .mixed
+        case "upright": return .upright
+        case "sideways": return .sideways
+        case "sideways-right" where prefixed: return .sideways
+        case "vertical-right" where prefixed: return .mixed
+        default: return nil
+        }
+    }
+}
+
 /// CSS Images 3 `object-fit`: how a picture's content fills its box. Not inherited.
 enum CSSObjectFit: Equatable {
     case fill, contain, cover, none, scaleDown
@@ -319,6 +344,7 @@ struct Positioning: Equatable {
     var textAlignIsEnd = false
     var textAlignLastIsEnd = false
     var paragraphIsRightToLeft = false
+    var textOrientation: CSSTextOrientation = .mixed
 }
 
 struct ComputedStyle: Equatable {
@@ -449,6 +475,12 @@ struct ComputedStyle: Equatable {
     var paragraphIsRightToLeft: Bool {
         get { positioning.paragraphIsRightToLeft }
         set { positioning.paragraphIsRightToLeft = newValue }
+    }
+    /// `text-orientation`, read by vertical lines (`InlineLayout.applyVerticalOrientation`).
+    /// Inherited. Out of line (`positioningStorage`).
+    var textOrientation: CSSTextOrientation {
+        get { positioning.textOrientation }
+        set { positioning.textOrientation = newValue }
     }
     /// `display: inline-table`. The box is laid out as an inline-block
     /// (`display` says so); `TableSupport` uses this to turn away one that
@@ -728,6 +760,7 @@ extension ComputedStyle {
         style.rubyPosition = parent.rubyPosition
         style.rubyMerge = parent.rubyMerge
         style.textCombineUpright = parent.textCombineUpright
+        style.textOrientation = parent.textOrientation
         style.textIndent = parent.textIndent
         style.hyphens = parent.hyphens
         style.language = parent.language

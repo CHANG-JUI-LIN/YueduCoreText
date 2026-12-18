@@ -68,6 +68,22 @@ struct TextCombineUprightTests {
         #expect(list.sourceRange(at: CGPoint(x: rect.midX, y: rect.midY), sourceText: source) == NSRange(location: one, length: 1))
     }
 
+    @Test("A value it does not know is ignored, and the one before it stands")
+    func unknownValueIgnored() async throws {
+        // WKWebView iOS 27.2: `all` then `digits 5` combines; `digits 5` alone does not.
+        let (kept, _, keptSupported) = try await layout(
+            "第<span class='tcy odd'>12</span>回", css: ".odd{text-combine-upright:digits 5}")
+        #expect(keptSupported)
+        #expect(texts(kept).contains { $0.writingMode == .horizontal && $0.text == "12" })
+        let (sameRule, _, _) = try await layout("第<span class='odd'>12</span>回",
+            css: ".odd{text-combine-upright:all;text-combine-upright:digits 5}")
+        #expect(texts(sameRule).contains { $0.writingMode == .horizontal && $0.text == "12" })
+        let (alone, _, aloneSupported) = try await layout(
+            "第<span class='odd'>12</span>回", css: ".odd{text-combine-upright:digits 5;-moz-text-combine-upright:all}")
+        #expect(aloneSupported)
+        #expect(!texts(alone).contains { $0.writingMode == .horizontal })
+    }
+
     @Test("A wider run is compressed into the cell")
     func compressed() async throws {
         let (list, _, _) = try await layout("第<span class='tcy'>2014</span>年")

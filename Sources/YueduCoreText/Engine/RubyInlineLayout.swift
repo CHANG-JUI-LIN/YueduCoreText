@@ -287,6 +287,7 @@ enum RubyInlineLayout {
         if writingMode == .verticalRTL {
             attributed.addAttribute(kCTVerticalFormsAttributeName as NSAttributedString.Key,
                                     value: true, range: NSRange(location: 0, length: attributed.length))
+            InlineLayout.laySidewaysRuns(in: attributed)
         }
         // Ruby text is set without the font's pair kerning in either direction: WebKit's
         // 14 kana of いかにもむずかしいハイザイね are 119px at 8.5px, Core Text's kerned 118.15.
