@@ -520,8 +520,8 @@ final class ComputedStyleTreeBuilder {
         let matched = firstLetterRules.filter { !$0.isDarkMedia && $0.selector.matches(element: element, parent: element.parent()) }
             .sorted { $0.specificity == $1.specificity ? $0.order < $1.order : $0.specificity < $1.specificity }
         guard !matched.isEmpty else { return children }
-        func text(_ children: [StyleTreeChild]) -> String {
-            var result = ""
+        /// Appends the text before the first atomic box; false once one is met, at any depth.
+        func text(_ children: [StyleTreeChild], into result: inout String) -> Bool {
             for child in children {
                 switch child {
                 case .text(let value): result += value
@@ -531,13 +531,14 @@ final class ComputedStyleTreeBuilder {
                     // `display: math`) or become the host's picture.
                     if [.block, .inlineBlock].contains(node.style.display) || node.style.isFloated
                         || ["img", "br", "ruby"].contains(node.tag)
-                        || externalEmbedSources[node.nodeID] != nil { return result }
-                    result += text(node.children)
+                        || externalEmbedSources[node.nodeID] != nil { return false }
+                    if !text(node.children, into: &result) { return false }
                 }
             }
-            return result
+            return true
         }
-        let content = text(children)
+        var content = ""
+        _ = text(children, into: &content)
         var count = 0
         var hasLetter = false
         for character in content {

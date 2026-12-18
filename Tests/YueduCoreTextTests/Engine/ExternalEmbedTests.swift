@@ -181,15 +181,37 @@ struct ExternalEmbedTests {
         #expect(doc.capabilities().supported)
     }
 
-    /// A formula is one picture: `::first-letter` does not cut into it.
+    /// A formula is one picture: `::first-letter` does not cut into it, at any depth.
     @Test func firstLetterLeavesAFormulaWhole() async throws {
         let css = "p::first-letter { font-size: 200% }"
-        let body = "<p><math><mi>xy</mi></math>z</p>"
-        #expect(try Self.evaluate(body, [.mathML], css: css).externalRenderRequests.count == 1)
-        let laid = try await Self.lay(body, picture: Self.picture(width: 12, height: 10), css: css)
-        #expect(laid.source.hasPrefix("\u{FFFC}z"))
-        #expect(!laid.source.contains("x") && !laid.source.contains("y"))
-        #expect(laid.images.count == 1)
+        for body in ["<p><math><mi>xy</mi></math>z</p>", "<p><span><math><mi>xy</mi></math></span>z</p>"] {
+            #expect(try Self.evaluate(body, [.mathML], css: css).externalRenderRequests.count == 1, "\(body)")
+            let laid = try await Self.lay(body, picture: Self.picture(width: 12, height: 10), css: css)
+            #expect(laid.source.hasPrefix("\u{FFFC}z"), "\(body)")
+            #expect(!laid.source.contains("x") && !laid.source.contains("y"), "\(body)")
+            #expect(laid.images.count == 1, "\(body)")
+        }
+    }
+
+    /// A formula displayed as a table cell has no picture to stand in for its cell: the
+    /// chapter is turned away, and the anonymous table around it is never drawn as it.
+    @Test func formulaAsTableCellIsTurnedAway() throws {
+        let body = "<p><math style=\"display: table-cell\"><mi>x</mi></math><span style=\"display: table-cell\">甲</span></p>"
+        let evaluation = try Self.evaluate(body, [.mathML])
+        #expect(evaluation.capabilities.unsupportedFeatures.contains(.mathML))
+        #expect(evaluation.externalRenderRequests.isEmpty)
+    }
+
+    /// The key tells apart what is drawn or read differently: display style, and the
+    /// alternative text, which an `aria-hidden` ancestor takes away.
+    @Test func keyFollowsDisplayAndAlternative() throws {
+        let body = "<p>a <math alttext=\"x\"><mi>x</mi></math></p>"
+            + "<div class=\"eq\"><math alttext=\"x\"><mi>x</mi></math></div>"
+            + "<p><span aria-hidden=\"true\"><math alttext=\"x\"><mi>x</mi></math></span></p>"
+        let requests = try Self.evaluate(body, [.mathML], css: ".eq math { display: block }").externalRenderRequests
+        #expect(requests.map(\.isBlock) == [false, true, false])
+        #expect(requests.map(\.altText) == ["x", "x", nil])
+        #expect(Set(requests.map(\.sourceKey)).count == 3)
     }
 
     /// `display="block"` is mathml.css's default: the author's CSS overrides it.

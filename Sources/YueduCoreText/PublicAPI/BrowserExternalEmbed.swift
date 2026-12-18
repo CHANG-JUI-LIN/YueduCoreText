@@ -133,7 +133,11 @@ enum ExternalEmbeds {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed
         }
-        if attribute("aria-hidden")?.lowercased() == "true" { return nil }
+        func hidden(_ element: Element) -> Bool {
+            element.hasAttr("aria-hidden") && ((try? element.attr("aria-hidden")) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "true"
+        }
+        if hidden(element) || element.parents().array().contains(where: hidden) { return nil }
         if let role = attribute("role")?.lowercased(), role == "presentation" || role == "none" { return nil }
         switch kind {
         case .mathML:
@@ -152,18 +156,42 @@ enum ExternalEmbeds {
     /// so the picture the host stores under a key is the one layout looks up.
     static func requests(in root: ComputedStyleNode, sources: [Int: ExternalEmbedSource],
                          config: BrowserLayoutConfig) -> [(nodeID: Int, request: BrowserExternalRenderRequest)] {
-        guard !sources.isEmpty, !config.supportedExternalEmbeds.isEmpty else { return [] }
+        collect(in: root, sources: sources, config: config).requests
+    }
+
+    /// `requests`, and the supported kinds of the displayed embeds that cannot become a
+    /// picture: one displayed as a table part (a table cell, say), which a picture cannot
+    /// stand in for. Admission turns those chapters away.
+    static func collect(in root: ComputedStyleNode, sources: [Int: ExternalEmbedSource], config: BrowserLayoutConfig)
+        -> (requests: [(nodeID: Int, request: BrowserExternalRenderRequest)], unplaceable: Set<BrowserExternalEmbedKind>) {
+        guard !sources.isEmpty, !config.supportedExternalEmbeds.isEmpty else { return ([], []) }
         var result: [(nodeID: Int, request: BrowserExternalRenderRequest)] = []
+        var unplaceable: Set<BrowserExternalEmbedKind> = []
         func visit(_ node: ComputedStyleNode) {
             guard !node.style.isHidden, node.style.display != .none else { return }
-            if let source = sources[node.nodeID], config.supportedExternalEmbeds.contains(source.kind) {
-                result.append((node.nodeID, request(for: node, source: source, config: config)))
+            // An anonymous box the builder wraps around an element (a table around a stray
+            // cell) carries the element's node number: only the element itself is drawn.
+            if let source = sources[node.nodeID], config.supportedExternalEmbeds.contains(source.kind),
+               isElement(node, of: source.kind) {
+                if [.inline, .block, .inlineBlock].contains(node.style.display) {
+                    result.append((node.nodeID, request(for: node, source: source, config: config)))
+                } else {
+                    unplaceable.insert(source.kind)
+                }
                 return
             }
             for case .element(let child) in node.children { visit(child) }
         }
         visit(root)
-        return result
+        return (result, unplaceable)
+    }
+
+    private static func isElement(_ node: ComputedStyleNode, of kind: BrowserExternalEmbedKind) -> Bool {
+        let name = node.tag.lowercased()
+        switch kind {
+        case .mathML: return name == "math" || name.hasSuffix(":math")
+        case .vectorSVG: return name == "svg" || name.hasSuffix(":svg")
+        }
     }
 
     static func requestsByNode(in root: ComputedStyleNode, sources: [Int: ExternalEmbedSource],
@@ -180,7 +208,9 @@ enum ExternalEmbeds {
         guard !requests.isEmpty else { return root }
         func transform(_ node: ComputedStyleNode) -> ComputedStyleNode {
             guard !node.style.isHidden, node.style.display != .none else { return node }
-            if let request = requests[node.nodeID] { return picture(for: node, request: request) }
+            if let request = requests[node.nodeID], isElement(node, of: request.kind) {
+                return picture(for: node, request: request)
+            }
             var changed = false
             let children = node.children.map { child -> StyleTreeChild in
                 guard case .element(let element) = child else { return child }
@@ -222,7 +252,11 @@ enum ExternalEmbeds {
         let color = components(of: node.style.color ?? config.textColor)
         let fontSize = node.style.fontSize
         var hash: UInt64 = 0xcbf29ce484222325
-        let seed = "\(source.kind.rawValue)|\(fontSize)|\(color.red),\(color.green),\(color.blue),\(color.alpha)|\(source.markup)"
+        let isBlock = node.style.display == .block
+        // Everything the picture or what it is read as depends on: a formula is drawn in
+        // display style as a block, and a hidden one is read as nothing.
+        let seed = "\(source.kind.rawValue)|\(isBlock)|\(fontSize)|\(color.red),\(color.green),\(color.blue),"
+            + "\(color.alpha)|\(source.altText ?? "")|\(source.markup)"
         for byte in seed.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
         func length(_ name: String) -> CGFloat? {
             guard var value = node.semanticElement?.attribute(name)?.trimmingCharacters(in: .whitespaces).lowercased()
@@ -234,7 +268,7 @@ enum ExternalEmbeds {
         return BrowserExternalRenderRequest(
             sourceKey: BrowserExternalRenderRequest.sourcePrefix + "\(source.kind.rawValue):\(String(hash, radix: 16))",
             kind: source.kind, markup: source.markup, fontSize: fontSize, textColor: color,
-            usesThemeTextColor: inherited, isBlock: node.style.display == .block,
+            usesThemeTextColor: inherited, isBlock: isBlock,
             altText: source.altText, width: length("width"), height: length("height"))
     }
 

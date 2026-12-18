@@ -85,13 +85,14 @@ public final class BrowserChapterDocument {
         configuration.writingMode = mode
         var metrics = LayoutMetrics()
         let cascade = try? CurrentCSSFrontend.cascade(parsed, config: configuration, metrics: &metrics)
-        let externalRequests = cascade.map {
-            ExternalEmbeds.requests(in: $0.result.rootNode, sources: $0.result.externalEmbedSources,
-                                    config: configuration)
-        } ?? []
+        let embeds = cascade.map {
+            ExternalEmbeds.collect(in: $0.result.rootNode, sources: $0.result.externalEmbedSources,
+                                   config: configuration)
+        }
+        let externalRequests = embeds?.requests ?? []
         let capabilities = BrowserChapterAdmission.judge(
             parsed: parsed, cascade: cascade, writingMode: mode, media: configuration.mediaEnvironment,
-            externalEmbeds: configuration.supportedExternalEmbeds,
+            externalEmbeds: configuration.supportedExternalEmbeds.subtracting(embeds?.unplaceable ?? []),
             externalRequests: Dictionary(uniqueKeysWithValues: externalRequests.map { ($0.nodeID, $0.request) }))
         let prepared = cascade.map {
             BrowserLayoutDocument.PreparedFrontend(result: $0.result,
