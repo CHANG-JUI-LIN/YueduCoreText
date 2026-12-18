@@ -1703,9 +1703,11 @@ enum ComputedStylePropertyApplier {
         case "margin-bottom": if let l = CSSLengthResolver.parse(value) { style.marginBottom = l }
         case "margin-left": if let l = Self.inlineAxisLength(value) { style.marginLeft = l }
         case "padding":
-            // A function's arguments stay one component (`calc(1em + 2px)`), as in `margin`.
-            let parts = components(value).map { CSSLengthResolver.parse($0) }
-            assignPadding(parts, to: &style)
+            // A function's arguments stay one component (`calc(1em + 2px)`), as in `margin`;
+            // left and right take a `calc()`, as their longhands do.
+            let components = components(value)
+            assignPadding(components.map { CSSLengthResolver.parse($0) }, sides: components.map(inlineAxisLength),
+                          to: &style)
         case "padding-top": if let l = CSSLengthResolver.parse(value) { style.paddingTop = l }
         case "padding-right": if let l = Self.inlineAxisLength(value) { style.paddingRight = l }
         case "padding-bottom": if let l = CSSLengthResolver.parse(value) { style.paddingBottom = l }
@@ -1774,34 +1776,41 @@ enum ComputedStylePropertyApplier {
     }
 
     fileprivate static func applyMarginShorthand(_ value: String, to style: inout ComputedStyle) {
-        // A function's arguments stay one component: `calc(1em + 2px) 0` is two values.
-        let parts = components(value).map(CSSLengthResolver.parse)
+        // A function's arguments stay one component: `calc(1em + 2px) 0` is two values. Each
+        // side reads its value as its longhand does: left and right take a `calc()`.
+        let components = components(value)
+        let parts = components.map(CSSLengthResolver.parse)
+        let sides = components.map(inlineAxisLength)
         switch parts.count {
-        case 1: if let v = parts[0] { style.marginTop = v; style.marginRight = v; style.marginBottom = v; style.marginLeft = v }
+        case 1:
+            if let v = parts[0] { style.marginTop = v; style.marginBottom = v }
+            if let v = sides[0] { style.marginRight = v; style.marginLeft = v }
         case 2:
             if let v = parts[0] { style.marginTop = v; style.marginBottom = v }
-            if let v = parts[1] { style.marginLeft = v; style.marginRight = v }
+            if let v = sides[1] { style.marginLeft = v; style.marginRight = v }
         case 3:
             if let v = parts[0] { style.marginTop = v }
-            if let v = parts[1] { style.marginLeft = v; style.marginRight = v }
+            if let v = sides[1] { style.marginLeft = v; style.marginRight = v }
             if let v = parts[2] { style.marginBottom = v }
         case 4:
             if let v = parts[0] { style.marginTop = v }
-            if let v = parts[1] { style.marginRight = v }
+            if let v = sides[1] { style.marginRight = v }
             if let v = parts[2] { style.marginBottom = v }
-            if let v = parts[3] { style.marginLeft = v }
+            if let v = sides[3] { style.marginLeft = v }
         default: break
         }
     }
 
-    fileprivate static func assignPadding(_ parts: [CSSLength?], to style: inout ComputedStyle) {
+    /// `parts` read as top and bottom read a length, `sides` as left and right do.
+    fileprivate static func assignPadding(_ parts: [CSSLength?], sides: [CSSLength?], to style: inout ComputedStyle) {
         guard !parts.isEmpty else { return }
         func value(_ i: Int) -> CSSLength { if let v = parts[i] { return v }; return .px(0) }
+        func side(_ i: Int) -> CSSLength { if let v = sides[i] { return v }; return .px(0) }
         switch parts.count {
-        case 1: style.paddingTop = value(0); style.paddingRight = value(0); style.paddingBottom = value(0); style.paddingLeft = value(0)
-        case 2: style.paddingTop = value(0); style.paddingRight = value(1); style.paddingBottom = value(0); style.paddingLeft = value(1)
-        case 3: style.paddingTop = value(0); style.paddingRight = value(1); style.paddingBottom = value(2); style.paddingLeft = value(1)
-        default: style.paddingTop = value(0); style.paddingRight = value(1); style.paddingBottom = value(2); style.paddingLeft = value(3)
+        case 1: style.paddingTop = value(0); style.paddingRight = side(0); style.paddingBottom = value(0); style.paddingLeft = side(0)
+        case 2: style.paddingTop = value(0); style.paddingRight = side(1); style.paddingBottom = value(0); style.paddingLeft = side(1)
+        case 3: style.paddingTop = value(0); style.paddingRight = side(1); style.paddingBottom = value(2); style.paddingLeft = side(1)
+        default: style.paddingTop = value(0); style.paddingRight = side(1); style.paddingBottom = value(2); style.paddingLeft = side(3)
         }
     }
 
@@ -1955,7 +1964,7 @@ enum ComputedStylePropertyApplier {
 
     /// A value's space-separated components, keeping a function's arguments
     /// (`rgb(0, 0, 0)`) in one.
-    fileprivate static func components(_ value: String) -> [String] {
+    static func components(_ value: String) -> [String] {
         var result: [String] = []
         var current = ""
         var depth = 0

@@ -30,8 +30,9 @@ struct LogicalPropertyTests {
 
     /// A box shorthand's values are split where a function's arguments are not: in
     /// `calc(1em + 2px) 3px` the calc is one value, the 3px the other, so the 3px lands on
-    /// both inline sides. The calc itself is not computed (admission reports it,
-    /// `UnsupportedFeature.calcOrModernFunctions`).
+    /// both inline sides. On top and bottom a calc() is not computed (admission reports it,
+    /// `UnsupportedFeature.calcOrModernFunctions`); on left and right it is, as in their
+    /// longhands.
     @Test func aShorthandKeepsAFunctionInOneValue() throws {
         let style = try Self.paragraphStyle("p { margin: calc(1em + 2px) 3px; padding: 4px calc(1em + 2px) }",
                                             mode: .horizontal)
@@ -39,8 +40,14 @@ struct LogicalPropertyTests {
         #expect(style.marginRight == .px(3))
         #expect(style.paddingTop == .px(4))
         #expect(style.paddingBottom == .px(4))
-        #expect(style.paddingLeft == .px(0))
-        #expect(style.paddingRight == .px(0))
+        // Left and right read a calc() as their longhands do (`margin-left`, `padding-left`).
+        let calc = try #require(CSSLengthResolver.parseCalc("calc(1em + 2px)"))
+        #expect(style.paddingLeft == calc)
+        #expect(style.paddingRight == calc)
+        let sides = try Self.paragraphStyle("p { margin: 0 calc(1em + 2px) }", mode: .horizontal)
+        #expect(sides.marginLeft == calc)
+        #expect(sides.marginRight == calc)
+        #expect(sides.marginTop == .px(0))
     }
 
     /// The physical side each logical side lands on.

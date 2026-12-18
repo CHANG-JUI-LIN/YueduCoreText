@@ -102,6 +102,23 @@ public enum BrowserLayoutCapabilityScanner {
         "width", "max-width", "margin-left", "margin-right", "padding-left", "padding-right", "left", "right",
     ]
 
+    /// Whether a `margin` or `padding` shorthand holds a function only where it gives the left
+    /// or right side, each a sum `parseCalc` reads: the shorthand then sets each side as its
+    /// longhand would (`ComputedStylePropertyApplier.applyMarginShorthand`, `assignPadding`).
+    static func calcOnlyOnTheSides(_ value: String) -> Bool {
+        let components = ComputedStylePropertyApplier.components(value)
+        let sides: Set<Int>
+        switch components.count {
+        case 2, 3: sides = [1]
+        case 4: sides = [1, 3]
+        default: return false
+        }
+        return components.indices.allSatisfy { index in
+            !components[index].contains("(")
+                || (sides.contains(index) && CSSLengthResolver.parseCalc(components[index]) != nil)
+        }
+    }
+
     public static func scan(input: CSSFrontendInput, writingMode: ReaderWritingMode = .horizontal) -> BrowserLayoutCapabilityResult {
         scan(input: input, writingMode: writingMode, configuration: .init())
     }
@@ -211,6 +228,7 @@ public enum BrowserLayoutCapabilityScanner {
             // out (`CSSLengthResolver.parseCalc`), in vertical text too, where those properties
             // run on the block axis (`VerticalTextSupport`).
             if takesCalc.contains(k), CSSLengthResolver.parseCalc(v) != nil { return nil }
+            if k == "margin" || k == "padding", calcOnlyOnTheSides(v) { return nil }
             return .calcOrModernFunctions
         }
         if k == "writing-mode"
