@@ -153,7 +153,11 @@ final class BrowserLayoutDocument {
             throw BrowserLayoutError.unsupportedFrontendCapabilities
         }
         let semanticMedia = metrics.time("semanticMedia") {
-            BrowserLayoutSemanticContent.prepareMedia(in: frontendResult.rootNode, renderWidth: config.renderWidth)
+            BrowserLayoutSemanticContent.prepareMedia(
+                in: frontendResult.rootNode, renderWidth: config.renderWidth,
+                externalEmbeds: Dictionary(uniqueKeysWithValues: ExternalEmbeds.requests(
+                    in: frontendResult.rootNode, sources: frontendResult.externalEmbedSources, config: config
+                ).map { ($0.nodeID, $0.request) }))
         }
         if config.writingMode == .verticalRTL, !VerticalTextSupport.accepts(semanticMedia.root) {
             throw HTMLLayoutError.unsupported([.verticalWritingMode])

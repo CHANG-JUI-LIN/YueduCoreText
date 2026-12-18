@@ -150,6 +150,11 @@ public struct BrowserLayoutConfig {
     /// chapter longer than a page lays out as without it. Paged layout only; scroll
     /// layout ignores it. Geometry, not a cascade input.
     public var centersSinglePage: Bool = false
+    /// What the host draws into pictures before layout (`BrowserExternalEmbedKind`):
+    /// admission accepts a chapter with these, and the chapter's evaluation lists each
+    /// one to draw (`BrowserChapterEvaluation.externalRenderRequests`). Empty turns
+    /// such chapters away. A cascade input: it decides what the style tree lays out.
+    public var supportedExternalEmbeds: Set<BrowserExternalEmbedKind> = []
     public init(
         renderWidth: CGFloat = 320,
         renderHeight: CGFloat = 480,
@@ -229,6 +234,9 @@ final class ComputedStyleTreeBuilder {
     /// The `<html>` element's style when it gives itself a box (`RootElementBox`),
     /// after `buildTree`. The tree's root is `<body>`.
     private(set) var rootElementStyle: [ComputedStyle] = []
+    /// The MathML and vector svg elements the tree holds, by node, with their markup:
+    /// the DOM is gone by the time layout replaces them with the host's pictures.
+    private(set) var externalEmbedSources: [Int: ExternalEmbedSource] = [:]
     /// Each body text node's text after `BrowserLayoutConfig.textConversion`, by node;
     /// empty without a conversion.
     private var convertedText: [ObjectIdentifier: String] = [:]
@@ -412,6 +420,9 @@ final class ComputedStyleTreeBuilder {
                     anchorID: linkAnchorID(of: semanticElement)
                 )
                 nextNodeID += 1
+                if let kind = ExternalEmbeds.kind(of: child, semantic: semanticElement) {
+                    recordExternalEmbed(child, kind: kind, nodeID: childNode.nodeID)
+                }
                 if let report = readerConfig.onDiagnostic {
                     report(CSSFrontendDiagnostic(stage:.style,stylesheet:nil,semanticPath:Self.diagnosticPath(child),property:nil,
                         message:"layoutNode=\(childNode.nodeID)"))
@@ -425,6 +436,20 @@ final class ComputedStyleTreeBuilder {
         }
         return applyingFirstLetter(to: Self.wrappingStrayTableCells(result, parent: parentStyle),
                                    element: element, style: parentStyle)
+    }
+
+    /// Out of line: the walk above recurses once per element, and Xcode 16.4's
+    /// unoptimised build gives each frame the locals of every branch it inlines.
+    @inline(never)
+    private func recordExternalEmbed(_ element: Element, kind: BrowserExternalEmbedKind, nodeID: Int) {
+        do {
+            externalEmbedSources[nodeID] = try ExternalEmbeds.source(of: element, kind: kind)
+        } catch {
+            // Not recorded, the element lays out its content as text; the host is told.
+            readerConfig.onDiagnostic?(CSSFrontendDiagnostic(stage: .style, stylesheet: nil,
+                semanticPath: Self.diagnosticPath(element), property: nil,
+                message: "externalEmbed=\(kind.rawValue) serializeFailed=\(error)"))
+        }
     }
 
     /// A `display: table-cell` box whose parent is not a row gets the row and

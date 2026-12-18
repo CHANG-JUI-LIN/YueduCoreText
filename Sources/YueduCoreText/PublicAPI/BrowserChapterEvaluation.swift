@@ -86,7 +86,8 @@ public final class BrowserChapterDocument {
         var metrics = LayoutMetrics()
         let cascade = try? CurrentCSSFrontend.cascade(parsed, config: configuration, metrics: &metrics)
         let capabilities = BrowserChapterAdmission.judge(parsed: parsed, cascade: cascade, writingMode: mode,
-                                                         media: configuration.mediaEnvironment)
+                                                         media: configuration.mediaEnvironment,
+                                                         externalEmbeds: configuration.supportedExternalEmbeds)
         let prepared = cascade.map {
             BrowserLayoutDocument.PreparedFrontend(result: $0.result,
                                                    stages: parsed.parseStages.merging(metrics.stages) { $0 + $1 })
@@ -96,6 +97,11 @@ public final class BrowserChapterDocument {
                                         backgroundImageSources: prepared.map {
                                             BoxBackgroundLayer.sources(rootElement: $0.result.rootElementStyle,
                                                                        in: $0.result.rootNode)
+                                        } ?? [],
+                                        externalRenderRequests: prepared.map {
+                                            ExternalEmbeds.requests(in: $0.result.rootNode,
+                                                                    sources: $0.result.externalEmbedSources,
+                                                                    config: configuration).map(\.request)
                                         } ?? [])
     }
 }
@@ -124,15 +130,22 @@ public final class BrowserChapterEvaluation {
     /// what it finds. Collected with the style tree, so reading it costs nothing.
     public let backgroundImageSources: [String]
 
+    /// What the host draws before layout, in document order: every displayed element
+    /// of a kind `configuration.supportedExternalEmbeds` lists (`BrowserExternalRenderRequest`).
+    /// Empty when the configuration lists none. Equal elements in the same style share
+    /// a key and appear once for each element.
+    public let externalRenderRequests: [BrowserExternalRenderRequest]
+
     init(document: BrowserChapterDocument, configuration: BrowserLayoutConfig, writingMode: ReaderWritingMode,
          capabilities: BrowserLayoutCapabilityResult, preparedFrontend: BrowserLayoutDocument.PreparedFrontend?,
-         backgroundImageSources: [String]) {
+         backgroundImageSources: [String], externalRenderRequests: [BrowserExternalRenderRequest]) {
         self.document = document
         self.configuration = configuration
         self.writingMode = writingMode
         self.capabilities = capabilities
         self.preparedFrontend = preparedFrontend
         self.backgroundImageSources = backgroundImageSources
+        self.externalRenderRequests = externalRenderRequests
     }
 
     /// A configuration a session may use this evaluation's style tree with: the same
@@ -148,7 +161,8 @@ public final class BrowserChapterEvaluation {
         guard accepts(configuration) else { return nil }
         return BrowserChapterEvaluation(document: document, configuration: configuration, writingMode: writingMode,
                                         capabilities: capabilities, preparedFrontend: preparedFrontend,
-                                        backgroundImageSources: backgroundImageSources)
+                                        backgroundImageSources: backgroundImageSources,
+                                        externalRenderRequests: externalRenderRequests)
     }
 }
 
@@ -170,6 +184,8 @@ extension BrowserLayoutConfig {
         let writingMode: ReaderWritingMode
         /// The style tree holds the converted text.
         let textConversion: String?
+        /// Admission and the drawn elements follow it.
+        let supportedExternalEmbeds: Set<BrowserExternalEmbedKind>
     }
 
     var cascadeInputs: CascadeInputs {
@@ -177,7 +193,8 @@ extension BrowserLayoutConfig {
                       backgroundColor: backgroundColor, lineHeight: lineHeight, lineSpacing: lineSpacing,
                       paragraphSpacing: paragraphSpacing, letterSpacing: letterSpacing, isBold: isBold,
                       defaultTextAlignment: defaultTextAlignment, writingMode: writingMode,
-                      textConversion: textConversion?.identifier)
+                      textConversion: textConversion?.identifier,
+                      supportedExternalEmbeds: supportedExternalEmbeds)
     }
 }
 
@@ -187,7 +204,8 @@ extension BrowserLayoutConfig {
 enum BrowserChapterAdmission {
     static func judge(parsed: ParsedChapter,
                       cascade: (result: CSSFrontendResult, builder: ComputedStyleTreeBuilder)?,
-                      writingMode: ReaderWritingMode, media: CSSMediaEnvironment) -> BrowserLayoutCapabilityResult {
+                      writingMode: ReaderWritingMode, media: CSSMediaEnvironment,
+                      externalEmbeds: Set<BrowserExternalEmbedKind> = []) -> BrowserLayoutCapabilityResult {
         func declaration(key: String, value: String) -> UnsupportedFeature? {
             // In a vertical chapter `writing-mode` is judged once, by what the
             // cascade leaves each element with (`hasHorizontalElement` below),
@@ -216,11 +234,16 @@ enum BrowserChapterAdmission {
         if hasAny("iframe, object, embed, canvas, audio[controls]") {
             reasons.append(.scriptedInteractive)
         }
-        if hasAny("math") {
+        // MathML and vector svg are drawn by the host when it says it can
+        // (`BrowserLayoutConfig.supportedExternalEmbeds`). A prefixed `<m:math>` is
+        // MathML too: the HTML parser keeps the prefix in the element's name.
+        if !externalEmbeds.contains(.mathML),
+           ((try? doc.getAllElements().array()) ?? []).contains(where: ExternalEmbeds.isMath) {
             reasons.append(.mathML)
         }
         let svgs = (try? doc.select("svg").array()) ?? []
-        if svgs.contains(where: { SwiftSoupHTMLSemanticAdapter.snapshot($0).svgRenderability == .unsupportedVector }) {
+        if !externalEmbeds.contains(.vectorSVG),
+           svgs.contains(where: { SwiftSoupHTMLSemanticAdapter.snapshot($0).svgRenderability == .unsupportedVector }) {
             reasons.append(.unsupportedSVG)
         }
 

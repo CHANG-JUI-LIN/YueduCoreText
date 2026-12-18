@@ -76,6 +76,7 @@ final class CurrentCSSFrontend: CSSFrontend {
             nodeCount: rootNode.nodeID
         )
         result.rootElementStyle = builder.rootElementStyle
+        result.externalEmbedSources = builder.externalEmbedSources
         return (result, builder)
     }
 

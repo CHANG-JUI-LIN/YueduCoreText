@@ -1011,7 +1011,9 @@ enum BlockLayout {
                 usedSize = ObjectFit.fitted(usedSize, width: usedSize.width, height: limit,
                                             keepsRatio: run.style.objectFit == .fill)
             }
-            let descent = textWritingMode == .horizontal ? 0 : usedSize.height / 2
+            let descent = textWritingMode == .horizontal
+                ? baselineDescent(of: atomic.image, usedHeight: usedSize.height)
+                : usedSize.height / 2
             guard usedSize != atomic.usedSize || descent != atomic.descent else { return run }
             var resolved = InlineRun(
                 text: run.text,
@@ -1038,6 +1040,22 @@ enum BlockLayout {
 }
 
 extension BlockLayout {
+    /// How far a horizontal inline picture laid out `usedHeight` tall reaches below the
+    /// baseline: the share of its height the image says is below it
+    /// (`withBaselineOffset(fromBottom:)`, what a host's formula picture carries), or
+    /// none, its bottom on the baseline (CSS 2.1 §10.8.1). A picture from a book has no
+    /// offset. AppKit images carry none.
+    @inline(never)
+    static func baselineDescent(of image: PlatformImage, usedHeight: CGFloat) -> CGFloat {
+        #if canImport(UIKit)
+        guard let offset = image.baselineOffsetFromBottom, image.size.height > 0 else { return 0 }
+        let share = min(max(offset / image.size.height, 0), 1)
+        return usedHeight * share
+        #else
+        return 0
+        #endif
+    }
+
     /// Boxes whose margins never collapse with their children's (CSS 2.1
     /// §8.3.1): floats, inline-blocks and table cells. The root is not among
     /// them here: the page walker reads its folded block-start margin as the

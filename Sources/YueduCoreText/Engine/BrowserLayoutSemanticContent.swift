@@ -32,11 +32,18 @@ enum BrowserLayoutSemanticContent {
         let images: [String: PlatformImage]
     }
 
-    static func prepareMedia(in root: ComputedStyleNode, renderWidth: CGFloat) -> MediaTree {
+    /// `externalEmbeds` are the elements the host draws (`ExternalEmbeds.requests`), by
+    /// node: each becomes an `img` whose source is its request's key, so it holds one
+    /// U+FFFC and lays out at the size of the host's picture.
+    static func prepareMedia(in root: ComputedStyleNode, renderWidth: CGFloat,
+                             externalEmbeds: [Int: BrowserExternalRenderRequest] = [:]) -> MediaTree {
         var attachments: [Int: EPUBMediaAttachment] = [:]
         var images: [String: PlatformImage] = [:]
         func transform(_ node: ComputedStyleNode) -> ComputedStyleNode {
             guard !node.style.isHidden, node.style.display != .none else { return node }
+            if let request = externalEmbeds[node.nodeID] {
+                return externalPicture(node, request: request)
+            }
             if node.tag == "video", let element = node.semanticElement {
                 let sources = node.children.compactMap { child -> HTMLDOMElementSnapshot? in
                     guard case .element(let source) = child, source.tag == "source" else { return nil }
@@ -93,6 +100,26 @@ enum BrowserLayoutSemanticContent {
         }
         let transformed = transform(root)
         return MediaTree(root: transformed, attachments: attachments, images: images)
+    }
+
+    /// The `img` an element the host draws becomes: its style, a block when the request
+    /// is one, no content; the alternative text is the picture's.
+    private static func externalPicture(_ node: ComputedStyleNode,
+                                        request: BrowserExternalRenderRequest) -> ComputedStyleNode {
+        var style = node.style
+        style.display = ExternalEmbeds.display(of: node, kind: request.kind)
+        var attributes: [String: String] = ["src": request.sourceKey]
+        if let alt = request.altText { attributes["alt"] = alt }
+        return ComputedStyleNode(
+            tag: "img",
+            semanticElement: HTMLDOMElementSnapshot(
+                semanticPath: node.semanticElement?.semanticPath ?? "", tagName: "img",
+                namespace: node.semanticElement?.namespace, attributes: attributes, svgRenderability: nil
+            ),
+            style: style, children: [], nodeID: node.nodeID,
+            linkTarget: node.linkTarget, anchorID: node.anchorID,
+            listItemOrdinal: node.listItemOrdinal
+        )
     }
 
     static func pronunciationHints(root: ComputedStyleNode, box: BlockBox, sourceText: String) -> [TTSPronunciationHint] {
@@ -166,11 +193,14 @@ extension DisplayList {
     ///   the end would read the next tile's first number twice. An item with no
     ///   text at the very end of a page therefore goes unread; it has nothing
     ///   to say.
-    /// - A picture's U+FFFC says nothing.
+    /// - A picture's U+FFFC says nothing, unless `alternatives` names its source:
+    ///   then it reads that text. A host passes the alternative texts of what it drew
+    ///   (`BrowserExternalRenderRequest.sourceKey` → `altText`), so a formula is read.
     ///
     /// For speech only. Offsets, search and listening (TTS) use the source
     /// text, which this leaves alone.
-    public func spokenText(pageText: String, pageRange: NSRange, paragraphRanges: [NSRange]) -> String {
+    public func spokenText(pageText: String, pageRange: NSRange, paragraphRanges: [NSRange],
+                           alternatives: [String: String] = [:]) -> String {
         let page = pageText as NSString
         func offset(_ location: Int) -> Int? {
             let offset = location - pageRange.location
@@ -190,12 +220,28 @@ extension DisplayList {
             while number.last?.isWhitespace == true { number.removeLast() }
             breaks[offset, default: []].append(number)
         }
+        // A named picture's text stands for its U+FFFC.
+        var spokenPictures: [Int: String] = [:]
+        if !alternatives.isEmpty {
+            for case .image(let image) in items where !image.isBackgroundPaint {
+                guard let alt = alternatives[image.source], !alt.isEmpty,
+                      let offset = offset(image.sourceRange.location),
+                      page.character(at: offset) == 0xFFFC else { continue }
+                spokenPictures[offset] = alt
+            }
+        }
         var spoken = ""
         var cursor = 0
-        for (offset, numbers) in breaks.sorted(by: { $0.key < $1.key }) {
+        for offset in Set(breaks.keys).union(spokenPictures.keys).sorted() where offset >= cursor {
             spoken += page.substring(with: NSRange(location: cursor, length: offset - cursor))
-            spoken += "\n" + numbers.map { "\($0) " }.joined(separator: "\n")
             cursor = offset
+            if let numbers = breaks[offset] {
+                spoken += "\n" + numbers.map { "\($0) " }.joined(separator: "\n")
+            }
+            if let alt = spokenPictures[offset] {
+                spoken += " \(alt) "
+                cursor = offset + 1
+            }
         }
         spoken += page.substring(from: cursor)
         return spoken.replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
