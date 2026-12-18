@@ -582,6 +582,10 @@ enum BlockLayout {
                                            viewportHeight: viewportHeight, viewportWidth: viewportWidth) {
             box.contentSize.height = max(box.contentSize.height, minimum - blockBoxExtras)
         }
+        if writingMode == .horizontal {
+            placeBottomPinned(in: box, rootFontSize: rootFontSize,
+                              viewportHeight: viewportHeight, viewportWidth: viewportWidth)
+        }
         box.frame = ParentLocalRect(rawValue: CGRect(
             x: box.frame.rawValue.minX,
             y: box.frame.rawValue.minY,
@@ -963,6 +967,26 @@ enum BlockLayout {
         child.frame = ParentLocalRect(rawValue: CGRect(origin: CGPoint(x: x, y: y), size: size))
     }
 
+    /// Places the absolutely positioned children of `box` pinned by `bottom` and not `top`,
+    /// once its height is known: the bottom of the margin box `bottom` above the bottom of
+    /// its padding box (CSS 2.1 §10.6.4). In vertical text, on the transposed axes, a box
+    /// pinned by its `left`. Measured, WKWebView iOS 27.2, the app's S038.
+    @inline(never)
+    private static func placeBottomPinned(in box: BlockBox, rootFontSize: CGFloat,
+                                          viewportHeight: CGFloat?, viewportWidth: CGFloat?) {
+        for child in box.children where child.isAbsolutelyPositioned && child.style.insetTop == nil {
+            guard let bottom = child.style.insetBottom,
+                  let used = CSSLengthResolver.resolve(
+                      bottom, emBase: child.style.fontSize, remBase: rootFontSize, percentBase: 0,
+                      viewportHeight: viewportHeight, viewportWidth: viewportWidth)
+            else { continue }
+            let frame = child.frame.rawValue
+            let y = box.contentSize.height + box.padding.bottom - used - child.margins.bottom - frame.height
+            child.logicalBlockOrigin = y
+            child.frame = ParentLocalRect(rawValue: CGRect(x: frame.minX, y: y, width: frame.width, height: frame.height))
+        }
+    }
+
     /// The most of the block axis a picture may take. A page's extent in paged layout. In
     /// continuous layout of vertical text, which scrolls sideways, the screen's: a column is as
     /// tall as the screen, so a portrait picture fitted only to the column came out wider than
@@ -1035,7 +1059,10 @@ enum BlockLayout {
         viewportWidth: CGFloat? = nil
     ) -> [InlineRun] {
         guard runs.contains(where: { run in
-            run.atomic != nil || run.ruby?.base.contains { $0.atomic != nil } == true
+            run.atomic != nil || run.ruby.map { unit in
+                unit.base.contains { $0.atomic != nil } || unit.annotation.hasPicture
+                    || unit.inner.contains { $0.annotation.hasPicture }
+            } == true
         }) else { return runs }
         let containerHeight = definiteContentHeight(
             of: percentageHeightBlock(containingBlock), rootFontSize: rootFontSize, textWritingMode: textWritingMode,
@@ -1075,15 +1102,26 @@ enum BlockLayout {
         }
         return runs.map { run in
             if var unit = run.ruby {
-                // A gaiji in a ruby's base is sized as any inline picture is.
+                // A gaiji in a ruby's base or a reading is sized as any inline picture is,
+                // its em the reading's in a reading.
                 var changed = false
-                unit.base = unit.base.map { piece in
-                    guard let atomic = piece.atomic, let used = sized(atomic, style: piece.style) else { return piece }
-                    changed = true
-                    var piece = piece
-                    piece.atomic = used
-                    return piece
+                for index in unit.base.indices {
+                    if let atomic = unit.base[index].atomic, let used = sized(atomic, style: unit.base[index].style) {
+                        unit.base[index].atomic = used
+                        changed = true
+                    }
                 }
+                func resolve(_ annotation: inout RubyAnnotation) {
+                    for index in annotation.pieces.indices {
+                        if let atomic = annotation.pieces[index].atomic,
+                           let used = sized(atomic, style: annotation.pieces[index].style) {
+                            annotation.pieces[index].atomic = used
+                            changed = true
+                        }
+                    }
+                }
+                resolve(&unit.annotation)
+                for index in unit.inner.indices { resolve(&unit.inner[index].annotation) }
                 guard changed else { return run }
                 var resolved = run
                 resolved.ruby = unit

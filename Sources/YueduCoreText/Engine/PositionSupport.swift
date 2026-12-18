@@ -9,7 +9,7 @@ import AppKit
 /// `position: relative` makes a box the containing block of its absolutely
 /// positioned children; its own offsets are not applied. `position: absolute`
 /// is laid out for the shape books build interface panels from: a label
-/// pinned inside the block that holds it, by `top` and `left` or `right`.
+/// pinned inside the block that holds it, by `top` or `bottom` and `left` or `right`.
 ///
 /// A positioned box is walked and painted where it stands in the document,
 /// like every box, so pages keep their text in reading order. One declared
@@ -20,14 +20,13 @@ import AppKit
 /// `accepts` turns away what that does not cover:
 /// - a box whose parent is not positioned (its containing block is further up),
 ///   or is not a block made of blocks (the box would sit among lines of text);
-/// - a box with no `top`, or neither `left` nor `right`: its place would be
-///   where the flow left it, which the engine does not track for it;
-/// - a percentage `top`, which needs the containing block's height.
+/// - a box with neither `top` nor `bottom`, or neither `left` nor `right`: its place
+///   would be where the flow left it, which the engine does not track for it;
+/// - a percentage `top` or `bottom`, which needs the containing block's height.
 ///
 /// In vertical text the box is judged on the canonical axes the layout runs on
-/// (`LogicalFlow.style`): its `right` is the canonical top and its `top` and `bottom`
-/// the canonical left and right, so a box pinned by `left` alone across the page is
-/// turned away as one pinned by `bottom` is in horizontal text.
+/// (`LogicalFlow.style`): its `right` and `left` are the canonical top and bottom, and
+/// its `top` and `bottom` the canonical left and right.
 ///
 /// `fixed` and `sticky` are turned away from the declaration itself
 /// (`BrowserLayoutCapabilityScanner`).
@@ -52,10 +51,11 @@ enum PositionSupport {
         guard element.style.display == .block,
               parent.style.display == .block,
               parent.style.position == .relative || parent.style.position == .absolute,
-              let top = style.insetTop,
+              let vertical = style.insetTop ?? style.insetBottom,
               style.insetLeft != nil || style.insetRight != nil
         else { return false }
-        if case .percent = top { return false }
+        // A percentage of the containing block's height, which layout knows only after.
+        if case .percent = vertical { return false }
         // The parent holds blocks only, so nothing of it is a line of text.
         return parent.children.allSatisfy { child in
             switch child {

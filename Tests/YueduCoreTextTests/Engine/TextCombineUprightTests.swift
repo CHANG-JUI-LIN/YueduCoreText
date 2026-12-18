@@ -123,12 +123,28 @@ struct TextCombineUprightTests {
         #expect(reading.rect.rawValue.minX >= cell.rect.rawValue.maxX - 0.5)
     }
 
-    @Test("A reading that combines, or a ruby element that hands it the value, is not laid out here; horizontal text ignores the property")
+    @Test("A 縦中横 cell in a reading is one cell of the reading's line, an em of its font, beside the base")
+    func cellInAReading() async throws {
+        let (list, source, supported) = try await layout("第<ruby>十二<rt><span class='tcy'>12</span></rt></ruby>巻")
+        #expect(supported)
+        // A reading holds no characters of the source.
+        #expect(source.contains("第十二巻"))
+        #expect(!source.contains("12"))
+        let items = texts(list)
+        let cell = try #require(items.first { $0.writingMode == .horizontal && $0.text == "12" })
+        let base = try #require(items.first { $0.writingMode == .verticalRTL && $0.text.contains("十二") })
+        // The reading's em, half the base's (the UA sheet's rt font-size: 50%).
+        #expect(abs(cell.rect.rawValue.height - Self.em / 2) < 0.01, "\(cell.rect.rawValue)")
+        // Over a vertical line is its right, the cell centred along the base.
+        #expect(cell.rect.rawValue.minX >= base.rect.rawValue.maxX - 0.5)
+        #expect(abs(cell.rect.rawValue.midY - base.rect.rawValue.midY) < 1)
+        #expect(cell.sourceRange == (source as NSString).range(of: "十二"))
+    }
+
+    @Test("A ruby element that combines, handing the value to base and reading, is not laid out here; horizontal text ignores the property")
     func outsideScope() async throws {
         let (_, _, rubySupported) = try await layout("<ruby class='tcy'>12<rt>じゅうに</rt></ruby>")
         #expect(!rubySupported)
-        let (_, _, readingSupported) = try await layout("第<ruby>十二<rt><span class='tcy'>12</span></rt></ruby>巻")
-        #expect(!readingSupported)
         let (list, _, supported) = try await layout("第<span class='tcy'>12</span>回", vertical: false)
         #expect(supported)
         #expect(texts(list).allSatisfy { $0.writingMode == .horizontal })

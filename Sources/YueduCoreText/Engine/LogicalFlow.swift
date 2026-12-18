@@ -232,15 +232,14 @@ enum LogicalFlow {
 /// a flex row runs down the column and a column from right to left, and a box is pinned by
 /// its `right` and its `top` or `bottom`.
 ///
-/// A gaiji picture or a 縦中横 cell in a ruby's base is set on the base's line
+/// A gaiji picture or a 縦中横 cell in a ruby's base or reading is set on that line
 /// (`HorizontalRubySupport`). Another picture in a ruby and vector SVG are still turned away.
 /// Consumers receive a fact, never an empty page.
 enum VerticalTextSupport {
     /// `mediaPrepared`: the tree layout meets, after the media pass, which has made every
     /// embedding element it can a picture; without it, the tree as written, which admission
     /// judges as layout will meet it.
-    /// `inAnnotation`: inside a ruby's `rt` or `rtc`, which hold text only.
-    static func accepts(_ node: ComputedStyleNode, inRuby: Bool = false, inAnnotation: Bool = false,
+    static func accepts(_ node: ComputedStyleNode, inRuby: Bool = false,
                         mediaPrepared: Bool = false) -> Bool {
         // An img is `inline-block` by the UA sheet, and laid out as a replaced element
         // whatever its display; only another element's inline-block is a block container.
@@ -257,25 +256,24 @@ enum VerticalTextSupport {
         // Before the pass, an embedding element that will be a picture is one already.
         let embedded = !mediaPrepared && displayed && (["video", "audio", "iframe", "embed", "canvas"].contains(node.tag)
             || (node.tag == "object" && EmbeddedContent.objectIsPicture(node)))
-        // A gaiji in a ruby's base is set upright on the base's line as any inline picture
-        // is (`HorizontalRubySupport.isBasePicture`).
-        let basePicture = inRuby && !inAnnotation && HorizontalRubySupport.isBasePicture(node)
-        if (node.tag == "svg" && !image) || unplayedVideo || ((image || embedded) && inRuby && !basePicture) {
+        // A gaiji in a ruby's base or reading is set upright on that line as any inline
+        // picture is (`HorizontalRubySupport.isBasePicture`).
+        let rubyPicture = inRuby && HorizontalRubySupport.isBasePicture(node)
+        if (node.tag == "svg" && !image) || unplayedVideo || ((image || embedded) && inRuby && !rubyPicture) {
             return false
         }
         let ruby = inRuby || ["ruby", "rb", "rt", "rtc", "rp"].contains(node.tag)
-        let annotation = inAnnotation || node.tag == "rt" || node.tag == "rtc"
         switch node.style.textCombineUpright {
         // The cascade ignores a value it does not know (`ComputedStylePropertyApplier`).
         case .none, .unsupported: break
-        // A combined run is one upright cell of plain text. In a ruby's base it is a cell of
-        // the base's line; a reading holds plain text only, and a ruby element that combines
-        // hands the value to its reading.
-        case .all, .digits: if annotation || node.tag == "ruby" { return false }
+        // A combined run is one upright cell of plain text, in a ruby's base or reading a cell
+        // of that line. A ruby element that combines hands the value to base and reading at
+        // once, which nothing has measured.
+        case .all, .digits: if node.tag == "ruby" { return false }
         }
         return node.children.allSatisfy {
             if case .element(let child) = $0 {
-                return accepts(child, inRuby: ruby, inAnnotation: annotation, mediaPrepared: mediaPrepared)
+                return accepts(child, inRuby: ruby, mediaPrepared: mediaPrepared)
             }
             return true
         }

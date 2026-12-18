@@ -1795,13 +1795,16 @@ struct PageWalker {
     ) -> Fragment {
         let ruby = step.ruby
         let baseBaseline = step.baseBaselineY + displacementY
-        var children: [Fragment] = zip(ruby.base.pieces, ruby.basePieceShifts).map { piece, shift in
+        /// A gaiji or a 縦中横 cell of a line of the ruby, starting `x` along the line whose
+        /// baseline is `baseline`; nil for a piece of text. Emphasis marks go on the base only.
+        func cell(_ piece: RubyLinePiece, of line: RubyLine, x: CGFloat, baseline: CGFloat,
+                  sourceRange: NSRange, linkTarget: String?, isBase: Bool) -> Fragment? {
             if let atomic = piece.atomic {
-                // A gaiji: drawn where its character stands on the base's line, as an inline
-                // picture is (`StepImage`), its bottom on the baseline or centred across it.
+                // Drawn where its character stands on the line, as an inline picture is
+                // (`StepImage`), its bottom on the baseline or centred across it.
                 let document = DocumentRect(rawValue: CGRect(
-                    x: step.originX + ruby.baseOffsetX + shift + piece.x,
-                    y: baseBaseline - (atomic.usedSize.height - atomic.descent),
+                    x: x,
+                    y: baseline - (atomic.usedSize.height - atomic.descent),
                     width: atomic.usedSize.width,
                     height: atomic.usedSize.height
                 ))
@@ -1809,9 +1812,9 @@ struct PageWalker {
                 var fragment = ImageFragment(
                     source: atomic.source,
                     image: atomic.image,
-                    sourceRange: piece.sourceRange,
+                    sourceRange: sourceRange,
                     nodeID: piece.nodeID,
-                    linkTarget: piece.linkTarget,
+                    linkTarget: linkTarget,
                     writingMode: step.writingMode,
                     rect: canvas,
                     documentRect: document,
@@ -1822,35 +1825,44 @@ struct PageWalker {
                 fragment.paintTransform = pageTransform(step.rotation, displacementY: displacementY, pageIndex: pageIndex)
                 return .image(fragment)
             }
-            if let combined = piece.combined {
-                // A 縦中横 cell: its place along the base's line and the line's centre line,
-                // which turning to the page makes one upright em square (`LogicalFlow`).
-                let document = DocumentRect(rawValue: CGRect(
-                    x: step.originX + ruby.baseOffsetX + shift + piece.x,
-                    y: baseBaseline - ruby.base.ascent,
-                    width: combined.em,
-                    height: ruby.base.ascent + ruby.base.descent
-                ))
-                let canvas = canvasRect(forDocument: document, pageIndex: pageIndex)
-                var fragment = TextFragment(
-                    sourceRange: piece.sourceRange,
-                    nodeID: piece.nodeID,
-                    linkTarget: piece.linkTarget,
-                    writingMode: step.writingMode,
-                    rect: canvas,
-                    documentRect: document,
-                    baselineY: canvas.minY + ruby.base.ascent,
-                    font: piece.font,
-                    color: piece.style.color ?? .black,
-                    ctLine: combined.line,
-                    sourceMapping: .linear(shapedRange: NSRange(
-                        location: 0, length: CTLineGetStringRange(combined.line).length)),
-                    renderedTextOverride: nil
-                )
-                fragment.isCombinedUpright = true
-                fragment.textEmphasis = step.textEmphasis
-                fragment.paintTransform = pageTransform(step.rotation, displacementY: displacementY, pageIndex: pageIndex)
-                return .text(fragment)
+            guard let combined = piece.combined else { return nil }
+            // Its place along the line and the line's centre line, which turning to the page
+            // makes one upright em square (`LogicalFlow`).
+            let document = DocumentRect(rawValue: CGRect(
+                x: x,
+                y: baseline - line.ascent,
+                width: combined.em,
+                height: line.ascent + line.descent
+            ))
+            let canvas = canvasRect(forDocument: document, pageIndex: pageIndex)
+            var fragment = TextFragment(
+                sourceRange: sourceRange,
+                nodeID: piece.nodeID,
+                linkTarget: linkTarget,
+                writingMode: step.writingMode,
+                rect: canvas,
+                documentRect: document,
+                baselineY: canvas.minY + line.ascent,
+                font: piece.font,
+                color: piece.style.color ?? .black,
+                ctLine: combined.line,
+                // A reading's cell has no characters of the source: it maps to the whole base,
+                // as the reading's text does, and says its own.
+                sourceMapping: isBase
+                    ? .linear(shapedRange: NSRange(location: 0, length: CTLineGetStringRange(combined.line).length))
+                    : .wholeRange,
+                renderedTextOverride: isBase ? nil : combined.unit.text
+            )
+            fragment.isCombinedUpright = true
+            if isBase { fragment.textEmphasis = step.textEmphasis }
+            fragment.paintTransform = pageTransform(step.rotation, displacementY: displacementY, pageIndex: pageIndex)
+            return .text(fragment)
+        }
+        var children: [Fragment] = zip(ruby.base.pieces, ruby.basePieceShifts).map { piece, shift in
+            if let cell = cell(piece, of: ruby.base, x: step.originX + ruby.baseOffsetX + shift + piece.x,
+                               baseline: baseBaseline, sourceRange: piece.sourceRange, linkTarget: piece.linkTarget,
+                               isBase: true) {
+                return cell
             }
             let document = DocumentRect(rawValue: CGRect(
                 x: step.originX + ruby.baseOffsetX + shift + piece.x,
@@ -1883,6 +1895,11 @@ struct PageWalker {
         for (annotation, offsetX, baselineOffset) in annotations {
             let annotationBaseline = baseBaseline + baselineOffset
             children.append(contentsOf: annotation.pieces.map { piece in
+                if let cell = cell(piece, of: annotation, x: step.originX + offsetX + piece.x,
+                                   baseline: annotationBaseline, sourceRange: ruby.unit.sourceRange,
+                                   linkTarget: piece.linkTarget ?? ruby.unit.linkTarget, isBase: false) {
+                    return cell
+                }
                 let document = DocumentRect(rawValue: CGRect(
                     x: step.originX + offsetX + piece.x,
                     y: annotationBaseline - annotation.ascent,

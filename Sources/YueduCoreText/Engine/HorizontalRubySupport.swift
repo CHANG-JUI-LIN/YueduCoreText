@@ -45,6 +45,9 @@ struct HorizontalRubyStructure {
     /// (`HorizontalRubySupport.innerRuby`), beside text or inside inline elements.
     let baseChildren: [StyleTreeChild]
     let annotation: ComputedStyleNode
+    /// On the last pair: what follows its `rt`, set on the line after the ruby as base text
+    /// with no reading over it (`HorizontalRubySupport.structures`).
+    var trailing: [StyleTreeChild] = []
 }
 
 struct HorizontalRubyValidation {
@@ -100,10 +103,12 @@ enum HorizontalRubySupport {
     /// Group and paired ruby use the same atomic unit in either writing mode.
     /// Each direct rt consumes the preceding base; rb is an optional wrapper. A ruby whose base
     /// holds rubies is one unit with an annotation over each inner ruby and its own over the whole
-    /// base (`nestedStructure`). WebKit lays out no `rtc` (iOS 27.2: its text sits on the line, as
-    /// base text), so neither does this.
+    /// base (`nestedStructure`). Content after the last `rt` is base text with no reading, set
+    /// on the line after the ruby; WebKit lays out no `rtc`, and an `rtc` there is that text
+    /// (measured, WKWebView iOS 27.2, the app's S037 and S037a: `漢字<rt>かんじ</rt><rtc>カンジ</rtc>`
+    /// sets カンジ after 漢字 at the base's size). An `rtc` anywhere else is still turned away.
     static func structures(for node: ComputedStyleNode) -> [HorizontalRubyStructure]? {
-        guard isSupportedRuby(node), !containsTag(node, names: ["rtc"], excludingRoot: true) else { return nil }
+        guard isSupportedRuby(node) else { return nil }
         if let nested = nestedStructure(for: node) { return [nested] }
         guard !containsTag(node, names: ["ruby"], excludingRoot: true) else { return nil }
         var pending: [StyleTreeChild] = []
@@ -120,8 +125,23 @@ enum HorizontalRubySupport {
                 pending.append(child)
             }
         }
-        guard !pairs.isEmpty, !containsVisibleBase(pending) else { return nil }
+        guard !pairs.isEmpty else { return nil }
+        if containsVisibleBase(pending) {
+            guard supportedTrailing(pending) else { return nil }
+            pairs[pairs.count - 1].trailing = pending
+        }
         return pairs
+    }
+
+    /// Text, inline elements, pictures and `rtc` elements holding those, after a ruby's last `rt`.
+    private static func supportedTrailing(_ children: [StyleTreeChild]) -> Bool {
+        children.allSatisfy { child in
+            guard case .element(let element) = child, element.tag == "rtc" else {
+                return supportedInlineBase([child], allowsPictures: true)
+            }
+            return element.style.display == .inline && !element.style.isFloated
+                && supportedInlineBase(element.children, allowsPictures: true)
+        }
     }
 
     /// `<ruby><ruby>base<rt>inner</rt></ruby><rt>outer</rt></ruby>`, and a ruby whose base holds
@@ -130,6 +150,7 @@ enum HorizontalRubySupport {
     /// outer one over the whole base, beyond the inner ones on a side they share (measured, WKWebView
     /// iOS 27.2, the app's S001m and S001n fixtures; iOS 26.5, S001o and S001p).
     private static func nestedStructure(for node: ComputedStyleNode) -> HorizontalRubyStructure? {
+        guard !containsTag(node, names: ["rtc"], excludingRoot: true) else { return nil }
         let children = node.children.filter { $0.elementNode?.tag != "rp" }
         guard let rt = children.last?.elementNode, rt.tag == "rt", isSupportedAnnotation(rt) else { return nil }
         let base = Array(children.dropLast())
@@ -167,7 +188,7 @@ enum HorizontalRubySupport {
 
     private static func isSupportedAnnotation(_ rt: ComputedStyleNode) -> Bool {
         rt.style.display == .inline && !rt.style.isFloated && rt.style.rubyPosition.isSupported
-            && containsVisibleBase(rt.children) && supportedInlineBase(rt.children)
+            && containsVisibleBase(rt.children) && supportedInlineBase(rt.children, allowsPictures: true)
     }
 
     private static func walk(
@@ -206,9 +227,10 @@ enum HorizontalRubySupport {
         }
     }
 
-    /// An `img` in a ruby's base, set on the base's line as an inline picture: the gaiji
-    /// Japanese books draw characters no font has with, a reading over it (measured, WKWebView
-    /// iOS 27.2, the app's fixtures S037 and S037a). Not floated nor positioned, and shown:
+    /// An `img` in a ruby's base or reading, set on that line as an inline picture: the gaiji
+    /// Japanese books draw characters no font has with (measured, WKWebView iOS 27.2, the app's
+    /// fixtures S037 and S037a; in a reading, sized by the reading's font). Not floated nor
+    /// positioned, and shown:
     /// the UA sheet makes it `inline-block`, which is the replaced element it is.
     static func isBasePicture(_ element: ComputedStyleNode) -> Bool {
         element.tag == "img" && !element.style.isHidden && !element.style.isFloated
@@ -216,7 +238,7 @@ enum HorizontalRubySupport {
             && (element.style.display == .inline || element.style.display == .inlineBlock)
     }
 
-    /// `allowsPictures`: a base's pictures (`isBasePicture`); an annotation holds text only.
+    /// `allowsPictures`: a base's or a reading's pictures (`isBasePicture`).
     private static func supportedInlineBase(_ children: [StyleTreeChild], allowsPictures: Bool = false) -> Bool {
         children.allSatisfy { child in
             switch child {
@@ -275,20 +297,28 @@ struct RubyAnnotationPiece {
     let style: ComputedStyle
     let nodeID: Int
     let linkTarget: String?
+    /// A gaiji in the reading: `text` is U+FFFC. A reading has no characters of the source.
+    var atomic: AtomicInline? = nil
+    /// Authored 縦中横 in a vertical reading: one upright cell; `text` is U+FFFC.
+    var combined: CombinedUprightUnit? = nil
 }
 
 struct RubyAnnotation {
-    let pieces: [RubyAnnotationPiece]
+    var pieces: [RubyAnnotationPiece]
 
+    /// The reading as text: a 縦中横 cell's characters, a picture's U+FFFC.
     var text: String {
-        pieces.map(\.text).joined()
+        pieces.map { $0.combined?.text ?? $0.text }.joined()
     }
+
+    /// Whether a picture stands for some of the reading, which text cannot then say.
+    var hasPicture: Bool { pieces.contains { $0.atomic != nil } }
 }
 
 /// A ruby inside another's base: the base pieces it covers, and its annotation and side.
 struct RubyInnerAnnotation {
     let pieces: Range<Int>
-    let annotation: RubyAnnotation
+    var annotation: RubyAnnotation
     let position: RubyPosition
 }
 
@@ -298,7 +328,7 @@ struct RubyInnerAnnotation {
 struct RubyInlineUnit {
     var base: [RubyInlinePiece]
     /// The ruby's own annotation, over the whole base.
-    let annotation: RubyAnnotation
+    var annotation: RubyAnnotation
     let sourceRange: NSRange
     let nodeID: Int
     let linkTarget: String?

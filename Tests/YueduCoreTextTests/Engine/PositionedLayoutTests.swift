@@ -5,7 +5,7 @@ import UIKit
 
 @testable import YueduCoreText
 
-/// `position: absolute` inside a positioned block: a label pinned by `top`
+/// `position: absolute` inside a positioned block: a label pinned by `top` or `bottom`
 /// and `left` or `right`. Any absolutely positioned box used to send its
 /// chapter to the host's fallback. The panel below is a book's own (a row of
 /// a character sheet: name, bar, score), and the numbers are WebKit's for it
@@ -133,6 +133,34 @@ struct PositionedLayoutTests {
         #expect(abs(texts[1].maxX - 393) < 0.5 && abs(texts[1].minY - 5) < 0.5, "\(texts)")
     }
 
+    /// Pinned by `bottom`, the box is placed once its containing block's height is known; in
+    /// vertical text a box pinned by `left` is, on the canonical axes.
+    @Test func aBoxPinnedByBottom() async throws {
+        let body = "<div class=\"panel\"><p>文字</p><p>文字</p><div class=\"pin\">甲</div></div>"
+        let css = "body { margin: 0; line-height: 1; font-size: 20px; } p { margin: 0; }"
+            + " .panel { position: relative; padding: 20px; } .pin { position: absolute; bottom: 5px; right: 7px; }"
+        let pages = try await layout(body, css: css)
+        let texts = BrowserLayoutTestSupport.allTextFragments(pages).map(\.rect.rawValue)
+        #expect(texts.count == 3, "\(texts)")
+        guard texts.count == 3 else { return }
+        // The panel's padding box is 20 + 40 + 20 tall: the box's bottom 5 above it.
+        #expect(abs(texts[2].maxY - 75) < 0.5, "\(texts)")
+
+        var config = BrowserLayoutConfig(renderWidth: 400, renderHeight: 800, rootFontSize: 20,
+                                         fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = .verticalRTL
+        let doc = BrowserLayoutDocument(
+            html: "<html><body>\(body)</body></html>",
+            cssTexts: [css.replacingOccurrences(of: "bottom: 5px; right: 7px", with: "top: 7px; left: 5px")],
+            config: config)
+        let vertical = BrowserLayoutTestSupport.allTextFragments(
+            try await doc.renderPages(containerSize: CGSize(width: 400, height: 800))).map(\.rect.rawValue)
+        #expect(vertical.count == 3, "\(vertical)")
+        guard vertical.count == 3 else { return }
+        // The panel spans 400 − (20 + 40 + 20) = 320 to 400 across the page: the box's left 5 in.
+        #expect(abs(vertical[2].minX - 325) < 0.5 && abs(vertical[2].minY - 7) < 0.5, "\(vertical)")
+    }
+
     @Test func admissionFollowsWhatIsLaidOut() {
         let item = "<div class=\"item\"><div class=\"name\">a</div><div class=\"bar\"></div></div>"
         #expect(scan(item, css: css).supported)
@@ -142,13 +170,17 @@ struct PositionedLayoutTests {
         #expect(!scan(item, css: css + ".name { top: auto; }").supported)
         #expect(!scan(item, css: css + ".name { left: auto; }").supported)
         #expect(!scan(item, css: css + ".name { top: 10%; }").supported)
+        #expect(!scan(item, css: css + ".name { top: auto; bottom: 10%; }").supported)
+        #expect(scan(item, css: css + ".name { top: auto; bottom: 4px; }").supported)
         // Among lines of text.
         #expect(!scan("<div class=\"item\">text<div class=\"name\">a</div></div>", css: css).supported)
         #expect(!scan(item, css: css + ".name { position: fixed; }").supported)
-        // In vertical text `left` is across the page, a canonical bottom: pinned by it the box
-        // is turned away; by `right` (the canonical top) and `top` it is laid out.
-        #expect(!scan(item, css: css, writingMode: .verticalRTL).supported)
+        // In vertical text `left` and `right` are across the page, the canonical bottom and
+        // top, and `top` and `bottom` the canonical left and right.
+        #expect(scan(item, css: css, writingMode: .verticalRTL).supported)
         #expect(scan(item, css: css + ".name { left: auto; right: 5px; }", writingMode: .verticalRTL).supported)
+        #expect(!scan(item, css: css + ".name { left: 10%; }", writingMode: .verticalRTL).supported)
+        #expect(!scan(item, css: css + ".name { top: auto; }", writingMode: .verticalRTL).supported)
         // Hidden, it is not laid out at all.
         #expect(scan(item, css: css + ".item { position: static; } .name { display: none; }").supported)
     }

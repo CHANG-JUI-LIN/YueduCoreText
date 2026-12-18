@@ -535,17 +535,28 @@ enum BoxTreeBuilder {
             if var unit = run.ruby {
                 // The room the line gives it: its base or its annotation, whichever is longer.
                 // On the line it is a box between the text either side, which is not kerned
-                // across it. A gaiji in its base takes the width its style gives it.
-                unit.base = unit.base.map { piece in
-                    guard let atomic = piece.atomic else { return piece }
-                    var piece = piece
-                    piece.atomic = AtomicInline(
+                // across it. A gaiji in its base or a reading takes the width its style gives it.
+                func preferred(_ atomic: AtomicInline, _ style: ComputedStyle) -> AtomicInline {
+                    AtomicInline(
                         source: atomic.source, image: atomic.image,
-                        usedSize: CGSize(width: preferredWidth(of: atomic, style: piece.style, config: config),
+                        usedSize: CGSize(width: preferredWidth(of: atomic, style: style, config: config),
                                          height: atomic.usedSize.height),
                         nodeID: atomic.nodeID, linkTarget: atomic.linkTarget, descent: atomic.descent)
-                    return piece
                 }
+                for index in unit.base.indices {
+                    if let atomic = unit.base[index].atomic {
+                        unit.base[index].atomic = preferred(atomic, unit.base[index].style)
+                    }
+                }
+                func prefer(_ annotation: inout RubyAnnotation) {
+                    for index in annotation.pieces.indices {
+                        if let atomic = annotation.pieces[index].atomic {
+                            annotation.pieces[index].atomic = preferred(atomic, annotation.pieces[index].style)
+                        }
+                    }
+                }
+                prefer(&unit.annotation)
+                for index in unit.inner.indices { prefer(&unit.inner[index].annotation) }
                 segment.append(InlineLayout.placeholder(width: RubyInlineLayout.measure(
                     unit: unit, fontResolver: config.fontResolver, writingMode: config.writingMode,
                     cjkTypographyStyle: config.cjkTypographyStyle).advance))
@@ -1500,7 +1511,9 @@ enum BoxTreeBuilder {
             collectRubyAnnotation(
                 structure.annotation.children,
                 inheritedNode: structure.annotation,
-                pieces: &annotationPieces
+                pieces: &annotationPieces,
+                combinesUpright: combinesUpright,
+                imageLoader: imageLoader
             )
             annotationPieces = trimRubyAnnotationEdges(annotationPieces)
             let range = NSRange(
@@ -1527,6 +1540,16 @@ enum BoxTreeBuilder {
                 linkTarget: node.linkTarget,
                 ruby: unit
             ))
+        }
+        // What follows the last reading (an `rtc`'s text among it) runs on the line as base
+        // text with no reading (`HorizontalRubySupport.structures`).
+        if let trailing = structures.last?.trailing, !trailing.isEmpty {
+            var unused: [RubyInnerAnnotation] = []
+            collectRubyBase(
+                trailing, inheritedNode: node, runs: &runs, inner: &unused,
+                sourceText: &sourceText, anchors: &anchors, anchorStack: &anchorStack,
+                combinesUpright: combinesUpright, imageLoader: imageLoader
+            )
         }
     }
 
@@ -1583,7 +1606,8 @@ enum BoxTreeBuilder {
                 )
                 if let structure, runs.count > start {
                     var pieces: [RubyAnnotationPiece] = []
-                    collectRubyAnnotation(structure.annotation.children, inheritedNode: structure.annotation, pieces: &pieces)
+                    collectRubyAnnotation(structure.annotation.children, inheritedNode: structure.annotation,
+                                          pieces: &pieces, combinesUpright: combinesUpright, imageLoader: imageLoader)
                     inner.append(RubyInnerAnnotation(
                         pieces: start..<runs.count,
                         annotation: RubyAnnotation(pieces: trimRubyAnnotationEdges(pieces)),
@@ -1593,31 +1617,50 @@ enum BoxTreeBuilder {
         }
     }
 
+    /// A reading's text, its gaiji and, in vertical text, its authored 縦中横 cells (measured,
+    /// WKWebView iOS 27.2, the app's S037a: 12 combined over 十二, a gaiji after か sized by
+    /// the reading's font). None of it is in the chapter's source.
     private static func collectRubyAnnotation(
         _ children: [StyleTreeChild],
         inheritedNode: ComputedStyleNode,
-        pieces: inout [RubyAnnotationPiece]
+        pieces: inout [RubyAnnotationPiece],
+        combinesUpright: Bool,
+        imageLoader: (String) -> PlatformImage?
     ) {
+        let style = inheritedNode.style
         for child in children {
             switch child {
             case .text(let raw):
-                let text = InlineLayout.collapseText(
-                    raw,
-                    mode: inheritedNode.style.whiteSpace
-                )
+                let text = InlineLayout.collapseText(raw, mode: style.whiteSpace)
                 guard !text.isEmpty else { continue }
-                pieces.append(RubyAnnotationPiece(
-                    text: text,
-                    style: inheritedNode.style,
-                    nodeID: inheritedNode.nodeID,
-                    linkTarget: inheritedNode.linkTarget
-                ))
+                let segments = combinesUpright && !text.allSatisfy(\.isWhitespace)
+                    ? style.textCombineUpright.segments(of: text) : [(text: text, combined: false)]
+                for segment in segments {
+                    var piece = RubyAnnotationPiece(
+                        text: segment.combined ? "\u{FFFC}" : segment.text, style: style,
+                        nodeID: inheritedNode.nodeID, linkTarget: inheritedNode.linkTarget)
+                    if segment.combined {
+                        piece.combined = CombinedUprightUnit(
+                            text: segment.text, style: style, sourceRange: NSRange(location: 0, length: 0),
+                            nodeID: inheritedNode.nodeID, linkTarget: inheritedNode.linkTarget)
+                    }
+                    pieces.append(piece)
+                }
             case .element(let element):
-                collectRubyAnnotation(
-                    element.children,
-                    inheritedNode: element,
-                    pieces: &pieces
-                )
+                guard element.tag != "rp" else { continue }
+                if HorizontalRubySupport.isBasePicture(element) {
+                    // A picture that does not load leaves nothing in the reading.
+                    let src = element.semanticElement?.attribute("src") ?? ""
+                    guard let image = imageLoader(src), image.size.width > 0, image.size.height > 0 else { continue }
+                    var piece = RubyAnnotationPiece(text: "\u{FFFC}", style: element.style,
+                                                    nodeID: element.nodeID, linkTarget: element.linkTarget)
+                    piece.atomic = AtomicInline(source: src, image: image, usedSize: image.size,
+                                                nodeID: element.nodeID, linkTarget: element.linkTarget)
+                    pieces.append(piece)
+                    continue
+                }
+                collectRubyAnnotation(element.children, inheritedNode: element, pieces: &pieces,
+                                      combinesUpright: combinesUpright, imageLoader: imageLoader)
             }
         }
     }

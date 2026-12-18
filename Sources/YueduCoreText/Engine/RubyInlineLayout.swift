@@ -116,7 +116,8 @@ enum RubyInlineLayout {
             shape(
                 annotation.pieces.map {
                     InputPiece(text: $0.text, style: $0.style, sourceRange: unit.sourceRange,
-                               nodeID: $0.nodeID, linkTarget: $0.linkTarget ?? unit.linkTarget)
+                               nodeID: $0.nodeID, linkTarget: $0.linkTarget ?? unit.linkTarget,
+                               atomic: $0.atomic, combined: $0.combined)
                 },
                 fontResolver: fontResolver, fonts: fonts, writingMode: writingMode,
                 cjkTypographyStyle: cjkTypographyStyle

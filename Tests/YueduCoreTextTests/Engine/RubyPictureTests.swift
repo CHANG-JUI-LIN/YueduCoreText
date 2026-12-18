@@ -2,10 +2,11 @@ import Testing
 import UIKit
 @testable import YueduCoreText
 
-/// A gaiji picture in a ruby's base: Japanese books draw characters no font has as small
-/// pictures and set a reading over them (the app's fixtures S037 and S037a). The picture is
-/// drawn on the base's line at its own used size, the reading over it, and it keeps its one
-/// character of the source text, as every picture does.
+/// A gaiji picture in a ruby's base or reading: Japanese books draw characters no font has as
+/// small pictures (the app's fixtures S037 and S037a). In the base the picture is drawn on the
+/// base's line at its own used size, the reading over it, and it keeps its one character of the
+/// source text, as every picture does; in a reading it is sized by the reading's font and has
+/// none. What follows a ruby's last reading, an `rtc` among it, is base text on the line.
 struct RubyPictureTests {
     private static let gaiji: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
         UIColor.black.setFill()
@@ -41,15 +42,74 @@ struct RubyPictureTests {
         }
     }
 
-    @Test func aPictureInAReadingIsRejected() throws {
+    @Test func aPictureInAReadingAndTextAfterTheLastReadingAreAccepted() throws {
         for body in [
             "<p><ruby>漢<rt><img class='gaiji' src='gaiji.png'/></rt></ruby></p>",
+            "<p><ruby>漢字<rt>か<img class='gaiji' src='gaiji.png'/></rt></ruby></p>",
+            "<p><ruby>漢字<rt>かんじ</rt><rtc>カンジ</rtc></ruby></p>",
+            "<p><ruby>漢字<rt>かんじ</rt>カンジ</ruby></p>",
+        ] {
+            #expect(HorizontalRubySupport.validate(try tree(body)).isSupported, "\(body)")
+            #expect(VerticalTextSupport.accepts(try tree(body, writingMode: .verticalRTL)), "\(body)")
+        }
+    }
+
+    @Test func otherPicturesAndAnRtcBeforeAReadingAreRejected() throws {
+        for body in [
+            "<p><ruby>漢<rt>かん</rt><rtc>カン</rtc>字<rt>じ</rt></ruby></p>",
+            "<p><ruby><ruby>漢<rt>かん</rt></ruby><rtc>カン</rtc><rt>かんじ</rt></ruby></p>",
             "<p><ruby><img style='float:left' src='gaiji.png'/><rt>かん</rt></ruby></p>",
             "<p><ruby><svg width='10' height='10'><rect width='10' height='10'/></svg><rt>かん</rt></ruby></p>",
         ] {
             #expect(!HorizontalRubySupport.validate(try tree(body)).isSupported, "\(body)")
-            #expect(!VerticalTextSupport.accepts(try tree(body, writingMode: .verticalRTL)), "\(body)")
         }
+        // A vector picture is turned away in vertical text wherever it is.
+        #expect(!VerticalTextSupport.accepts(try tree(
+            "<p><ruby><svg width='10' height='10'><rect width='10' height='10'/></svg><rt>かん</rt></ruby></p>",
+            writingMode: .verticalRTL)))
+    }
+
+    @Test func aGaijiInAReadingIsSizedByTheReadingsFontAndHasNoSource() async throws {
+        let result = try await layout("<p>前<ruby>漢字<rt>か<img class='gaiji' src='gaiji.png'/></rt></ruby>後</p>")
+        let source = result.doc.lastSourceText as NSString
+        #expect(source.range(of: "前漢字後").location != NSNotFound)
+        let picture = try #require(BrowserLayoutTestSupport.allImageFragments(result.pages).first)
+        // 1em of the reading's 8.5px.
+        #expect(abs(picture.rect.rawValue.width - 8.5) < 0.01, "\(picture.rect.rawValue)")
+        #expect(abs(picture.rect.rawValue.height - 8.5) < 0.01)
+        #expect(picture.sourceRange == source.range(of: "漢字"))
+        let base = try #require(BrowserLayoutTestSupport.fragment("漢字", in: result))
+        let ka = try #require(BrowserLayoutTestSupport.allTextFragments(result.pages).first { $0.renderedTextOverride == "か" })
+        // Over the base, after か on the reading's line, its bottom on that line's baseline.
+        #expect(picture.rect.rawValue.maxY <= base.rect.rawValue.minY + 0.5)
+        #expect(picture.rect.rawValue.minX >= ka.rect.rawValue.maxX - 0.5)
+        #expect(abs(picture.rect.rawValue.maxY - ka.baselineY) < 0.5)
+    }
+
+    @Test func aReadingAPictureStandsInForIsNoPronunciationHint() throws {
+        let config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 3000, rootFontSize: 17, fontFamilies: [],
+                                         textColor: .black, backgroundColor: .white)
+        let html = "<html lang='ja'><body><p>前<ruby>漢字<rt>か<img class='gaiji' src='gaiji.png'/></rt></ruby>"
+            + "後<ruby>仮名<rt>かな</rt></ruby></p></body></html>"
+        let layout = try HTMLLayoutDocument(html: html, css: [Self.css], configuration: config,
+                                            images: ["gaiji.png": Self.gaiji]).prepareContinuous()
+        #expect(layout.pronunciationHints.map(\.reading) == ["かな"])
+    }
+
+    @Test func anRtcAfterTheLastReadingIsBaseTextOnTheLine() async throws {
+        let result = try await layout("<p>甲<ruby>漢字<rt>かんじ</rt><rtc>カンジ</rtc></ruby>乙</p>")
+        let source = result.doc.lastSourceText as NSString
+        #expect(source.range(of: "甲漢字カンジ乙").location != NSNotFound)
+        let base = try #require(BrowserLayoutTestSupport.fragment("漢字", in: result))
+        let rtc = try #require(BrowserLayoutTestSupport.allTextFragments(result.pages).first {
+            source.substring(with: $0.sourceRange).contains("カンジ") && $0.renderedTextOverride == nil
+        })
+        let reading = try #require(BrowserLayoutTestSupport.allTextFragments(result.pages).first { $0.renderedTextOverride == "かんじ" })
+        // At the base's size, on its baseline, after it; the reading over 漢字 alone.
+        #expect(abs(rtc.baselineY - base.baselineY) < 0.5)
+        #expect(rtc.rect.rawValue.minX >= base.rect.rawValue.maxX - 0.5)
+        #expect(abs(rtc.font.pointSize - base.font.pointSize) < 0.01)
+        #expect(abs(reading.rect.rawValue.midX - base.rect.rawValue.midX) < 1)
     }
 
     @Test func aGaijiBaseIsDrawnAsAPictureUnderItsReading() async throws {

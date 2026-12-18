@@ -72,6 +72,12 @@ final class BrowserViewportLayoutState {
                     result.insert(ObjectIdentifier(ruby.base.line))
                     result.insert(ObjectIdentifier(ruby.annotation.line))
                     for inner in ruby.inner { result.insert(ObjectIdentifier(inner.line.line)) }
+                    // A 縦中横 cell in the base or a reading draws its own line.
+                    for line in [ruby.base, ruby.annotation] + ruby.inner.map(\.line) {
+                        for piece in line.pieces {
+                            if let combined = piece.combined { result.insert(ObjectIdentifier(combined.line)) }
+                        }
+                    }
                 }
                 if let combined = run.combined { result.insert(ObjectIdentifier(combined.line)) }
                 if let unit = run.inlineBlock { insertAll(unit) }
