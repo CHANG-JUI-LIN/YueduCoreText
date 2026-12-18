@@ -215,12 +215,11 @@ enum BrowserChapterAdmission {
                       externalRequests: [Int: BrowserExternalRenderRequest] = [:],
                       mediaKinds: Set<EPUBMediaKind> = [.video]) -> BrowserLayoutCapabilityResult {
         func declaration(key: String, value: String) -> UnsupportedFeature? {
-            // In a vertical chapter `writing-mode` is judged once, by what the
-            // cascade leaves each element with (`hasHorizontalElement` below),
-            // not by every declaration that matched: one that is overridden
-            // changes nothing. A value the cascade cannot read still rejects.
-            if writingMode == .verticalRTL, PrincipalWritingMode.keys.contains(key.lowercased()),
-               PrincipalWritingMode.understands(value) {
+            // `writing-mode` is judged once, by what the cascade leaves each element
+            // with (`hasElement(otherThan:)` below), not by every declaration: one that
+            // is overridden, or that no element matches, changes nothing. A value the
+            // cascade cannot read still rejects.
+            if PrincipalWritingMode.keys.contains(key.lowercased()), PrincipalWritingMode.understands(value) {
                 return nil
             }
             return BrowserLayoutCapabilityScanner.declaration(key: key, value: value, writingMode: writingMode)
@@ -295,7 +294,7 @@ enum BrowserChapterAdmission {
             }
         }
 
-        if writingMode == .verticalRTL, PrincipalWritingMode.hasHorizontalElement(in: doc, rules: rules) {
+        if PrincipalWritingMode.hasElement(otherThan: writingMode, in: doc, rules: rules) {
             reasons.append(.verticalWritingMode)
         }
 

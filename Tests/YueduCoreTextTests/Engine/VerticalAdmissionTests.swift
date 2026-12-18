@@ -41,6 +41,21 @@ struct VerticalAdmissionTests {
         #expect(Self.scan(html).unsupportedFeatures == [.verticalWritingMode])
     }
 
+    /// A horizontal chapter is judged the same way: a vertical declaration that loses the
+    /// cascade changes nothing; a vertical block still sends the chapter back.
+    @Test func aHorizontalChapterIsJudgedByWhatTheCascadeLeaves() {
+        func horizontal(_ html: String) -> BrowserLayoutCapabilityResult {
+            BrowserLayoutCapabilityScanner.scan(html: html, cssTexts: [Self.template], writingMode: .horizontal)
+        }
+        let overridden = "<html class=\"hltr\"><head></head><body><p class=\"vrtl\" style=\"writing-mode: horizontal-tb\">横。</p></body></html>"
+        #expect(horizontal(overridden).supported, "\(horizontal(overridden).unsupportedFeatures)")
+        let block = "<html class=\"hltr\"><head></head><body><p>横。</p><div class=\"vrtl\"><p>縦。</p></div></body></html>"
+        #expect(horizontal(block).unsupportedFeatures == [.verticalWritingMode])
+        // A document that says vertical, laid out horizontally by the host.
+        #expect(horizontal("<html class=\"vrtl\"><head></head><body><p>縦。</p></body></html>")
+            .unsupportedFeatures == [.verticalWritingMode])
+    }
+
     @Test func aModeTheEngineDoesNotLayOutFallsBack() {
         let html = "<html class=\"vrtl\"><head></head><body><div class=\"vltr\"><p>左から右へ。</p></div></body></html>"
         #expect(Self.scan(html).unsupportedFeatures == [.verticalWritingMode])
