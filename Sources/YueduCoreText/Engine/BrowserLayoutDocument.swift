@@ -179,27 +179,33 @@ final class BrowserLayoutDocument {
             throw BrowserLayoutError.unsupportedTextIndentSubset
         }
 
+        let contentWidth = max(1, containerSize.width - config.contentInsets.left - config.contentInsets.right)
+        let contentHeight = max(1, containerSize.height - config.contentInsets.top - config.contentInsets.bottom)
+        // Viewport units resolve against the laid-out coordinate system, which vertical layout
+        // transposes (`LogicalFlow.style` swaps the units with the axes) — same base as
+        // `containerWidth` below.
+        let viewportWidth = config.writingMode == .horizontal ? contentWidth : contentHeight
+        let viewportHeight = fragmentHeight ?? (config.writingMode == .horizontal ? contentHeight : contentWidth)
         var sourceText = SourceTextBuilder()
         var anchors: [String: Int] = [:]
+        var buildConfig = config
+        buildConfig.layoutViewport = CGSize(width: viewportWidth, height: viewportHeight)
         let rootBox = metrics.time("boxTree") {
             BoxTreeBuilder.buildBlock(
-                for: rootNode, config: config,
+                for: rootNode, config: buildConfig,
                 sourceText: &sourceText, anchors: &anchors,
+                // Across the column in vertical text, on the axes layout runs on.
+                containerWidth: config.writingMode == .horizontal ? nil : viewportWidth,
                 imageLoader: { semanticMedia.images[$0] ?? self.imageLoader($0) }
             )
         }
         RootElementBox.attach(frontendResult.rootElementStyle, to: rootBox, mode: config.writingMode)
-        let contentWidth = max(1, containerSize.width - config.contentInsets.left - config.contentInsets.right)
-        let contentHeight = max(1, containerSize.height - config.contentInsets.top - config.contentInsets.bottom)
-        // Viewport units resolve against the laid-out coordinate system, which
-        // vertical layout transposes — same base as `containerWidth` below.
-        let viewportWidth = config.writingMode == .horizontal ? contentWidth : contentHeight
-        let viewportHeight = fragmentHeight ?? (config.writingMode == .horizontal ? contentHeight : contentWidth)
         metrics.time("layout") {
             if performLayout { _ = BlockLayout.layOut(
                 root: rootBox,
                 containerWidth: RootElementBox.contentWidth(for: rootBox, pageWidth: viewportWidth,
-                                                            rootFontSize: config.rootFontSize),
+                                                            rootFontSize: config.rootFontSize,
+                                                            viewportHeight: viewportHeight),
                 rootFontSize: config.rootFontSize,
                 writingMode: .horizontal,
                 textWritingMode: config.writingMode,
@@ -210,7 +216,8 @@ final class BrowserLayoutDocument {
                 viewportHeight: viewportHeight,
                 viewportWidth: viewportWidth
             )
-            RootElementBox.addInsets(to: rootBox, pageWidth: viewportWidth, rootFontSize: config.rootFontSize) }
+            RootElementBox.addInsets(to: rootBox, pageWidth: viewportWidth, rootFontSize: config.rootFontSize,
+                                     viewportHeight: viewportHeight) }
         }
         if let report = config.onDiagnostic {
             func trace(_ box: BlockBox) {

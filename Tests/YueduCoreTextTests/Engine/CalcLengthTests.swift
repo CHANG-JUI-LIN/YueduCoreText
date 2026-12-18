@@ -77,7 +77,7 @@ struct CalcLengthTests {
         #expect(scan(".a { height: calc(100% - 10px) }") == [.calcOrModernFunctions])
         #expect(scan(".a { margin: 0 calc(10% + 2px) }") == [.calcOrModernFunctions])
         #expect(scan(".a { width: min(100%, 300px) }") == [.calcOrModernFunctions])
-        // In vertical text a width runs down the column.
-        #expect(scan(".a { width: calc(100% - 110px) }", .verticalRTL).contains(.calcOrModernFunctions))
+        // In vertical text a width runs across the page, the block axis: laid out there too.
+        #expect(scan(".a { width: calc(100% - 110px) }", .verticalRTL).isEmpty)
     }
 }

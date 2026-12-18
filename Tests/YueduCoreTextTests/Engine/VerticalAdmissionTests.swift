@@ -53,10 +53,13 @@ struct VerticalAdmissionTests {
         #expect(result.supported, "\(width): \(result.unsupportedFeatures)")
     }
 
-    @Test(arguments: ["50%", "10vw"])
-    func aWidthThatDependsOnTheContainerStillFallsBack(_ width: String) {
+    /// Across the page, the block axis: a percentage of it, a viewport unit or a sum is laid
+    /// out too (`BlockAxisSizeTests`).
+    @Test(arguments: ["50%", "10vw", "calc(50% - 1em)"])
+    func aWidthThatDependsOnTheContainerIsInScope(_ width: String) {
         let html = "<html><head></head><body><p>甲<img src=\"mark.png\"/>乙</p></body></html>"
-        #expect(Self.scan(html, css: "img { width: \(width); }").unsupportedFeatures == [.verticalWritingMode])
+        let result = Self.scan(html, css: "img { width: \(width); max-width: 100%; }")
+        #expect(result.supported, "\(width): \(result.unsupportedFeatures)")
     }
 
     /// WebKit's prefixed spelling of `text-combine-upright`, which the same

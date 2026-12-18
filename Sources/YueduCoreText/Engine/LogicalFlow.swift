@@ -31,18 +31,36 @@ enum LogicalFlow {
     }
 
     /// `physical`'s box properties on the canonical axes: inline in the width
-    /// and left/right slots, block in the height and top/bottom ones.
+    /// and left/right slots, block in the height and top/bottom ones. A viewport unit
+    /// turns with its axis: a physical `50vh` is half the canonical viewport's width.
+    @inline(never)
     static func style(_ physical: ComputedStyle, mode: ReaderWritingMode) -> ComputedStyle {
         guard mode == .verticalRTL else { return physical }
         var s = physical
         let p = s
-        s.width = p.height; s.height = p.width
-        s.maxWidth = p.maxHeight; s.maxHeight = p.maxWidth
-        s.minWidth = p.minHeight; s.minHeight = p.minWidth
-        s.marginTop = p.marginRight; s.marginRight = p.marginBottom
-        s.marginBottom = p.marginLeft; s.marginLeft = p.marginTop
-        s.paddingTop = p.paddingRight; s.paddingRight = p.paddingBottom
-        s.paddingBottom = p.paddingLeft; s.paddingLeft = p.paddingTop
+        s.width = p.height.turned; s.height = p.width.turned
+        s.maxWidth = p.maxHeight?.turned; s.maxHeight = p.maxWidth?.turned
+        s.minWidth = p.minHeight?.turned; s.minHeight = p.minWidth?.turned
+        s.marginTop = p.marginRight.turned; s.marginRight = p.marginBottom.turned
+        s.marginBottom = p.marginLeft.turned; s.marginLeft = p.marginTop.turned
+        s.paddingTop = p.paddingRight.turned; s.paddingRight = p.paddingBottom.turned
+        s.paddingBottom = p.paddingLeft.turned; s.paddingLeft = p.paddingTop.turned
+        // Insets map as margins do; positioning is horizontal only (`PositionSupport`),
+        // so nothing reads them here yet.
+        if p.insetTop != nil || p.insetRight != nil || p.insetBottom != nil || p.insetLeft != nil {
+            s.insetTop = p.insetRight?.turned; s.insetRight = p.insetBottom?.turned
+            s.insetBottom = p.insetLeft?.turned; s.insetLeft = p.insetTop?.turned
+        }
+        // Logical already: the indent, the gaps and the basis keep their slots.
+        if case .length(let indent) = p.textIndent { s.textIndent = .length(indent.turned) }
+        if p.flex != FlexProperties() {
+            var flex = p.flex
+            flex.rowGap = flex.rowGap?.turned; flex.columnGap = flex.columnGap?.turned
+            flex.basis = flex.basis?.turned
+            s.flex = flex
+        }
+        // `border-spacing` stays as written: tables are turned away in vertical text
+        // (`VerticalTextSupport`), and its axes there are measured with them.
         s.borderTopWidth = p.borderRightWidth; s.borderRightWidth = p.borderBottomWidth
         s.borderBottomWidth = p.borderLeftWidth; s.borderLeftWidth = p.borderTopWidth
         s.borderTopStyle = p.borderRightStyle; s.borderRightStyle = p.borderBottomStyle
@@ -186,20 +204,25 @@ enum LogicalFlow {
 
 /// Vertical scope: text, ruby, authored 縦中横, images inline or as blocks (upright, an
 /// inline one centred on the column's central baseline: WKWebView, the app's fixture
-/// S005a), floats, inline-blocks, and sizes down the column, percentages included.
+/// S005a), floats, inline-blocks, and sizes both ways, percentages, viewport units and
+/// sums included.
 ///
 /// Layout runs on the canonical axes (`LogicalFlow.style`), so a float, an inline-block
 /// and a size limit are the ones horizontal text has, turned: `float: left` is the top of
 /// the column, `max-height` the longest a column may be, `min-width` the least room a
-/// block takes across the page. Measured against WKWebView on the app's fixture S020.
+/// block takes across the page, `max-width` the most, the text running on past it.
+/// Measured against WKWebView on the app's fixtures S020 and S034. Across the page is the
+/// block axis: a percentage of it, alone or in `calc()`, resolves against a block of a
+/// definite width and leaves the property auto otherwise, as WKWebView (iOS 27.2) does
+/// for `img { max-width: 100% }` in a paragraph; a block's percentage width stays auto
+/// even then, as a percentage height does in horizontal text.
 ///
 /// Media are pictures by the time layout meets them (`BrowserLayoutSemanticContent.prepareMedia`):
 /// a video or an audio bar stands at its own width and height, centred on the column, as
 /// WKWebView sets it (iOS 27.2).
 ///
-/// An image as a ruby's base, tables, vector SVG, flex containers of several items
-/// (`FlexSupport`), and a `max-width` or a width that depends on the container (the block
-/// axis's, here) are still turned away.
+/// An image as a ruby's base, tables, vector SVG and flex containers of several items
+/// (`FlexSupport`) are still turned away.
 /// Consumers receive a fact, never an empty page.
 enum VerticalTextSupport {
     /// `mediaPrepared`: the tree layout meets, after the media pass, which has made every
@@ -221,15 +244,8 @@ enum VerticalTextSupport {
         // Before the pass, an embedding element that will be a picture is one already.
         let embedded = !mediaPrepared && displayed && (["video", "audio", "iframe", "embed", "canvas"].contains(node.tag)
             || (node.tag == "object" && EmbeddedContent.objectIsPicture(node)))
-        if (node.tag == "svg" && !image) || node.tag == "table" || unplayedVideo || ((image || embedded) && inRuby)
-            || node.style.maxWidth != nil { return false }
-        // A width that is a length whatever the container: `1em` on an inline
-        // mark is the same physical width as its px value. Across the page is
-        // the block axis here: a percentage or a viewport unit of it, like a
-        // `max-width`, resolves against a size this scope has not covered.
-        switch node.style.width {
-        case .auto, .px, .pt, .em, .rem: break
-        case .percent, .vh, .vw, .calc: return false
+        if (node.tag == "svg" && !image) || node.tag == "table" || unplayedVideo || ((image || embedded) && inRuby) {
+            return false
         }
         // A combined run is one upright cell of plain text: never ruby, nor inside it.
         let ruby = inRuby || ["ruby", "rb", "rt", "rtc", "rp"].contains(node.tag)
@@ -241,6 +257,20 @@ enum VerticalTextSupport {
         return node.children.allSatisfy {
             if case .element(let child) = $0 { return accepts(child, inRuby: ruby, mediaPrepared: mediaPrepared) }
             return true
+        }
+    }
+}
+
+extension CSSLength {
+    /// The length on the transposed axes: a viewport unit of one axis is one of the other.
+    var turned: CSSLength {
+        switch self {
+        case .vh(let value): return .vw(value)
+        case .vw(let value): return .vh(value)
+        case .calc(var sum):
+            swap(&sum.vh, &sum.vw)
+            return .calc(sum)
+        default: return self
         }
     }
 }

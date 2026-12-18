@@ -169,7 +169,8 @@ enum TableLayout {
                 viewportHeight: viewportHeight, viewportWidth: viewportWidth, viewport: viewport)
         }
         let sides = BlockLayout.resolveSides(
-            box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal
+            box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal,
+            viewportHeight: viewportHeight, viewportWidth: viewportWidth
         )
         box.margins = sides.margins
         box.padding = sides.padding
@@ -564,7 +565,8 @@ enum TableLayout {
         sizeWrapper(wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize,
                     viewportWidth: viewportWidth, viewportHeight: viewportHeight)
         let sides = BlockLayout.resolveSides(
-            wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal
+            wrapper, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: .horizontal,
+            viewportHeight: viewportHeight, viewportWidth: viewportWidth
         )
         wrapper.margins = sides.margins
         wrapper.padding = sides.padding

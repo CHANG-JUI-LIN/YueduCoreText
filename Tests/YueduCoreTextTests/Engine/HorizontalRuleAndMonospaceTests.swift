@@ -118,12 +118,16 @@ struct HorizontalRuleAndMonospaceTests {
         #expect(abs(around - (25.5 + 17 + 17)) < 0.01, "\(around)")
     }
 
-    /// An authored percentage width is still one vertical-rl does not take.
-    @Test func aPercentageWidthHrStillSendsAVerticalChapterToTheLegacyEngine() {
-        let features = BrowserLayoutCapabilityScanner.scan(
-            html: "<html><head></head><body><p>甲。</p><hr/></body></html>",
-            cssTexts: ["hr { width: 50% }"], writingMode: .verticalRTL).unsupportedFeatures
-        #expect(features == [.verticalWritingMode])
+    /// A percentage width runs across the page in vertical-rl, against a body whose width
+    /// is indefinite there: auto, the same column (WKWebView iOS 27.2, the app's S034).
+    @Test func aPercentageWidthHrInAVerticalChapterIsTheSameColumn() async throws {
+        let body = "<p>甲。</p><hr/><p>乙。</p>"
+        #expect(BrowserLayoutCapabilityScanner.scan(html: "<html><head></head><body>\(body)</body></html>",
+                                                    cssTexts: ["hr { width: 50% }"], writingMode: .verticalRTL).supported)
+        let plain = try #require(Self.fills(try await Self.layout(body, mode: .verticalRTL).pages).first { $0.hasVisibleBorder })
+        let half = try #require(Self.fills(try await Self.layout(body, css: "hr { width: 50% }", mode: .verticalRTL).pages)
+            .first { $0.hasVisibleBorder })
+        #expect(half.rect.rawValue == plain.rect.rawValue, "\(half.rect.rawValue) \(plain.rect.rawValue)")
     }
 
     // MARK: - inset and outset colours

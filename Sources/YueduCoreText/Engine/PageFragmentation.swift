@@ -1236,11 +1236,9 @@ struct PageWalker {
                     // paragraph (a blockquote around a letter's last line).
                     let start = stack[index].borderY
                     let boxEnd = start + ended.frame.height
-                    let laidOutHeight: Bool
-                    switch ended.styleHeight {
-                    case .auto, .percent: laidOutHeight = true
-                    default: laidOutHeight = false
-                    }
+                    // As tall as its content: no height or limit of its own that layout used.
+                    let laidOutHeight = (ended.styleHeight == .auto || ended.styleHeight.isBlockAxisPercentage)
+                        && ended.style.maxHeight.map(\.isBlockAxisPercentage) != false
                     var gap: CGFloat = 0
                     if laidOutHeight, LogicalGeometry.blockEnd(edge: ended.padding, mode: writingMode)
                         + LogicalGeometry.blockEnd(edge: ended.borders, mode: writingMode) == 0 {

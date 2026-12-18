@@ -1,0 +1,114 @@
+import Testing
+import UIKit
+@testable import YueduCoreText
+
+/// Sizes resolved against the viewport and limits on the block axis, both ways, against
+/// WKWebView (iOS 27.2) on a 366 by 776 viewport, `body { margin: 0 }`, PingFang SC 17px.
+/// In vertical text the block axis runs across the page: `width`, `max-width` and their
+/// percentages there are what `height`, `max-height` and theirs are in horizontal text.
+@Suite("block-axis sizes") @MainActor
+struct BlockAxisSizeTests {
+    private func layout(_ body: String, css: String, vertical: Bool,
+                        picture: CGSize = CGSize(width: 400, height: 300)) async throws -> [PageFragments] {
+        var config = BrowserLayoutConfig(renderWidth: 366, renderHeight: 776, rootFontSize: 17,
+                                         fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = vertical ? .verticalRTL : .horizontal
+        let html = "<html><body>\(body)</body></html>"
+        let sheet = "html{font-size:17px} body{margin:0} p{margin:0} .t{background-color:#f00} .n{background-color:#00f} " + css
+        let scan = BrowserLayoutCapabilityScanner.scan(html: html, cssTexts: [sheet], writingMode: config.writingMode)
+        #expect(scan.supported, "\(css): \(scan.unsupportedFeatures)")
+        let image = BrowserLayoutTestSupport.makeImage(size: picture, color: .gray)
+        let doc = BrowserLayoutDocument(html: html, cssTexts: [sheet], config: config, imageLoader: { _ in image })
+        return try await doc.renderPages(containerSize: CGSize(width: 366, height: 776))
+    }
+
+    /// The painted backgrounds, in order: the box under test (`.t`), then the next (`.n`).
+    private func fills(_ pages: [PageFragments]) -> [CGRect] {
+        var rects: [CGRect] = []
+        func walk(_ fragments: [Fragment]) {
+            for fragment in fragments {
+                switch fragment {
+                case .fill(let fill): rects.append(fill.rect.rawValue)
+                case .group(let group): walk(group)
+                default: break
+                }
+            }
+        }
+        pages.prefix(1).forEach { walk($0.fragments) }
+        return rects
+    }
+
+    private func close(_ a: CGFloat, _ b: CGFloat, _ tolerance: CGFloat = 0.5) -> Bool { abs(a - b) < tolerance }
+
+    private static let long = String(repeating: "縦書きの段落が最大幅を超えて長くなる場合にどうなるか確かめる文章です。", count: 3)
+
+    @Test("Viewport units turn with the axes in vertical text")
+    func viewportUnitsInVerticalText() async throws {
+        let tall = fills(try await layout("<div class='t'>縦</div>", css: ".t{height:50vh}", vertical: true))
+        #expect(tall.count == 1 && close(tall[0].height, 388), "\(tall)")
+        for css in [".t{width:50vw}", ".t{min-width:50vw}"] {
+            let wide = fills(try await layout("<div class='t'>縦</div>", css: css, vertical: true))
+            #expect(wide.count == 1 && close(wide[0].width, 183) && close(wide[0].maxX, 366), "\(css): \(wide)")
+        }
+        // 5vw of margin across the page, between the two blocks.
+        let margin = fills(try await layout("<div class='t'>縦</div><div class='n'>縦</div>",
+                                            css: ".t{margin-left:5vw}", vertical: true))
+        #expect(margin.count == 2 && close(margin[0].minX - margin[1].maxX, 18.3), "\(margin)")
+    }
+
+    @Test("A max-width holds a vertical block; its text runs on past it")
+    func maxWidthInVerticalText() async throws {
+        let held = fills(try await layout("<div class='t'>\(Self.long)</div><div class='n'>縦</div>",
+                                          css: ".t{max-width:10vw}", vertical: true))
+        #expect(held.count == 2 && close(held[0].width, 36.6), "\(held)")
+        #expect(close(held[1].maxX, held[0].minX), "the next block starts at the limit: \(held)")
+        // A value it cannot read leaves the earlier one.
+        let kept = fills(try await layout("<div class='t'>\(Self.long)</div>",
+                                          css: ".t{max-width:40px} .t{max-width:bogus}", vertical: true))
+        #expect(kept.count == 1 && close(kept[0].width, 40), "\(kept)")
+    }
+
+    @Test("A picture's percentage across the page: of a block of a definite width, else none")
+    func picturePercentagesInVerticalText() async throws {
+        func picture(_ body: String, size: CGSize = CGSize(width: 400, height: 300)) async throws -> CGRect {
+            let pages = try await layout(body, css: "", vertical: true, picture: size)
+            return try #require(BrowserLayoutTestSupport.allImageFragments(pages).first).rect.rawValue
+        }
+        let limited = try await picture("<div style='width:200px'><img src='p.png' style='max-width:100%'/></div>")
+        #expect(close(limited.width, 200) && close(limited.height, 150), "\(limited)")
+        let half = try await picture("<div style='width:200px'><img src='p.png' style='width:50%'/></div>")
+        #expect(close(half.width, 100) && close(half.height, 75), "\(half)")
+        // In a paragraph, whose width is auto: the picture's own size (one that fits the
+        // page, which the reader fits a wider one to).
+        let small = CGSize(width: 200, height: 150)
+        for style in ["max-width:50%", "width:50%", "width:calc(50% - 10px)"] {
+            let own = try await picture("<p>甲<img src='p.png' style='\(style)'/>乙</p>", size: small)
+            #expect(close(own.width, 200) && close(own.height, 150), "\(style): \(own)")
+        }
+        let viewportWide = try await picture("<p>甲<img src='p.png' style='width:50vw'/>乙</p>", size: small)
+        #expect(close(viewportWide.width, 183) && close(viewportWide.height, 137.25), "\(viewportWide)")
+        let viewportTall = try await picture("<p>甲<img src='p.png' style='width:40vh'/>乙</p>", size: small)
+        #expect(close(viewportTall.width, 310.4) && close(viewportTall.height, 232.8), "\(viewportTall)")
+    }
+
+    @Test("Horizontal: viewport units across the line, max-height, and limits lifted or kept")
+    func horizontalLimits() async throws {
+        let wide = fills(try await layout("<div class='t'>横</div>", css: ".t{width:50vw}", vertical: false))
+        #expect(wide.count == 1 && close(wide[0].width, 183), "\(wide)")
+        let margin = fills(try await layout("<div class='t'>横</div>", css: ".t{margin-left:10vw}", vertical: false))
+        #expect(margin.count == 1 && close(margin[0].minX, 36.6) && close(margin[0].width, 329.4), "\(margin)")
+        let held = fills(try await layout("<div class='t'>\(Self.long)</div><div class='n'>横</div>",
+                                          css: ".t{max-height:3em}", vertical: false))
+        #expect(held.count == 2 && close(held[0].height, 51) && close(held[1].minY, held[0].maxY), "\(held)")
+        let viewport = fills(try await layout("<div class='t'>\(Self.long)</div>", css: ".t{max-height:10vh}", vertical: false))
+        #expect(viewport.count == 1 && close(viewport[0].height, 77.6), "\(viewport)")
+        let percentage = fills(try await layout("<div class='t'>\(Self.long)</div>", css: ".t{max-height:50%}", vertical: false))
+        #expect(percentage.count == 1 && percentage[0].height > 100, "a percentage limit is none: \(percentage)")
+        let lifted = fills(try await layout("<div class='t'>横</div>", css: ".t{max-width:100px} .t{max-width:none}", vertical: false))
+        #expect(lifted.count == 1 && close(lifted[0].width, 366), "\(lifted)")
+        let keptMax = fills(try await layout("<div class='t'>\(Self.long)</div>", css: ".t{max-height:20px} .t{max-height:bogus}", vertical: false))
+        #expect(keptMax.count == 1 && close(keptMax[0].height, 20), "\(keptMax)")
+        let keptMin = fills(try await layout("<div class='t'>横</div>", css: ".t{min-height:100px} .t{min-height:bogus}", vertical: false))
+        #expect(keptMin.count == 1 && close(keptMin[0].height, 100), "\(keptMin)")
+    }
+}

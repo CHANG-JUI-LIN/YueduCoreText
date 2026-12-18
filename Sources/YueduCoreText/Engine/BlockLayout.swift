@@ -70,7 +70,8 @@ enum BlockLayout {
             viewportHeight: viewportHeight,
             viewportWidth: viewportWidth
         )
-        var sides = resolveSides(box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: writingMode)
+        var sides = resolveSides(box, containerWidth: containerWidth, rootFontSize: rootFontSize, writingMode: writingMode,
+                                 viewportHeight: viewportHeight, viewportWidth: viewportWidth)
         // Paged replaced-element fit policy is resolved before float exclusion
         // and line breaking. Doing this later in PageWalker would shrink only
         // the painted image while surrounding text still excluded the original
@@ -98,7 +99,9 @@ enum BlockLayout {
                     box,
                     containerWidth: containerWidth,
                     rootFontSize: rootFontSize,
-                    writingMode: writingMode
+                    writingMode: writingMode,
+                    viewportHeight: viewportHeight,
+                    viewportWidth: viewportWidth
                 )
             }
         }
@@ -179,7 +182,9 @@ enum BlockLayout {
                 child,
                 containerWidth: box.contentSize.width,
                 rootFontSize: rootFontSize,
-                writingMode: writingMode
+                writingMode: writingMode,
+                viewportHeight: viewportHeight,
+                viewportWidth: viewportWidth
             )
             child.margins = childSides.margins
             child.padding = childSides.padding
@@ -549,7 +554,7 @@ enum BlockLayout {
         // containing-block height to resolve them against. A horizontal block picture's
         // height is the one `resolveReplacedSize` gave it, its clamps applied.
         if box.isHorizontalReplacedBlock(writingMode) {
-        } else if case .percent = box.styleHeight {
+        } else if box.styleHeight.isBlockAxisPercentage {
         } else if let used = CSSLengthResolver.resolve(
             box.styleHeight,
             emBase: box.styleFontSize,
@@ -559,6 +564,12 @@ enum BlockLayout {
             viewportWidth: viewportWidth
         ) {
             box.contentSize.height = max(0, used - blockBoxExtras)
+        }
+        // The maximum, then the minimum over it (CSS 2.1 §10.7). A picture's are its used size's.
+        if box.imageAttachment == nil,
+           let maximum = usedMaximumHeight(of: box, rootFontSize: rootFontSize,
+                                           viewportHeight: viewportHeight, viewportWidth: viewportWidth) {
+            box.contentSize.height = min(box.contentSize.height, max(0, maximum - blockBoxExtras))
         }
         if let minimum = usedMinimumHeight(of: box, rootFontSize: rootFontSize, writingMode: writingMode,
                                            textWritingMode: textWritingMode,
@@ -702,10 +713,13 @@ enum BlockLayout {
         _ box: BlockBox,
         containerWidth: CGFloat,
         rootFontSize: CGFloat,
-        writingMode: ReaderWritingMode
+        writingMode: ReaderWritingMode,
+        viewportHeight: CGFloat? = nil,
+        viewportWidth: CGFloat? = nil
     ) -> Sides {
         let style = box.style
-        let ctx = LayoutContext(rootFontSize: rootFontSize, percentBase: containerWidth)
+        let ctx = LayoutContext(rootFontSize: rootFontSize, percentBase: containerWidth,
+                                viewportHeight: viewportHeight, viewportWidth: viewportWidth)
         var s = Sides(contentWidth: 0, borderBoxWidth: 0)
         s.padding = EdgeSizes(
             top: resolve(style.paddingTop, style: style, ctx: ctx) ?? 0,
@@ -827,22 +841,25 @@ enum BlockLayout {
     /// engine leaves auto for a block, and not auto. What a picture inside it resolves
     /// a percentage height or maximum height against: a cover page's
     /// `<div style="height: 98vh"><img style="height: 100%"></div>`. Matches the
-    /// height `layOut` gives the box once its content is in (the box's minimum
-    /// height included). Horizontal writing only: a vertical chapter's pictures keep
-    /// their percentage heights auto.
+    /// height `layOut` gives the box once its content is in (its maximum and minimum
+    /// height included). In vertical text, the box's width across the page: WKWebView
+    /// (iOS 27.2) sets a picture of `width: 50%` in a `width: 200px` block 100 across.
     @inline(never)
     static func definiteContentHeight(
         of box: BlockBox, rootFontSize: CGFloat, textWritingMode: ReaderWritingMode,
         viewportHeight: CGFloat?, viewportWidth: CGFloat?
     ) -> CGFloat? {
-        guard textWritingMode == .horizontal else { return nil }
-        if case .percent = box.styleHeight { return nil }
+        if box.styleHeight.isBlockAxisPercentage { return nil }
         guard let used = CSSLengthResolver.resolve(
             box.styleHeight, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0,
             viewportHeight: viewportHeight, viewportWidth: viewportWidth) else { return nil }
         let extras: CGFloat = box.styleBoxSizingBorderBox
             ? box.borders.top + box.borders.bottom + box.padding.top + box.padding.bottom : 0
         var height = max(0, used - extras)
+        if let maximum = usedMaximumHeight(of: box, rootFontSize: rootFontSize,
+                                           viewportHeight: viewportHeight, viewportWidth: viewportWidth) {
+            height = min(height, max(0, maximum - extras))
+        }
         if let minimum = usedMinimumHeight(of: box, rootFontSize: rootFontSize, writingMode: .horizontal,
                                            textWritingMode: textWritingMode,
                                            viewportHeight: viewportHeight, viewportWidth: viewportWidth) {
@@ -851,23 +868,29 @@ enum BlockLayout {
         return height
     }
 
-    /// A block's `min-height` as a length, viewport units resolved as its `height` is;
+    /// A block's `min-height` as a length, viewport units resolved as its `height` is (a
+    /// vertical chapter's `min-width`, its units swapped with the axes by `LogicalFlow.style`);
     /// nil for none and for a percentage, which an indefinite containing block's height
     /// computes to zero. Out of line: `layOut` recurses once per level of nesting.
-    ///
-    /// Horizontal writing only resolves viewport units here. A vertical chapter lays out
-    /// transposed, its `min-width` standing in `min-height` and its viewport swapped, so
-    /// `50vw` would be taken against the page's height; it stays unresolved there, as before.
     @inline(never)
     static func usedMinimumHeight(of box: BlockBox, rootFontSize: CGFloat, writingMode: ReaderWritingMode,
                                   textWritingMode: ReaderWritingMode?,
                                   viewportHeight: CGFloat?, viewportWidth: CGFloat?) -> CGFloat? {
-        guard let minimum = box.styleMinHeight else { return nil }
-        if case .percent = minimum { return nil }
-        let horizontal = (textWritingMode ?? writingMode) == .horizontal
+        guard let minimum = box.styleMinHeight, !minimum.isBlockAxisPercentage else { return nil }
         return CSSLengthResolver.resolve(minimum, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0,
-                                         viewportHeight: horizontal ? viewportHeight : nil,
-                                         viewportWidth: horizontal ? viewportWidth : nil)
+                                         viewportHeight: viewportHeight, viewportWidth: viewportWidth)
+    }
+
+    /// A block's `max-height` as a length, as `usedMinimumHeight` resolves the minimum: nil
+    /// for none and for a percentage, which an indefinite containing block's height leaves
+    /// as none. In vertical text, a `max-width`: WKWebView (iOS 27.2) holds the box at
+    /// `max-width: 40px` and the text runs on past it, under the next block.
+    @inline(never)
+    static func usedMaximumHeight(of box: BlockBox, rootFontSize: CGFloat,
+                                  viewportHeight: CGFloat?, viewportWidth: CGFloat?) -> CGFloat? {
+        guard let maximum = box.style.maxHeight, !maximum.isBlockAxisPercentage else { return nil }
+        return CSSLengthResolver.resolve(maximum, emBase: box.styleFontSize, remBase: rootFontSize, percentBase: 0,
+                                         viewportHeight: viewportHeight, viewportWidth: viewportWidth)
     }
 
     /// Lays out an absolutely positioned child of `box` and places it (horizontal writing).
@@ -1123,12 +1146,21 @@ extension BlockLayout {
     }
 }
 
-private extension CSSLength {
+extension CSSLength {
     /// A percentage height has no definite containing block in normal flow and
     /// behaves as auto (see the height resolution below).
-    var isAutoForMarginCollapsing: Bool {
+    fileprivate var isAutoForMarginCollapsing: Bool {
+        if case .auto = self { return true }
+        return isBlockAxisPercentage
+    }
+
+    /// A percentage, alone or in `calc()`: on the block axis, against a containing block
+    /// whose height normal flow leaves indefinite, the property is auto (a limit none), as
+    /// WKWebView (iOS 27.2) leaves `width: calc(50% - 10px)` in vertical text.
+    var isBlockAxisPercentage: Bool {
         switch self {
-        case .auto, .percent: return true
+        case .percent: return true
+        case .calc(let sum): return sum.percent != 0
         default: return false
         }
     }

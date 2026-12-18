@@ -62,11 +62,12 @@ enum BoxTreeBuilder {
         config: BrowserLayoutConfig,
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
+        containerWidth: CGFloat? = nil,
         imageLoader: (String) -> PlatformImage?
     ) -> BlockBox {
         var boxCount = 0
         let box = buildBlockInternal(
-            for: node, config: config, containerWidth: config.renderWidth,
+            for: node, config: config, containerWidth: containerWidth ?? config.renderWidth,
             sourceText: &sourceText, anchors: &anchors,
             imageLoader: imageLoader, boxCount: &boxCount
         )
@@ -334,7 +335,7 @@ enum BoxTreeBuilder {
         parentWidth: CGFloat,
         config: BrowserLayoutConfig
     ) -> CGFloat {
-        let resolved = CSSLengthResolver.resolve(node.style.width, emBase: node.style.fontSize, remBase: config.rootFontSize, percentBase: parentWidth)
+        let resolved = config.resolve(node.style.width, emBase: node.style.fontSize, percentBase: parentWidth)
         guard case .auto = node.style.width, resolved == nil else {
             return min(max(resolved ?? parentWidth, 0), parentWidth)
         }
@@ -416,7 +417,7 @@ enum BoxTreeBuilder {
     private static func flexRowGap(of style: ComputedStyle, config: BrowserLayoutConfig) -> CGFloat? {
         guard style.isFlexContainer, !style.flexIsColumn else { return nil }
         return style.flex.columnGap.flatMap {
-            CSSLengthResolver.resolve($0, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: 0)
+            config.resolve($0, emBase: style.fontSize, percentBase: 0)
         } ?? 0
     }
 
@@ -438,7 +439,7 @@ enum BoxTreeBuilder {
         if let attachment = box.imageAttachment {
             return attachment.usedSize.width + extras
         }
-        if let explicit = CSSLengthResolver.resolve(style.width, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: available) {
+        if let explicit = config.resolve(style.width, emBase: style.fontSize, percentBase: available) {
             return max(explicit, 0) + extras
         }
         return maxContentWidth(of: box, available: available, config: config) + extras
@@ -461,7 +462,7 @@ enum BoxTreeBuilder {
         let style = box.style
         var indent: CGFloat = 0
         if box.ownsFirstFormattedLine, case .length(let length) = style.textIndent {
-            indent = CSSLengthResolver.resolve(length, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: available) ?? 0
+            indent = config.resolve(length, emBase: style.fontSize, percentBase: available) ?? 0
         }
         let own = maxInlineWidth(box.inlineRuns, indent: indent, available: available, config: config)
         let kids = childrenMaxContentWidth(box.children, available: available, config: config,
@@ -539,7 +540,7 @@ enum BoxTreeBuilder {
     private static func horizontalExtras(of style: ComputedStyle, percentBase: CGFloat, config: BrowserLayoutConfig) -> CGFloat {
         func resolve(_ length: CSSLength?) -> CGFloat {
             length.flatMap {
-                CSSLengthResolver.resolve($0, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: percentBase)
+                config.resolve($0, emBase: style.fontSize, percentBase: percentBase)
             } ?? 0
         }
         return resolve(style.paddingLeft) + resolve(style.paddingRight)
@@ -683,8 +684,7 @@ enum BoxTreeBuilder {
             narrowest: captions.map { captionMinimumWidth(of: $0.box, containerWidth: containerWidth, config: config) }
                 .max() ?? 0)
         let margins = [wrapperStyle.marginLeft, wrapperStyle.marginRight].reduce(CGFloat(0)) {
-            $0 + (CSSLengthResolver.resolve($1, emBase: style.fontSize, remBase: config.rootFontSize,
-                                            percentBase: containerWidth) ?? 0)
+            $0 + (config.resolve($1, emBase: style.fontSize, percentBase: containerWidth) ?? 0)
         }
         // The wrapper and the captions take the width that results, so the
         // table keeps no limits of its own to apply again.
@@ -712,12 +712,9 @@ enum BoxTreeBuilder {
                                             config: BrowserLayoutConfig) -> CGFloat {
         let style = caption.style
         let chrome = horizontalExtras(of: style, percentBase: containerWidth, config: config)
-            - (CSSLengthResolver.resolve(style.marginLeft, emBase: style.fontSize, remBase: config.rootFontSize,
-                                         percentBase: containerWidth) ?? 0)
-            - (CSSLengthResolver.resolve(style.marginRight, emBase: style.fontSize, remBase: config.rootFontSize,
-                                         percentBase: containerWidth) ?? 0)
-        if case .percent = style.width {} else if let own = CSSLengthResolver.resolve(
-            style.width, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: containerWidth) {
+            - (config.resolve(style.marginLeft, emBase: style.fontSize, percentBase: containerWidth) ?? 0)
+            - (config.resolve(style.marginRight, emBase: style.fontSize, percentBase: containerWidth) ?? 0)
+        if case .percent = style.width {} else if let own = config.resolve(style.width, emBase: style.fontSize, percentBase: containerWidth) {
             return own + (style.boxSizingBorderBox ? 0 : chrome)
         }
         let env = FlexLayout.Environment(
@@ -951,13 +948,12 @@ enum BoxTreeBuilder {
         }
         // A percentage is of the table's width, which this measure decides: the
         // box counts as wide as its content (WebKit `AutoTableLayout`).
-        if case .percent = style.width {} else if let explicit = CSSLengthResolver.resolve(
-            style.width, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: available) {
+        if case .percent = style.width {} else if let explicit = config.resolve(style.width, emBase: style.fontSize, percentBase: available) {
             return max(explicit, 0) + extras
         }
         var indent: CGFloat = 0
         if box.ownsFirstFormattedLine, case .length(let length) = style.textIndent {
-            indent = CSSLengthResolver.resolve(length, emBase: style.fontSize, remBase: config.rootFontSize, percentBase: available) ?? 0
+            indent = config.resolve(length, emBase: style.fontSize, percentBase: available) ?? 0
         }
         let own = maxInlineWidth(box.inlineRuns, indent: indent, available: available, config: config)
         let kids = box.children.map { tableCellMaxContentWidth(of: $0, available: available, config: config) }.max() ?? 0
@@ -1022,9 +1018,7 @@ enum BoxTreeBuilder {
             guard let width = style.width, let sized = kind(of: width) else { continue }
             // A percentage is taken of the table's width when it is laid out
             // (`TableLayout.distribute`); until then the column is its content.
-            let resolved = sized == .fixed ? CSSLengthResolver.resolve(
-                width, emBase: (style.column ?? style.group)?.fontSize ?? config.rootFontSize,
-                remBase: config.rootFontSize, percentBase: available) : nil
+            let resolved = sized == .fixed ? config.resolve(width, emBase: (style.column ?? style.group)?.fontSize ?? config.rootFontSize, percentBase: available) : nil
             for index in range {
                 elementKinds[index] = sized
                 elementWidths[index] = max(0, resolved ?? 0)

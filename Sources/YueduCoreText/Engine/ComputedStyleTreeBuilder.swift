@@ -116,6 +116,15 @@ public struct BrowserLayoutConfig {
         CSSMediaEnvironment(viewportWidth: renderWidth + contentInsets.left + contentInsets.right,
                             viewportHeight: renderHeight + contentInsets.top + contentInsets.bottom)
     }
+    /// The viewport `vw` and `vh` resolve against while the box tree is built, on the axes
+    /// layout runs on (transposed in vertical text, as the style tree is): what
+    /// `BrowserLayoutDocument` lays the chapter out in. nil leaves them unresolved.
+    var layoutViewport: CGSize? = nil
+    /// `length` resolved as the box tree is built: the root's font size, `layoutViewport`.
+    func resolve(_ length: CSSLength, emBase: CGFloat, percentBase: CGFloat) -> CGFloat? {
+        CSSLengthResolver.resolve(length, emBase: emBase, remBase: rootFontSize, percentBase: percentBase,
+                                  viewportHeight: layoutViewport?.height, viewportWidth: layoutViewport?.width)
+    }
     public var lineHeight: CGFloat? = nil     // reader default multiplier (author CSS takes precedence)
     public var lineSpacing: CGFloat = 0
     public var paragraphSpacing: CGFloat = 0
@@ -1552,18 +1561,30 @@ enum ComputedStylePropertyApplier {
             }
         case "transform", "-webkit-transform":
             style.transformRotate = Self.parseTransformRotate(value)
-        case "min-height": style.minHeight = CSSLengthResolver.parse(value)
-        case "max-height": style.maxHeight = CSSLengthResolver.parse(value)
-        case "max-width": if let l = Self.inlineAxisLength(value) { style.maxWidth = l }
+        // A limit's `none` (a minimum's `auto`) lifts an earlier one; a value it cannot read
+        // is ignored and the earlier one stands, as WKWebView (iOS 27.2) keeps `max-height: 20px`
+        // past `max-height: bogus`.
+        case "min-height":
+            if let length = Self.sizeLimit(value, none: "auto", inherited: ctx.parent.minHeight, parse: CSSLengthResolver.parse) {
+                style.minHeight = length
+            }
+        case "max-height":
+            if let length = Self.sizeLimit(value, none: "none", inherited: ctx.parent.maxHeight, parse: CSSLengthResolver.parse) {
+                style.maxHeight = length
+            }
+        case "max-width":
+            if let length = Self.sizeLimit(value, none: "none", inherited: ctx.parent.maxWidth, parse: Self.inlineAxisLength) {
+                style.maxWidth = length
+            }
         case "max-inline-size":
             // `none` lifts an earlier limit on the same side; an unparseable value is dropped.
             let length = value == "none" ? nil : CSSLengthResolver.parse(value)
             guard value == "none" || length != nil else { break }
             if ctx.writingMode == .horizontal { style.maxWidth = length } else { style.maxHeight = length }
         case "min-width":
-            let length = value == "auto" ? nil : CSSLengthResolver.parse(value)
-            guard value == "auto" || length != nil else { break }
-            style.minWidth = length
+            if let length = Self.sizeLimit(value, none: "auto", inherited: ctx.parent.minWidth, parse: CSSLengthResolver.parse) {
+                style.minWidth = length
+            }
         case "min-inline-size":
             let length = value == "auto" ? nil : CSSLengthResolver.parse(value)
             guard value == "auto" || length != nil else { break }
@@ -1694,6 +1715,17 @@ enum ComputedStylePropertyApplier {
     /// (`BrowserLayoutCapabilityScanner.takesCalc`).
     fileprivate static func inlineAxisLength(_ value: String) -> CSSLength? {
         CSSLengthResolver.parse(value) ?? CSSLengthResolver.parseCalc(value)
+    }
+
+    /// A `min-`/`max-` size: `.some(nil)` lifts the limit (`none`, a minimum's `auto`, the
+    /// initial value), nil ignores a value it cannot read.
+    fileprivate static func sizeLimit(_ value: String, none: String, inherited: CSSLength?,
+                                      parse: (String) -> CSSLength?) -> CSSLength?? {
+        switch value {
+        case none, "initial", "unset", "revert", "revert-layer": return .some(nil)
+        case "inherit": return .some(inherited)
+        default: return parse(value).map { .some($0) }
+        }
     }
 
     /// A `gap` value; `normal` is no gap in a flex container.

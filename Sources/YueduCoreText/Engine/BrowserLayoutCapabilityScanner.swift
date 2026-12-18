@@ -208,8 +208,8 @@ public enum BrowserLayoutCapabilityScanner {
         if k.hasPrefix("grid-") { return .flexGrid }
         if v.contains("calc(") || v.contains("min(") || v.contains("max(") || v.contains("clamp(") {
             // A sum of lengths and percentages on a property measured across the page is laid
-            // out (`CSSLengthResolver.parseCalc`); in vertical text those properties run down
-            // the column, and admission turns the chapter away there (`CalcSupport`).
+            // out (`CSSLengthResolver.parseCalc`), in vertical text too, where those properties
+            // run on the block axis (`VerticalTextSupport`).
             if takesCalc.contains(k), CSSLengthResolver.parseCalc(v) != nil { return nil }
             return .calcOrModernFunctions
         }
