@@ -188,9 +188,11 @@ struct EmbeddedContentTests {
     @Test func admissionAsksOnlyForCardsLayoutMakes() async throws {
         #expect(Self.reasons("<canvas><audio controls=\"controls\" src=\"a.m4a\"></audio></canvas>").isEmpty)
         #expect(Self.reasons("<div style=\"display:none\"><audio controls=\"controls\" src=\"a.m4a\"></audio></div>").isEmpty)
-        #expect(Self.reasons("<object type=\"image/png\" data=\"p.png\"><audio controls=\"controls\" src=\"a.m4a\"></audio></object>").isEmpty)
         #expect(Self.reasons("<object data=\"game.swf\"><audio controls=\"controls\" src=\"a.m4a\"></audio></object>")
                 == [.scriptedInteractive], "an object's fallback is laid out")
+        // A picture's fallback is laid out when the picture is missing, which only layout knows.
+        #expect(Self.reasons("<object type=\"image/png\" data=\"p.png\"><audio controls=\"controls\" src=\"a.m4a\"></audio></object>")
+                == [.scriptedInteractive])
     }
 
     @Test func aVideoNeedsAHostThatPlaysVideo() async throws {
@@ -205,8 +207,50 @@ struct EmbeddedContentTests {
     @Test func aFrameSizedByCSSKeepsItsBorderOutside() async throws {
         let percent = try await Self.layout("<iframe style=\"width:50%;height:100px\"></iframe>")
         #expect(percent.pictures.first?.rect.rawValue.size == CGSize(width: 187, height: 104))
+        // An axis CSS leaves unset keeps the default 150, not the picture's proportions.
+        let widthOnly = try await Self.layout("<iframe style=\"width:50%\"></iframe>")
+        #expect(widthOnly.pictures.first?.rect.rawValue.size == CGSize(width: 187, height: 154))
         let borderBox = try await Self.layout("<iframe style=\"box-sizing:border-box;width:200px;height:100px\"></iframe>")
         #expect(borderBox.pictures.first?.rect.rawValue.size == CGSize(width: 200, height: 100))
+    }
+
+    @Test func aHugeCSSBorderDoesNotAllocateIt() async throws {
+        let layout = try await Self.layout("<iframe style=\"border: 30000000px solid\"></iframe>")
+        let image = try #require(layout.pictures.first?.image?.cgImage)
+        #expect(CGFloat(image.width * image.height) <= MediaPlaceholderRenderer.maxPixels * 1.01,
+                "\(image.width)×\(image.height)")
+    }
+
+    /// A vertical chapter takes a frame sized in `em`: its border is added in points.
+    @Test func aFrameInAVerticalChapterKeepsAWidthItTakes() async throws {
+        var config = Self.config([.video])
+        config.writingMode = .verticalRTL
+        let html = Self.html("<p>甲<iframe style=\"width:10em\"></iframe>乙</p>")
+        let document = try BrowserChapterDocument(input: .currentCompatibility(html: html, cssTexts: []))
+        #expect(document.evaluate(configuration: config, writingMode: .verticalRTL).capabilities.supported)
+        let doc = BrowserLayoutDocument(html: html, cssTexts: [], config: config)
+        _ = try await doc.renderPages(containerSize: CGSize(width: 366, height: 700))
+    }
+
+    /// WebKit shows a frame's `srcdoc` whatever its `src`: it is not laid out here, so the
+    /// frame is an empty box and never plays its `src`.
+    @Test func aFrameWithSrcdocNeverLoadsItsSrc() async throws {
+        let body = "<iframe srcdoc=\"&lt;p&gt;Hello&lt;/p&gt;\" src=\"clip.mp4\" width=\"200\" height=\"60\"></iframe>"
+        #expect(Self.reasons(body, []).isEmpty)
+        let layout = try await Self.layout(body)
+        #expect(layout.media.isEmpty)
+        #expect(layout.pictures.first?.rect.rawValue.size == CGSize(width: 204, height: 64))
+    }
+
+    /// Through the public API too, an object whose picture is missing shows its fallback:
+    /// its picture is not a resource layout cannot do without.
+    @Test func thePublicDocumentLaysOutAnObjectWithoutItsPicture() throws {
+        let html = Self.html("<object type=\"image/png\" data=\"missing.png\"><p>Picture fallback</p></object><img src=\"a.png\"/>")
+        #expect(try HTMLResourceReferences.imageSources(in: html, includingFallbackPictures: false) == ["a.png"])
+        let image = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 10, height: 10), color: .gray)
+        let layout = try HTMLLayoutDocument(html: html, configuration: Self.config([.video]),
+                                            images: ["a.png": image]).prepareContinuous()
+        #expect(layout.paragraphRanges.count >= 1)
     }
 
     @Test func resourceDiscoveryFindsPicturesObjectsAndEmbedsShow() throws {

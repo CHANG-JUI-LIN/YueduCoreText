@@ -30,7 +30,10 @@ enum EmbeddedContent {
     static let videoExtensions: Set<String> = ["mp4", "m4v", "mov", "webm", "m3u8"]
     static let pictureExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tif", "tiff", "heic"]
 
+    /// What a frame shows. One with `srcdoc` shows that document in WebKit, whatever its
+    /// `src`; it is not laid out here, so it is an empty box and never loads its `src`.
     static func frame(_ element: HTMLDOMElementSnapshot) -> Frame {
+        guard element.attribute("srcdoc") == nil else { return .empty }
         let src = (element.attribute("src") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !src.isEmpty else { return .empty }
         let lower = src.lowercased()
@@ -85,7 +88,8 @@ enum EmbeddedContent {
     /// What the host has to play for the chapter to lay out here: one kind per element
     /// that becomes a card. Read from the tree layout meets, as
     /// `BrowserLayoutSemanticContent.prepareMedia` walks it: displayed elements only,
-    /// and never into an element that stands in for its children.
+    /// and never into an element that stands in for its children. An `object`'s
+    /// fallback counts even when its picture may be there.
     static func requiredMediaKinds(in root: ComputedStyleNode) -> Set<EPUBMediaKind> {
         var kinds: Set<EPUBMediaKind> = []
         func visit(_ node: ComputedStyleNode) {
@@ -110,7 +114,9 @@ enum EmbeddedContent {
                 case "canvas", "embed":
                     return
                 case "object":
-                    if picture(element) != nil || !hasFallbackContent(node) { return }
+                    // Its fallback is laid out when its picture is missing, which only layout
+                    // knows: it counts whenever there is one.
+                    if !hasFallbackContent(node) { return }
                 default:
                     break
                 }

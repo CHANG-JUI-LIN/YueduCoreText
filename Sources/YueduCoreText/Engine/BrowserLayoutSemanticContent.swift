@@ -32,16 +32,19 @@ enum BrowserLayoutSemanticContent {
         let images: [String: PlatformImage]
     }
 
-    /// `length` with `extra` points added: a frame's border, around its content size.
-    static func grown(_ length: CSSLength, by extra: CGFloat) -> CSSLength {
+    /// `length` with `extra` points added: a frame's border, around its content size. A
+    /// length of the font stays a length (`em`, `rem` in points), so a vertical chapter,
+    /// which takes no `calc()` width (`VerticalTextSupport`), still takes it; one of the
+    /// container or the viewport becomes `calc()`, which only horizontal writing admits.
+    static func grown(_ length: CSSLength, by extra: CGFloat, fontSize: CGFloat, rootFontSize: CGFloat) -> CSSLength {
         guard extra != 0 else { return length }
         var sum = CSSCalc()
         switch length {
         case .auto: return .auto
         case .px(let value): return .px(value + extra)
         case .pt(let value): return .px(value * 4 / 3 + extra)
-        case .em(let value): sum.em = value
-        case .rem(let value): sum.rem = value
+        case .em(let value): return .px(value * fontSize + extra)
+        case .rem(let value): return .px(value * rootFontSize + extra)
         case .percent(let value): sum.percent = value
         case .vh(let value): sum.vh = value
         case .vw(let value): sum.vw = value
@@ -55,7 +58,7 @@ enum BrowserLayoutSemanticContent {
     /// `object` whose picture is missing shows its fallback content instead.
     static func prepareMedia(in root: ComputedStyleNode, renderWidth: CGFloat,
                              mediaKinds: Set<EPUBMediaKind> = [.video],
-                             textColor: PlatformColor = .black,
+                             textColor: PlatformColor = .black, rootFontSize: CGFloat = 16,
                              hasPicture: (String) -> Bool = { _ in true }) -> MediaTree {
         var attachments: [Int: EPUBMediaAttachment] = [:]
         var images: [String: PlatformImage] = [:]
@@ -135,9 +138,18 @@ enum BrowserLayoutSemanticContent {
                                  height: pixels(style.height, down) ?? frame.height)
             let image = MediaPlaceholderRenderer.framed(inner(content), content: content, top: top, right: right,
                                                         bottom: bottom, left: left)
-            if !inBorderBox {
-                style.width = Self.grown(style.width, by: across)
-                style.height = Self.grown(style.height, by: down)
+            // Each axis on its own (WebKit): one CSS leaves unset keeps the frame's
+            // default rather than following the picture's proportions.
+            let bound = MediaPlaceholderRenderer.maxDimension
+            if style.width == .auto { style.width = .px(min(bound, frame.width + across)) }
+            else if !inBorderBox {
+                style.width = Self.grown(style.width, by: min(bound, across), fontSize: style.fontSize,
+                                         rootFontSize: rootFontSize)
+            }
+            if style.height == .auto { style.height = .px(min(bound, frame.height + down)) }
+            else if !inBorderBox {
+                style.height = Self.grown(style.height, by: min(bound, down), fontSize: style.fontSize,
+                                          rootFontSize: rootFontSize)
             }
             style.borderTopWidth = 0; style.borderRightWidth = 0; style.borderBottomWidth = 0; style.borderLeftWidth = 0
             style.borderTopStyle = .none; style.borderRightStyle = .none

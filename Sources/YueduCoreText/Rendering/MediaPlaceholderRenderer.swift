@@ -60,7 +60,7 @@ public enum MediaPlaceholderRenderer {
     static func drawingScale(for size: CGSize) -> CGFloat? {
         let area = max(1, size.width) * max(1, size.height)
         guard area * 9 > maxPixels else { return nil }
-        return max(0.001, (maxPixels / area).squareRoot())
+        return (maxPixels / area).squareRoot()
     }
 
     /// A box with nothing in it: a canvas, an embed, an object that loads nothing. One
@@ -132,8 +132,11 @@ public enum MediaPlaceholderRenderer {
     /// as the painter shades them (`BorderEdge.paintedBevel`).
     static func framed(_ inner: PlatformImage?, content: CGSize, top: BorderEdge, right: BorderEdge,
                        bottom: BorderEdge, left: BorderEdge) -> PlatformImage {
-        let (t, r, b, l) = (top.width, right.width, bottom.width, left.width)
-        let size = CGSize(width: max(1, content.width + l + r), height: max(1, content.height + t + b))
+        // Each side, and the whole, within `maxDimension`: a book's CSS can give a border
+        // any width, and the bitmap must stay within `maxPixels`.
+        func bounded(_ value: CGFloat) -> CGFloat { value.isFinite ? min(max(0, value), maxDimension) : 0 }
+        let (t, r, b, l) = (bounded(top.width), bounded(right.width), bounded(bottom.width), bounded(left.width))
+        let size = CGSize(width: max(1, bounded(content.width + l + r)), height: max(1, bounded(content.height + t + b)))
         return PlatformGraphics.image(size: size, scale: drawingScale(for: size), opaque: false) {
             inner?.draw(in: CGRect(x: l, y: t, width: content.width, height: content.height))
             let (w, h) = (size.width, size.height)

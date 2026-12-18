@@ -159,6 +159,7 @@ final class BrowserLayoutDocument {
                     // `object-fit`, which centres a block formula, is horizontal only.
                     pictureSize: config.writingMode == .horizontal ? { [imageLoader] in imageLoader($0)?.size } : nil),
                 renderWidth: config.renderWidth, mediaKinds: config.supportedMediaKinds, textColor: config.textColor,
+                rootFontSize: config.rootFontSize,
                 hasPicture: { [imageLoader] in imageLoader($0) != nil })
         }
         if config.writingMode == .verticalRTL, !VerticalTextSupport.accepts(semanticMedia.root) {

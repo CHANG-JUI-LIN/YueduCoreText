@@ -75,7 +75,7 @@ public final class HTMLLayoutDocument {
         if let failure = input.stylesheets.first(where: \.loadFailed) {
             throw HTMLLayoutError.resourceFailure(failure.identity.label)
         }
-        for source in try HTMLResourceReferences.imageSources(in: input.html) {
+        for source in try HTMLResourceReferences.imageSources(in: input.html, includingFallbackPictures: false) {
             guard imageLoader(source) != nil else { throw HTMLLayoutError.resourceFailure(source) }
         }
         let result = capabilities()
