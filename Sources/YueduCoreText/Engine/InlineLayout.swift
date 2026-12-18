@@ -34,6 +34,9 @@ struct InlineRun {
     /// Generated content (a `q`'s quotation marks): `text` is shaped and
     /// drawn, and `sourceRange` is empty where it stands.
     var isGeneratedText = false
+    /// An inside list marker (generated): the group it opens still starts where
+    /// its source does, so white space that would lead the group is dropped.
+    var isListMarker = false
     /// The text starts with a collapsible space that follows another across
     /// an element's boundary, so it collapses (CSS Text 3 §4.1.1): it stays in
     /// the source text, which reading positions count, and is shaped as a

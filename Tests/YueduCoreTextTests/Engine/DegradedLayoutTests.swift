@@ -151,6 +151,84 @@ struct DegradedLayoutTests {
         }
     }
 
+    /// A picture given a table role is no table part: it keeps its picture and its place in
+    /// the source, outside a table or in one, whether it loads or not.
+    @Test(arguments: [true, false])
+    func aPictureWithATableRoleKeepsItsPlace(loads: Bool) async throws {
+        var config = BrowserLayoutConfig(renderWidth: 300, renderHeight: 500, rootFontSize: 20,
+                                         fontFamilies: ["PingFangTC-Regular"], textColor: .black, backgroundColor: .white)
+        config.contentInsets = .zero
+        let image = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 20, height: 20), color: .gray)
+        for (body, source) in [
+            ("<p>A<img src='a.png' style='display:table-row'/>B</p>", "A\u{FFFC}B"),
+            ("<div style='display:table'><div style='display:table-row'><div style='display:table-cell'>C</div></div>"
+                + "<img src='a.png' style='display:table-row'/></div><p>D</p>", "C\u{FFFC}D"),
+            ("<div><img src='a.png' style='display:table-cell'/>E</div>", "\u{FFFC}E"),
+        ] {
+            let document = BrowserLayoutDocument(html: "<html><body>\(body)</body></html>", cssTexts: [],
+                                                 config: config, imageLoader: { _ in loads ? image : nil })
+            _ = try await document.renderPages(containerSize: CGSize(width: 300, height: 500))
+            #expect(document.lastSourceText == source, "\(body)")
+        }
+    }
+
+    /// A reading of a ruby the layout sets as inline content holds no source text whatever its
+    /// `display`: a block or inline-block `rt` is not built as a box of its own.
+    @Test(arguments: ["block", "inline-block"])
+    func aReadingOfAnyDisplayHoldsNoSource(display: String) async throws {
+        let result = try await Self.layout("<p><ruby>漢<rt style='display:\(display)'>かん</rt><rp style='display:\(display)'>)</rp></ruby>後</p>")
+        #expect(result.doc.lastSourceText == "漢後")
+        let reading = try #require(BrowserLayoutTestSupport.allTextFragments(result.pages).first {
+            $0.renderedTextOverride == "かん"
+        })
+        #expect(reading.sourceRange.length == 0)
+    }
+
+    /// An inside marker on a page of its own: the page starts where the marker stands, and the
+    /// item's first character finds the page it is on.
+    @Test func aPageOfAMarkerAloneStartsWhereItStands() async throws {
+        var config = BrowserLayoutConfig(renderWidth: 300, renderHeight: 30, rootFontSize: 20,
+                                         fontFamilies: ["PingFangTC-Regular"], textColor: .black, backgroundColor: .white)
+        config.contentInsets = .zero
+        let document = BrowserLayoutDocument(
+            html: "<html><body><p>A</p><ul style='list-style-position:inside'><li><p>B</p></li></ul></body></html>",
+            cssTexts: ["body, p, ul { margin: 0; padding: 0 } p, li { line-height: 24px }"], config: config)
+        let pages = try await document.renderPages(containerSize: CGSize(width: 300, height: 30))
+        let source = document.lastSourceText
+        #expect(source == "AB")
+        #expect(pages.count == 3)
+        let ranges = BrowserPageGeometry.buildPageRanges(pages, sourceText: source)
+        #expect(zip(ranges, ranges.dropFirst()).allSatisfy { $0.location <= $1.location }, "\(ranges)")
+        #expect(ranges.dropLast().allSatisfy { $0.location < (source as NSString).length }, "\(ranges)")
+        let page = BrowserPageGeometry.pageIndex(forCharOffset: 1, ranges: ranges, sourceText: source)
+        let holding = pages.firstIndex { page in
+            BrowserLayoutTestSupport.allTextFragments([page]).contains { $0.sourceRange.location == 1 && $0.sourceRange.length == 1 }
+        }
+        #expect(page == holding)
+    }
+
+    /// The source is the same whatever a marker's position: white space that would lead an
+    /// item's text is dropped after an inside marker as before an outside one.
+    @Test func aMarkersPositionMovesNoSource() async throws {
+        let body = "<ul style='list-style-position:%@'><li>\n  <span>甲</span> 乙</li></ul>"
+        let inside = try await Self.layout(body.replacingOccurrences(of: "%@", with: "inside"))
+        let outside = try await Self.layout(body.replacingOccurrences(of: "%@", with: "outside"))
+        #expect(inside.doc.lastSourceText == outside.doc.lastSourceText)
+        #expect(inside.doc.lastSourceText == "甲 乙")
+    }
+
+    /// A no-break or ideographic space between rows outside a table is content, not the white
+    /// space an anonymous table passes by: it stays in the source.
+    @Test func aSpaceThatDoesNotCollapseStaysBetweenRows() async throws {
+        let row = "<div style='display:table-row'><div style='display:table-cell'>%@</div></div>"
+        for space in ["\u{00A0}", "\u{3000}"] {
+            let result = try await Self.layout("<div>" + row.replacingOccurrences(of: "%@", with: "甲") + space
+                + row.replacingOccurrences(of: "%@", with: "乙") + "</div>")
+            #expect(result.doc.lastSourceText.contains(space), "\(space.unicodeScalars.first!.value)")
+            #expect(result.doc.lastSourceText.contains("甲") && result.doc.lastSourceText.contains("乙"))
+        }
+    }
+
     /// A positioned box the engine does not place is laid out where it stands in the flow.
     @Test func anAbsoluteBoxItDoesNotPlaceStaysInTheFlow() async throws {
         let result = try await Self.layout("<p>前</p><div><div style='position:absolute;top:0;left:0'>絶</div></div><p>後</p>")

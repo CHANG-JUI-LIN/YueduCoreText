@@ -28,6 +28,10 @@ public enum BrowserPageGeometry {
     /// none. A CSS background is paint on every page, not content, and is left out —
     /// the same rule `BrowserScrollDocument` places offsets with in scroll mode.
     ///
+    /// Generated text (a list marker, a ruby's reading laid out as text, a `q`'s marks) has a
+    /// place in the source but no extent, as a picture does: a page of nothing else starts
+    /// there, not at the chapter's end, so the page after it does not start before it.
+    ///
     /// A page starts at its first source at or after where the page before it
     /// starts (`previousStart`), so pages start in order. A table cell spanning
     /// rows sits beside its later rows' cells, and its text, written first, can
@@ -47,7 +51,9 @@ public enum BrowserPageGeometry {
         func walk(_ fragments: [Fragment]) {
             for fragment in fragments {
                 switch fragment {
-                case .text(let t) where t.sourceRange.length > 0: include(t.sourceRange)
+                case .text(let t) where t.sourceRange.length > 0
+                    || (t.sourceRange.location != NSNotFound && t.sourceRange.location < ns.length):
+                    include(t.sourceRange)
                 case .image(let i) where !i.isBackgroundPaint: include(i.sourceRange)
                 case .group(let children): walk(children)
                 default: break

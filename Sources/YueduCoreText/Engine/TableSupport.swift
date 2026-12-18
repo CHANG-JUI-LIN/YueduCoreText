@@ -36,58 +36,99 @@ enum TableSupport {
     static let maximumTableNesting = 2
 
     /// `root` with every table past `maximumTableNesting`, or over the grid budget, laid out as
-    /// blocks: the table, its row groups, rows, cells and captions stack in source order, its
-    /// columns show nothing. A table in one of those cells counts the tables around it as
-    /// before. Every character stays and stays in order; the layout stays within its stack and
-    /// its time. A root of a table role is a block, as the box tree builds it, its content
-    /// wrapped as a block's (`ComputedStyleTreeBuilder.buildTree`). Admission reports such a
-    /// chapter (`UnsupportedFeature.table`).
+    /// blocks: the table is one block holding its cells and captions as blocks, in source order;
+    /// its row groups and rows, and the anonymous boxes CSS put around stray content, give way to
+    /// what they hold, and its columns show nothing. So such a table stands no deeper than the
+    /// elements it is written with: layout recurses once a box, on threads with a 512 KB stack
+    /// (`NestingStackTests`). A row or row group that is a link's target stays a block, to keep
+    /// it. A table in one of those cells counts the tables around it as before. Every character
+    /// stays and stays in order; the layout stays within its stack and its time. A root of a
+    /// table role is a block, as the box tree builds it, its content wrapped as a block's
+    /// (`ComputedStyleTreeBuilder.buildTree`). Admission reports such a chapter
+    /// (`UnsupportedFeature.table`).
     static func flatteningTablesPastLimits(_ root: ComputedStyleNode) -> ComputedStyleNode {
         var root = root
         if takesTableRole(root) {
             var style = root.style
             style.display = .block
             style.isInlineTable = false
-            root = ComputedStyleNode(tag: root.tag, semanticElement: root.semanticElement, style: style,
-                                     children: root.children, nodeID: root.nodeID, linkTarget: root.linkTarget,
-                                     anchorID: root.anchorID, listItemOrdinal: root.listItemOrdinal)
+            root = rebuilt(root, style: style, children: root.children)
         }
         guard exceedsLayoutLimits(root) else { return root }
-        return flattening(root, tablesAround: 0, inFlattened: false)
+        return rebuilt(root, style: root.style, children: flowChildren(root.children, tablesAround: 0))
     }
 
+    /// Flow content, a table past the limits in it laid out as blocks.
     @inline(never)
-    private static func flattening(_ node: ComputedStyleNode, tablesAround: Int, inFlattened: Bool) -> ComputedStyleNode {
-        let isTable = node.style.display == .table || laysOutAsInlineTable(node)
-        var style = node.style
-        var around = tablesAround
-        var flattensChildren = false
-        if isTable, tablesAround >= maximumTableNesting || !withinGridBudget(node) {
-            style.display = .block
-            style.isInlineTable = false
-            flattensChildren = true
-        } else if inFlattened {
-            switch style.display {
+    private static func flowChildren(_ children: [StyleTreeChild], tablesAround: Int) -> [StyleTreeChild] {
+        var result: [StyleTreeChild] = []
+        for child in children {
+            guard case .element(let node) = child, !isPicture(node) else {
+                result.append(child)
+                continue
+            }
+            let isTable = node.style.display == .table || laysOutAsInlineTable(node)
+            if isTable, tablesAround >= maximumTableNesting || !withinGridBudget(node) {
+                let content = flattenedTableContent(node.children, tablesAround: tablesAround)
+                if node.tag.isEmpty {
+                    // An anonymous table is no element: what it holds takes its place.
+                    result += content
+                } else {
+                    var style = node.style
+                    style.display = .block
+                    style.isInlineTable = false
+                    result.append(.element(rebuilt(node, style: style, children: content)))
+                }
+            } else {
+                result.append(.element(rebuilt(node, style: node.style, children: flowChildren(
+                    node.children, tablesAround: tablesAround + (isTable ? 1 : 0)))))
+            }
+        }
+        return result
+    }
+
+    /// What a table laid out as blocks holds, in source order (`flatteningTablesPastLimits`).
+    @inline(never)
+    private static func flattenedTableContent(_ children: [StyleTreeChild], tablesAround: Int) -> [StyleTreeChild] {
+        var result: [StyleTreeChild] = []
+        for child in children {
+            guard case .element(let node) = child, !isPicture(node) else {
+                result.append(child)
+                continue
+            }
+            var style = node.style
+            switch node.style.display {
             case .tableRowGroup, .tableHeaderGroup, .tableFooterGroup, .tableRow:
+                let content = flattenedTableContent(node.children, tablesAround: tablesAround)
+                guard node.anchorID != nil || node.linkTarget != nil else {
+                    result += content
+                    continue
+                }
                 style.display = .block
-                flattensChildren = true
+                result.append(.element(rebuilt(node, style: style, children: content)))
             case .tableCell, .tableCaption:
+                let content = flowChildren(node.children, tablesAround: tablesAround)
+                guard !node.tag.isEmpty else {
+                    result += content
+                    continue
+                }
                 style.display = .block
+                result.append(.element(rebuilt(node, style: style, children: content)))
             case .tableColumn, .tableColumnGroup:
                 style.display = .none
+                result.append(.element(rebuilt(node, style: style, children: node.children)))
             default:
-                break
+                result += flowChildren([child], tablesAround: tablesAround)
             }
-        } else if isTable {
-            around += 1
         }
-        let children = node.children.map { child -> StyleTreeChild in
-            guard case .element(let element) = child else { return child }
-            return .element(flattening(element, tablesAround: around, inFlattened: flattensChildren))
-        }
-        return ComputedStyleNode(tag: node.tag, semanticElement: node.semanticElement, style: style,
-                                 children: children, nodeID: node.nodeID, linkTarget: node.linkTarget,
-                                 anchorID: node.anchorID, listItemOrdinal: node.listItemOrdinal)
+        return result
+    }
+
+    private static func rebuilt(_ node: ComputedStyleNode, style: ComputedStyle,
+                                children: [StyleTreeChild]) -> ComputedStyleNode {
+        ComputedStyleNode(tag: node.tag, semanticElement: node.semanticElement, style: style,
+                          children: children, nodeID: node.nodeID, linkTarget: node.linkTarget,
+                          anchorID: node.anchorID, listItemOrdinal: node.listItemOrdinal)
     }
 
     /// Whether a tree holds a table past `maximumTableNesting` or over the grid
@@ -110,6 +151,10 @@ enum TableSupport {
     private static let pictureTags: Set<String> = [
         "img", "svg", "video", "audio", "iframe", "embed", "object", "canvas", "math",
     ]
+
+    /// Whether the box tree builds `node` as a picture or an embed, whatever its `display`:
+    /// it is never a table part, and CSS's anonymous table boxes leave it where it is.
+    static func isPicture(_ node: ComputedStyleNode) -> Bool { pictureTags.contains(node.tag) }
 
     /// Whether `display` makes the node a table or a part of one.
     private static func takesTableRole(_ node: ComputedStyleNode) -> Bool {

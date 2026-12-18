@@ -486,7 +486,8 @@ final class ComputedStyleTreeBuilder {
     /// gets the anonymous cell, and the row around it, that a browser puts there; rows, row
     /// groups, captions and columns outside a table get one anonymous table. White space at
     /// either end of such a run stays outside it, where the box tree passes it by. A run of
-    /// cells alone is left to `wrappingStrayTableCells`.
+    /// cells alone is left to `wrappingStrayTableCells`. A picture is never a table part
+    /// (`TableSupport.isPicture`): given a table role, it is content like any other.
     @inline(never)
     static func wrappingStrayTableContent(_ children: [StyleTreeChild], parent: ComputedStyle,
                                           nextNodeID: inout Int) -> [StyleTreeChild] {
@@ -496,11 +497,11 @@ final class ComputedStyleTreeBuilder {
                                       .tableCaption, .tableColumn, .tableColumnGroup]
         let groups: Set<CSSDisplay> = [.tableRowGroup, .tableHeaderGroup, .tableFooterGroup]
         func display(_ child: StyleTreeChild) -> CSSDisplay? {
-            if case .element(let node) = child { return node.style.display }
+            if case .element(let node) = child { return TableSupport.isPicture(node) ? .inline : node.style.display }
             return nil
         }
         func isBlank(_ child: StyleTreeChild) -> Bool {
-            if case .text(let text) = child { return text.allSatisfy(\.isWhitespace) }
+            if case .text(let text) = child { return isCollapsibleBlank(text, in: parent) }
             return false
         }
         // An inline-table of plain content is one box on the line (`TableSupport.laysOutAsInlineTable`).
@@ -576,14 +577,23 @@ final class ComputedStyleTreeBuilder {
         return result
     }
 
+    /// Whether `text` is white space that collapses away (CSS Text §4.1: only space, tab, line
+    /// feed, carriage return and form feed, and not where `white-space` keeps them): a no-break
+    /// or ideographic space is content, and so is white space a `pre` keeps.
+    static func isCollapsibleBlank(_ text: String, in style: ComputedStyle) -> Bool {
+        guard style.whiteSpace != .pre, style.whiteSpace != .preWrap else { return false }
+        return text.unicodeScalars.allSatisfy { " \t\n\r\u{0C}".unicodeScalars.contains($0) }
+    }
+
     /// A `display: table-cell` box whose parent is not a row gets the row and
     /// the table CSS 2.1 §17.2.1 puts around it: cells next to each other
     /// share one anonymous row of one anonymous table. The table is as wide as
     /// its content, which is what books use a lone cell for (a picture in a
     /// box that hugs it). The anonymous boxes carry only what they inherit.
     static func wrappingStrayTableCells(_ children: [StyleTreeChild], parent: ComputedStyle) -> [StyleTreeChild] {
+        func isCell(_ node: ComputedStyleNode) -> Bool { node.style.display == .tableCell && !TableSupport.isPicture(node) }
         guard parent.display != .tableRow, children.contains(where: {
-            if case .element(let node) = $0 { return node.style.display == .tableCell }
+            if case .element(let node) = $0 { return isCell(node) }
             return false
         }) else { return children }
         var result: [StyleTreeChild] = []
@@ -619,10 +629,10 @@ final class ComputedStyleTreeBuilder {
         }
         for child in children {
             switch child {
-            case .element(let node) where node.style.display == .tableCell:
+            case .element(let node) where isCell(node):
                 pendingSpace = []
                 cells.append(child)
-            case .text(let text) where !cells.isEmpty && text.allSatisfy(\.isWhitespace):
+            case .text(let text) where !cells.isEmpty && isCollapsibleBlank(text, in: parent):
                 pendingSpace.append(child)
             default:
                 flush()

@@ -105,7 +105,9 @@ enum BoxTreeBuilder {
         var anchorStack: [String] = []
         if let anchor = node.anchorID { anchorStack.append(anchor) }
         if let marker = insideMarkerText(of: node) {
-            pendingInline.append(generatedTextRun(marker, node: node, at: sourceText.currentOffset))
+            var run = generatedTextRun(marker, node: node, at: sourceText.currentOffset)
+            run.isListMarker = true
+            pendingInline.append(run)
         }
 
         for child in node.children {
@@ -152,6 +154,8 @@ enum BoxTreeBuilder {
                         combinesUpright: config.writingMode == .verticalRTL,
                         imageLoader: imageLoader
                     )
+                } else if isReadingOfLaidOutRuby(elementNode, in: node) {
+                    appendReadingOfLaidOutRuby(elementNode, to: &pendingInline, at: sourceText.currentOffset)
                 } else if formsOwnBox(elementNode) {
                     flushGroup(
                         &pendingInline,
@@ -1161,6 +1165,20 @@ enum BoxTreeBuilder {
         _ boxCount: inout Int
     ) -> Void
 
+    /// Whether `child` is an `rt` or `rp` of a ruby the layout sets as inline content (one
+    /// `HorizontalRubySupport.structures` does not take): whatever its `display`, a reading
+    /// is no source text and an `rp` shows nothing, so a block or inline-block one is not
+    /// built as a box of its own, which would put its reading in the source.
+    private static func isReadingOfLaidOutRuby(_ child: ComputedStyleNode, in parent: ComputedStyleNode) -> Bool {
+        parent.tag == "ruby" && (child.tag == "rt" || child.tag == "rp") && child.style.display != .none
+    }
+
+    @inline(never)
+    private static func appendReadingOfLaidOutRuby(_ node: ComputedStyleNode, to runs: inout [InlineRun], at offset: Int) {
+        guard node.tag == "rt" else { return }
+        appendReadingAsText(node, to: &runs, at: offset)
+    }
+
     private static func collectInline(
         _ node: ComputedStyleNode,
         into runs: inout [InlineRun],
@@ -1268,6 +1286,8 @@ enum BoxTreeBuilder {
                         combinesUpright: config.writingMode == .verticalRTL,
                         imageLoader: imageLoader
                     )
+                } else if isReadingOfLaidOutRuby(elementNode, in: node) {
+                    appendReadingOfLaidOutRuby(elementNode, to: &runs, at: sourceText.currentOffset)
                 } else if splitsInlineBox(elementNode.style) {
                     split(elementNode, runs: &runs, sourceText: &sourceText,
                           anchors: &anchors, anchorStack: &localStack, boxCount: &boxCount)
@@ -1428,9 +1448,11 @@ enum BoxTreeBuilder {
         let collapsed = InlineLayout.collapseText(raw, mode: style.whiteSpace)
         guard !collapsed.isEmpty else { return }
         let isWhitespaceOnly = collapsed.allSatisfy { $0 == " " || $0 == "\t" }
-        if isWhitespaceOnly && runs.isEmpty {
+        if isWhitespaceOnly && runs.allSatisfy(\.isListMarker) {
             // Leading whitespace at a group start (e.g. pretty-printed XHTML
-            // between block siblings): dropped, never rendered.
+            // between block siblings): dropped, never rendered. An inside list
+            // marker does not count, so the source is the same whatever the
+            // marker's position.
             return
         }
         if !isWhitespaceOnly {

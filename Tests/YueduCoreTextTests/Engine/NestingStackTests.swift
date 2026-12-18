@@ -22,6 +22,12 @@ struct NestingStackTests {
         // A table in a cell, as deep as admission takes them (`TableSupport.maximumTableNesting`):
         // a table and a cell a level, and the table's own layout in between.
         ("<table><tr><td>", "</td></tr></table>", 2),
+        // A third table in a cell is laid out as blocks (`TableSupport.flatteningTablesPastLimits`):
+        // the table and its cell a level each, as deep as its elements; its rows give way.
+        ("<table><tr><td>", "</td></tr></table>", 3),
+        // `display: table` boxes in one another, each in the anonymous row and cell CSS puts
+        // there: from the third on, the anonymous boxes give way and each is one block.
+        ("<div style=\"display:table\">", "</div>", 4),
         // An inline-table with rows in a cell, laid out from its line.
         ("<table><tr><td><span style=\"display:inline-table\"><span style=\"display:table-row\">"
             + "<span style=\"display:table-cell\">", "</span></span></span></td></tr></table>", 1),
