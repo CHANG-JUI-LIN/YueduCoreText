@@ -192,9 +192,10 @@ extension ConsumerTests {
             bytes[$0] < 100 && bytes[$0 + 1] < 100 && bytes[$0 + 2] < 100
         }.count > 100)
         let vertical = BrowserLayoutConfig(writingMode: .verticalRTL)
-        // (A float is laid out in vertical text since 0.29.0, and an unknown
-        // `text-combine-upright` value is dropped since 0.41.0; a `max-width` is not laid out.)
-        for html in ["<p style='max-width:30px'>限寬</p>",
+        // (A float is laid out in vertical text since 0.29.0, an unknown `text-combine-upright`
+        // value is dropped since 0.41.0 and `max-width` is laid out since 0.42.0; vector SVG
+        // with no host to draw it is not.)
+        for html in ["<p><svg width='10' height='10'><circle cx='5' cy='5' r='5'/></svg></p>",
                      "<p style='writing-mode:vertical-lr'>未支援</p>",
                      "<p><ruby>年<rt><span style='text-combine-upright:all'>12</span></rt></ruby></p>"] {
             do { _ = try HTMLLayoutDocument(html: html, configuration: vertical).makePageSession(); Issue.record("Unsupported vertical subset accepted") }
