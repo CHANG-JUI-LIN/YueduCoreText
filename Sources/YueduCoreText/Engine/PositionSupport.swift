@@ -22,8 +22,12 @@ import AppKit
 ///   or is not a block made of blocks (the box would sit among lines of text);
 /// - a box with no `top`, or neither `left` nor `right`: its place would be
 ///   where the flow left it, which the engine does not track for it;
-/// - a percentage `top`, which needs the containing block's height;
-/// - vertical writing.
+/// - a percentage `top`, which needs the containing block's height.
+///
+/// In vertical text the box is judged on the canonical axes the layout runs on
+/// (`LogicalFlow.style`): its `right` is the canonical top and its `top` and `bottom`
+/// the canonical left and right, so a box pinned by `left` alone across the page is
+/// turned away as one pinned by `bottom` is in horizontal text.
 ///
 /// `fixed` and `sticky` are turned away from the declaration itself
 /// (`BrowserLayoutCapabilityScanner`).
@@ -44,12 +48,12 @@ enum PositionSupport {
 
     private static func canPlace(_ element: ComputedStyleNode, in parent: ComputedStyleNode,
                                  writingMode: ReaderWritingMode) -> Bool {
-        guard writingMode == .horizontal,
-              element.style.display == .block,
+        let style = LogicalFlow.style(element.style, mode: writingMode)
+        guard element.style.display == .block,
               parent.style.display == .block,
               parent.style.position == .relative || parent.style.position == .absolute,
-              let top = element.style.insetTop,
-              element.style.insetLeft != nil || element.style.insetRight != nil
+              let top = style.insetTop,
+              style.insetLeft != nil || style.insetRight != nil
         else { return false }
         if case .percent = top { return false }
         // The parent holds blocks only, so nothing of it is a line of text.

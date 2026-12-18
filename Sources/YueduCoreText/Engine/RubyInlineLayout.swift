@@ -17,6 +17,10 @@ struct RubyLinePiece {
     let font: PlatformFont
     let x: CGFloat
     let width: CGFloat
+    /// A picture in the base (`RubyInlinePiece.atomic`), drawn where its character stands.
+    var atomic: AtomicInline? = nil
+    /// A 縦中横 cell in the base (`RubyInlinePiece.combined`), drawn where it stands.
+    var combined: CombinedUprightBox? = nil
 }
 
 struct RubyLine {
@@ -78,6 +82,8 @@ enum RubyInlineLayout {
         let sourceRange: NSRange
         let nodeID: Int
         let linkTarget: String?
+        var atomic: AtomicInline? = nil
+        var combined: CombinedUprightUnit? = nil
     }
 
     /// `fonts` is the line's font cache, when it has one: a chapter of thousands of rubies
@@ -97,7 +103,9 @@ enum RubyInlineLayout {
                     style: $0.style,
                     sourceRange: $0.sourceRange,
                     nodeID: $0.nodeID,
-                    linkTarget: $0.linkTarget
+                    linkTarget: $0.linkTarget,
+                    atomic: $0.atomic,
+                    combined: $0.combined
                 )
             },
             fontResolver: fontResolver, fonts: fonts,
@@ -267,12 +275,24 @@ enum RubyInlineLayout {
         let attributed = NSMutableAttributedString()
         var starts: [Int] = []
         var fonts: [PlatformFont] = []
-        for input in inputs {
+        var combinedBoxes: [Int: CombinedUprightBox] = [:]
+        for (index, input) in inputs.enumerated() {
             starts.append(attributed.length)
             let resolve = { InlineLayout.resolvedFont(for: input.style, resolver: fontResolver) }
             let font = cache.map { $0.resolve(input.style, make: resolve) } ?? resolve()
             fonts.append(font)
-            if let attributedSource {
+            if let atomic = input.atomic {
+                attributed.append(InlineLayout.pictureCharacter(atomic, font: font))
+            } else if let unit = input.combined {
+                // One upright cell, an em down the column and across it, centred on the
+                // column's centre line, as on any line (`InlineLayout`).
+                let combined = CombinedUprightLayout.measure(
+                    unit: unit, fontResolver: fontResolver, attributedSource: attributedSource,
+                    cjkTypographyStyle: cjkTypographyStyle)
+                combinedBoxes[index] = combined
+                attributed.append(InlineLayout.boxCharacter(
+                    width: combined.em, ascent: combined.em / 2, descent: combined.em / 2, font: font))
+            } else if let attributedSource {
                 attributed.append(attributedSource.attributedSubstring(from: input.sourceRange))
             } else {
                 attributed.append(NSAttributedString(
@@ -310,6 +330,12 @@ enum RubyInlineLayout {
                 descent = max(descent, content.descent)
             }
         }
+        // A picture's box, as a line holds it: bottom on the baseline, or across a vertical
+        // line centred on it (`AtomicInline.descent`).
+        for atomic in inputs.compactMap(\.atomic) {
+            ascent = max(ascent, atomic.usedSize.height - atomic.descent)
+            descent = max(descent, atomic.descent)
+        }
         var fallbackAscent: CGFloat = 0
         var fallbackDescent: CGFloat = 0
         let string = attributed.string as NSString
@@ -342,7 +368,9 @@ enum RubyInlineLayout {
                 linkTarget: inputs[index].linkTarget,
                 font: fonts[index],
                 x: x0,
-                width: max(0, x1 - x0)
+                width: max(0, x1 - x0),
+                atomic: inputs[index].atomic,
+                combined: combinedBoxes[index]
             )
         }
         return RubyLine(

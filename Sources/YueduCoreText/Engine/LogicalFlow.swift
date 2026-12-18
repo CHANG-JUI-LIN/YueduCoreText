@@ -45,8 +45,7 @@ enum LogicalFlow {
         s.marginBottom = p.marginLeft.turned; s.marginLeft = p.marginTop.turned
         s.paddingTop = p.paddingRight.turned; s.paddingRight = p.paddingBottom.turned
         s.paddingBottom = p.paddingLeft.turned; s.paddingLeft = p.paddingTop.turned
-        // Insets map as margins do; positioning is horizontal only (`PositionSupport`),
-        // so nothing reads them here yet.
+        // Insets map as margins do (`PositionSupport`).
         if p.insetTop != nil || p.insetRight != nil || p.insetBottom != nil || p.insetLeft != nil {
             s.insetTop = p.insetRight?.turned; s.insetRight = p.insetBottom?.turned
             s.insetBottom = p.insetLeft?.turned; s.insetLeft = p.insetTop?.turned
@@ -229,14 +228,20 @@ enum LogicalFlow {
 /// A table lays out on the transposed axes as a horizontal one does: its rows run from
 /// right to left and each row's cells from top to bottom, as WKWebView (iOS 27.2) sets them.
 ///
-/// An image as a ruby's base, vector SVG and flex containers of several items
-/// (`FlexSupport`) are still turned away.
+/// So do a flex container and a box positioned in one (`FlexSupport`, `PositionSupport`):
+/// a flex row runs down the column and a column from right to left, and a box is pinned by
+/// its `right` and its `top` or `bottom`.
+///
+/// A gaiji picture or a 縦中横 cell in a ruby's base is set on the base's line
+/// (`HorizontalRubySupport`). Another picture in a ruby and vector SVG are still turned away.
 /// Consumers receive a fact, never an empty page.
 enum VerticalTextSupport {
     /// `mediaPrepared`: the tree layout meets, after the media pass, which has made every
     /// embedding element it can a picture; without it, the tree as written, which admission
     /// judges as layout will meet it.
-    static func accepts(_ node: ComputedStyleNode, inRuby: Bool = false, mediaPrepared: Bool = false) -> Bool {
+    /// `inAnnotation`: inside a ruby's `rt` or `rtc`, which hold text only.
+    static func accepts(_ node: ComputedStyleNode, inRuby: Bool = false, inAnnotation: Bool = false,
+                        mediaPrepared: Bool = false) -> Bool {
         // An img is `inline-block` by the UA sheet, and laid out as a replaced element
         // whatever its display; only another element's inline-block is a block container.
         // An svg that only wraps one picture (the usual cover page) is that
@@ -252,18 +257,26 @@ enum VerticalTextSupport {
         // Before the pass, an embedding element that will be a picture is one already.
         let embedded = !mediaPrepared && displayed && (["video", "audio", "iframe", "embed", "canvas"].contains(node.tag)
             || (node.tag == "object" && EmbeddedContent.objectIsPicture(node)))
-        if (node.tag == "svg" && !image) || unplayedVideo || ((image || embedded) && inRuby) {
+        // A gaiji in a ruby's base is set upright on the base's line as any inline picture
+        // is (`HorizontalRubySupport.isBasePicture`).
+        let basePicture = inRuby && !inAnnotation && HorizontalRubySupport.isBasePicture(node)
+        if (node.tag == "svg" && !image) || unplayedVideo || ((image || embedded) && inRuby && !basePicture) {
             return false
         }
-        // A combined run is one upright cell of plain text: never ruby, nor inside it.
         let ruby = inRuby || ["ruby", "rb", "rt", "rtc", "rp"].contains(node.tag)
+        let annotation = inAnnotation || node.tag == "rt" || node.tag == "rtc"
         switch node.style.textCombineUpright {
         // The cascade ignores a value it does not know (`ComputedStylePropertyApplier`).
         case .none, .unsupported: break
-        case .all, .digits: if ruby { return false }
+        // A combined run is one upright cell of plain text. In a ruby's base it is a cell of
+        // the base's line; a reading holds plain text only, and a ruby element that combines
+        // hands the value to its reading.
+        case .all, .digits: if annotation || node.tag == "ruby" { return false }
         }
         return node.children.allSatisfy {
-            if case .element(let child) = $0 { return accepts(child, inRuby: ruby, mediaPrepared: mediaPrepared) }
+            if case .element(let child) = $0 {
+                return accepts(child, inRuby: ruby, inAnnotation: annotation, mediaPrepared: mediaPrepared)
+            }
             return true
         }
     }

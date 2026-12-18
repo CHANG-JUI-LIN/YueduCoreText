@@ -111,7 +111,8 @@ enum HorizontalRubySupport {
         for child in node.children {
             if child.elementNode?.tag == "rp" { continue }
             if let rt = child.elementNode, rt.tag == "rt" {
-                guard isSupportedAnnotation(rt), containsVisibleBase(pending), supportedInlineBase(pending)
+                guard isSupportedAnnotation(rt), containsVisibleBase(pending),
+                      supportedInlineBase(pending, allowsPictures: true)
                 else { return nil }
                 pairs.append(HorizontalRubyStructure(ruby: node, baseChildren: pending, annotation: rt))
                 pending.removeAll()
@@ -145,6 +146,7 @@ enum HorizontalRubySupport {
                 rubies += 1
                 return innerRuby(element) != nil
             }
+            if isBasePicture(element) { return true }
             guard element.style.display == .inline, !element.style.isFloated,
                   !isStructural(element) else { return false }
             return nestedBase(element.children, rubies: &rubies)
@@ -199,23 +201,35 @@ enum HorizontalRubySupport {
             case .text(let text):
                 return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             case .element(let element):
-                return containsVisibleBase(element.children)
+                return isBasePicture(element) || containsVisibleBase(element.children)
             }
         }
     }
 
-    private static func supportedInlineBase(_ children: [StyleTreeChild]) -> Bool {
+    /// An `img` in a ruby's base, set on the base's line as an inline picture: the gaiji
+    /// Japanese books draw characters no font has with, a reading over it (measured, WKWebView
+    /// iOS 27.2, the app's fixtures S037 and S037a). Not floated nor positioned, and shown:
+    /// the UA sheet makes it `inline-block`, which is the replaced element it is.
+    static func isBasePicture(_ element: ComputedStyleNode) -> Bool {
+        element.tag == "img" && !element.style.isHidden && !element.style.isFloated
+            && !element.style.isAbsolutelyPositioned
+            && (element.style.display == .inline || element.style.display == .inlineBlock)
+    }
+
+    /// `allowsPictures`: a base's pictures (`isBasePicture`); an annotation holds text only.
+    private static func supportedInlineBase(_ children: [StyleTreeChild], allowsPictures: Bool = false) -> Bool {
         children.allSatisfy { child in
             switch child {
             case .text:
                 return true
             case .element(let element):
+                if allowsPictures, isBasePicture(element) { return true }
                 guard element.style.display == .inline,
                       !element.style.isFloated,
                       !isStructural(element) else {
                     return false
                 }
-                return supportedInlineBase(element.children)
+                return supportedInlineBase(element.children, allowsPictures: allowsPictures)
             }
         }
     }
@@ -250,6 +264,10 @@ struct RubyInlinePiece {
     let sourceRange: NSRange
     let nodeID: Int
     let linkTarget: String?
+    /// A picture in the base (a gaiji): `text` is U+FFFC, its one character of the source.
+    var atomic: AtomicInline? = nil
+    /// Authored 縦中横 in a vertical base: one upright cell (`CombinedUprightUnit`).
+    var combined: CombinedUprightUnit? = nil
 }
 
 struct RubyAnnotationPiece {
@@ -278,7 +296,7 @@ struct RubyInnerAnnotation {
 /// source coordinate space; the annotation deliberately has no independent
 /// source range and maps back to the complete base range later.
 struct RubyInlineUnit {
-    let base: [RubyInlinePiece]
+    var base: [RubyInlinePiece]
     /// The ruby's own annotation, over the whole base.
     let annotation: RubyAnnotation
     let sourceRange: NSRange

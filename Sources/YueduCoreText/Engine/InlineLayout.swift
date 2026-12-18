@@ -19,7 +19,7 @@ struct InlineRun {
     /// True for `<br>`: the text is "\n" and must survive all whitespace modes.
     let isHardBreak: Bool
     let atomic: AtomicInline?
-    let ruby: RubyInlineUnit?
+    var ruby: RubyInlineUnit?
     /// Authored 縦中横: one upright cell holding these characters set horizontally.
     let combined: CombinedUprightUnit?
     /// An inline-block's content box, built and laid out as its own block
@@ -1633,6 +1633,30 @@ extension InlineLayout {
         }
         return NSAttributedString(string: "\u{FFFC}", attributes: [
             kCTRunDelegateAttributeName as NSAttributedString.Key: delegate,
+        ])
+    }
+
+    /// One object-replacement character that holds `atomic` on its line as an inline picture
+    /// does: its bottom on the baseline, or across a vertical line centred on it
+    /// (`AtomicInline.descent`). A gaiji in a ruby's base (`RubyInlineLayout`).
+    static func pictureCharacter(_ atomic: AtomicInline, font: PlatformFont) -> NSAttributedString {
+        boxCharacter(width: atomic.usedSize.width, ascent: atomic.usedSize.height - atomic.descent,
+                     descent: atomic.descent, font: font)
+    }
+
+    /// One object-replacement character that takes `width` along its line, `ascent` above
+    /// its baseline and `descent` below: a box a line holds, set in `font`.
+    static func boxCharacter(width: CGFloat, ascent: CGFloat, descent: CGFloat,
+                             font: PlatformFont) -> NSAttributedString {
+        var callbacks = AtomicInlineBox.callbacks
+        let box = AtomicInlineBox(width: width, ascent: ascent, descent: descent)
+        guard let delegate = CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(box).toOpaque()) else {
+            // Still the box's one character, so the pieces after it keep their offsets.
+            return NSAttributedString(string: "\u{FFFC}", attributes: [.font: font])
+        }
+        return NSAttributedString(string: "\u{FFFC}", attributes: [
+            kCTRunDelegateAttributeName as NSAttributedString.Key: delegate,
+            .font: font,
         ])
     }
 }

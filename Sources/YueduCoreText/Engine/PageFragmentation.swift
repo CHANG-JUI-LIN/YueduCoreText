@@ -1796,6 +1796,62 @@ struct PageWalker {
         let ruby = step.ruby
         let baseBaseline = step.baseBaselineY + displacementY
         var children: [Fragment] = zip(ruby.base.pieces, ruby.basePieceShifts).map { piece, shift in
+            if let atomic = piece.atomic {
+                // A gaiji: drawn where its character stands on the base's line, as an inline
+                // picture is (`StepImage`), its bottom on the baseline or centred across it.
+                let document = DocumentRect(rawValue: CGRect(
+                    x: step.originX + ruby.baseOffsetX + shift + piece.x,
+                    y: baseBaseline - (atomic.usedSize.height - atomic.descent),
+                    width: atomic.usedSize.width,
+                    height: atomic.usedSize.height
+                ))
+                let canvas = canvasRect(forDocument: document, pageIndex: pageIndex)
+                var fragment = ImageFragment(
+                    source: atomic.source,
+                    image: atomic.image,
+                    sourceRange: piece.sourceRange,
+                    nodeID: piece.nodeID,
+                    linkTarget: piece.linkTarget,
+                    writingMode: step.writingMode,
+                    rect: canvas,
+                    documentRect: document,
+                    alt: nil
+                )
+                fragment.tiling = ObjectFit.tiling(piece.style.objectFit, natural: atomic.image.size,
+                                                   box: canvas.rawValue, writingMode: step.writingMode)
+                fragment.paintTransform = pageTransform(step.rotation, displacementY: displacementY, pageIndex: pageIndex)
+                return .image(fragment)
+            }
+            if let combined = piece.combined {
+                // A 縦中横 cell: its place along the base's line and the line's centre line,
+                // which turning to the page makes one upright em square (`LogicalFlow`).
+                let document = DocumentRect(rawValue: CGRect(
+                    x: step.originX + ruby.baseOffsetX + shift + piece.x,
+                    y: baseBaseline - ruby.base.ascent,
+                    width: combined.em,
+                    height: ruby.base.ascent + ruby.base.descent
+                ))
+                let canvas = canvasRect(forDocument: document, pageIndex: pageIndex)
+                var fragment = TextFragment(
+                    sourceRange: piece.sourceRange,
+                    nodeID: piece.nodeID,
+                    linkTarget: piece.linkTarget,
+                    writingMode: step.writingMode,
+                    rect: canvas,
+                    documentRect: document,
+                    baselineY: canvas.minY + ruby.base.ascent,
+                    font: piece.font,
+                    color: piece.style.color ?? .black,
+                    ctLine: combined.line,
+                    sourceMapping: .linear(shapedRange: NSRange(
+                        location: 0, length: CTLineGetStringRange(combined.line).length)),
+                    renderedTextOverride: nil
+                )
+                fragment.isCombinedUpright = true
+                fragment.textEmphasis = step.textEmphasis
+                fragment.paintTransform = pageTransform(step.rotation, displacementY: displacementY, pageIndex: pageIndex)
+                return .text(fragment)
+            }
             let document = DocumentRect(rawValue: CGRect(
                 x: step.originX + ruby.baseOffsetX + shift + piece.x,
                 y: baseBaseline - ruby.base.ascent,

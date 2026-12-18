@@ -100,10 +100,35 @@ struct TextCombineUprightTests {
         #expect(cells.map(\.text) == ["12"])
     }
 
-    @Test("Ruby with 縦中横 is not laid out here, and horizontal text ignores the property")
+    @Test("A 縦中横 cell in a ruby's base is one cell of the base's line, its reading beside it")
+    func cellInARubyBase() async throws {
+        let (list, source, supported) = try await layout("平成<ruby><span class='tcy'>12</span><rt>じゅうに</rt></ruby>年")
+        #expect(supported)
+        #expect(source.contains("平成12年"))
+        let items = texts(list)
+        let cell = try #require(items.first { $0.writingMode == .horizontal && $0.text == "12" })
+        #expect(cell.sourceRange == (source as NSString).range(of: "12"))
+        let before = try #require(items.first { $0.writingMode == .verticalRTL && $0.text.hasSuffix("成") })
+        let after = try #require(items.first { $0.writingMode == .verticalRTL && $0.text.hasPrefix("年") })
+        // Across: centred on the column's centre line, which a vertical fragment's
+        // baseline is; the reading widens the line box on one side only.
+        #expect(abs(cell.rect.rawValue.midX - before.baselineY) < 0.5, "cell \(cell.rect.rawValue) centre \(before.baselineY)")
+        #expect(abs(cell.rect.rawValue.height - Self.em) < 0.01)
+        // The reading runs longer than the cell, so the base is spread under it: the cell
+        // keeps its em, between its neighbours, in the order of the source.
+        #expect(cell.rect.rawValue.minY >= before.rect.rawValue.maxY - 0.5)
+        #expect(after.rect.rawValue.minY >= cell.rect.rawValue.maxY - 0.5)
+        let reading = try #require(items.first { $0.text == "じゅうに" })
+        // Over a vertical line is its right.
+        #expect(reading.rect.rawValue.minX >= cell.rect.rawValue.maxX - 0.5)
+    }
+
+    @Test("A reading that combines, or a ruby element that hands it the value, is not laid out here; horizontal text ignores the property")
     func outsideScope() async throws {
         let (_, _, rubySupported) = try await layout("<ruby class='tcy'>12<rt>じゅうに</rt></ruby>")
         #expect(!rubySupported)
+        let (_, _, readingSupported) = try await layout("第<ruby>十二<rt><span class='tcy'>12</span></rt></ruby>巻")
+        #expect(!readingSupported)
         let (list, _, supported) = try await layout("第<span class='tcy'>12</span>回", vertical: false)
         #expect(supported)
         #expect(texts(list).allSatisfy { $0.writingMode == .horizontal })

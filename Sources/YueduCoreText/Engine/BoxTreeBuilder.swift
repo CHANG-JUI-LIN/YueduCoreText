@@ -145,7 +145,9 @@ enum BoxTreeBuilder {
                         to: &pendingInline,
                         sourceText: &sourceText,
                         anchors: &anchors,
-                        anchorStack: &anchorStack
+                        anchorStack: &anchorStack,
+                        combinesUpright: config.writingMode == .verticalRTL,
+                        imageLoader: imageLoader
                     )
                 } else if formsOwnBox(elementNode) {
                     flushGroup(
@@ -530,10 +532,20 @@ enum BoxTreeBuilder {
                 segmentBoxes += preferredOuterWidth(of: unit, available: available, config: config)
                 continue
             }
-            if let unit = run.ruby {
+            if var unit = run.ruby {
                 // The room the line gives it: its base or its annotation, whichever is longer.
                 // On the line it is a box between the text either side, which is not kerned
-                // across it.
+                // across it. A gaiji in its base takes the width its style gives it.
+                unit.base = unit.base.map { piece in
+                    guard let atomic = piece.atomic else { return piece }
+                    var piece = piece
+                    piece.atomic = AtomicInline(
+                        source: atomic.source, image: atomic.image,
+                        usedSize: CGSize(width: preferredWidth(of: atomic, style: piece.style, config: config),
+                                         height: atomic.usedSize.height),
+                        nodeID: atomic.nodeID, linkTarget: atomic.linkTarget, descent: atomic.descent)
+                    return piece
+                }
                 segment.append(InlineLayout.placeholder(width: RubyInlineLayout.measure(
                     unit: unit, fontResolver: config.fontResolver, writingMode: config.writingMode,
                     cjkTypographyStyle: config.cjkTypographyStyle).advance))
@@ -1221,7 +1233,9 @@ enum BoxTreeBuilder {
                         to: &runs,
                         sourceText: &sourceText,
                         anchors: &anchors,
-                        anchorStack: &localStack
+                        anchorStack: &localStack,
+                        combinesUpright: config.writingMode == .verticalRTL,
+                        imageLoader: imageLoader
                     )
                 } else if splitsInlineBox(elementNode.style) {
                     split(elementNode, runs: &runs, sourceText: &sourceText,
@@ -1433,7 +1447,9 @@ enum BoxTreeBuilder {
         to runs: inout [InlineRun],
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
-        anchorStack: inout [String]
+        anchorStack: inout [String],
+        combinesUpright: Bool,
+        imageLoader: (String) -> PlatformImage?
     ) {
         guard let structures = HorizontalRubySupport.structures(for: node) else {
             assertionFailure("unsupported Ruby reached BoxTreeBuilder")
@@ -1452,7 +1468,9 @@ enum BoxTreeBuilder {
                 inner: &inner,
                 sourceText: &sourceText,
                 anchors: &anchors,
-                anchorStack: &localAnchors
+                anchorStack: &localAnchors,
+                combinesUpright: combinesUpright,
+                imageLoader: imageLoader
             )
             let pieces = baseRuns.map {
                 RubyInlinePiece(
@@ -1460,12 +1478,21 @@ enum BoxTreeBuilder {
                     style: $0.style,
                     sourceRange: $0.sourceRange,
                     nodeID: $0.nodeID,
-                    linkTarget: $0.linkTarget
+                    linkTarget: $0.linkTarget,
+                    atomic: $0.atomic,
+                    combined: $0.combined
                 )
             }
             guard let first = pieces.first, let last = pieces.last else {
-                assertionFailure("validated Ruby produced no base pieces")
-                return
+                // A base of pictures only, none of which loaded: nothing to set the reading
+                // over. The pictures keep their characters of the source, undrawn, as a
+                // missing picture elsewhere does (`appendImageRun`).
+                assert(structure.baseChildren.contains { child in
+                    if case .element(let element) = child { return HorizontalRubySupport.isBasePicture(element) }
+                    return false
+                }, "validated Ruby produced no base pieces")
+                anchorStack.removeAll()
+                continue
             }
             anchorStack.removeAll()
 
@@ -1512,17 +1539,20 @@ enum BoxTreeBuilder {
         inner: inout [RubyInnerAnnotation],
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
-        anchorStack: inout [String]
+        anchorStack: inout [String],
+        combinesUpright: Bool,
+        imageLoader: (String) -> PlatformImage?
     ) {
         for child in children {
             switch child {
             case .text(let raw):
+                // Authored 縦中横 in a vertical base is a cell of the base's line.
                 appendTextNode(
                     raw,
                     style: inheritedNode.style,
                     nodeID: inheritedNode.nodeID,
                     link: inheritedNode.linkTarget,
-                    combinesUpright: false,
+                    combinesUpright: combinesUpright,
                     to: &runs,
                     sourceText: &sourceText,
                     anchors: &anchors,
@@ -1530,6 +1560,12 @@ enum BoxTreeBuilder {
                 )
             case .element(let element):
                 guard element.tag != "rp" else { continue }
+                if HorizontalRubySupport.isBasePicture(element) {
+                    registerAnchors(&anchorStack, ownID: element.anchorID, anchors: &anchors,
+                                    at: sourceText.currentOffset)
+                    appendImageRun(element, to: &runs, sourceText: &sourceText, imageLoader: imageLoader)
+                    continue
+                }
                 var nestedAnchors = anchorStack
                 if let own = element.anchorID { nestedAnchors.append(own) }
                 let structure = element.tag == "ruby" ? HorizontalRubySupport.innerRuby(element) : nil
@@ -1541,7 +1577,9 @@ enum BoxTreeBuilder {
                     inner: &inner,
                     sourceText: &sourceText,
                     anchors: &anchors,
-                    anchorStack: &nestedAnchors
+                    anchorStack: &nestedAnchors,
+                    combinesUpright: combinesUpright,
+                    imageLoader: imageLoader
                 )
                 if let structure, runs.count > start {
                     var pieces: [RubyAnnotationPiece] = []

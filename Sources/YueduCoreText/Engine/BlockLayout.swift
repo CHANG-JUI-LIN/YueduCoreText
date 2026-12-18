@@ -1034,15 +1034,17 @@ enum BlockLayout {
         viewportHeight: CGFloat? = nil,
         viewportWidth: CGFloat? = nil
     ) -> [InlineRun] {
-        guard runs.contains(where: { $0.atomic != nil }) else { return runs }
+        guard runs.contains(where: { run in
+            run.atomic != nil || run.ruby?.base.contains { $0.atomic != nil } == true
+        }) else { return runs }
         let containerHeight = definiteContentHeight(
             of: percentageHeightBlock(containingBlock), rootFontSize: rootFontSize, textWritingMode: textWritingMode,
             viewportHeight: viewportHeight, viewportWidth: viewportWidth)
-        return runs.map { run in
-            guard let atomic = run.atomic else { return run }
+        /// The picture at its used size, or nil when that is the size it has.
+        func sized(_ atomic: AtomicInline, style: ComputedStyle) -> AtomicInline? {
             var usedSize = resolveReplacedSize(
                 intrinsic: intrinsicSize(of: atomic.image, textWritingMode: textWritingMode),
-                style: run.style,
+                style: style,
                 containerWidth: containingInlineSize,
                 rootFontSize: rootFontSize,
                 containerHeight: containerHeight,
@@ -1056,12 +1058,38 @@ enum BlockLayout {
             if let limit = pictureBlockLimit(fragmentHeight: fragmentHeight, viewportHeight: viewportHeight,
                                              textWritingMode: textWritingMode), usedSize.height > limit {
                 usedSize = ObjectFit.fitted(usedSize, width: usedSize.width, height: limit,
-                                            keepsRatio: run.style.objectFit == .fill)
+                                            keepsRatio: style.objectFit == .fill)
             }
             let descent = textWritingMode == .horizontal
                 ? baselineDescent(of: atomic.image, usedHeight: usedSize.height)
                 : usedSize.height / 2
-            guard usedSize != atomic.usedSize || descent != atomic.descent else { return run }
+            guard usedSize != atomic.usedSize || descent != atomic.descent else { return nil }
+            return AtomicInline(
+                source: atomic.source,
+                image: atomic.image,
+                usedSize: usedSize,
+                nodeID: atomic.nodeID,
+                linkTarget: atomic.linkTarget,
+                descent: descent
+            )
+        }
+        return runs.map { run in
+            if var unit = run.ruby {
+                // A gaiji in a ruby's base is sized as any inline picture is.
+                var changed = false
+                unit.base = unit.base.map { piece in
+                    guard let atomic = piece.atomic, let used = sized(atomic, style: piece.style) else { return piece }
+                    changed = true
+                    var piece = piece
+                    piece.atomic = used
+                    return piece
+                }
+                guard changed else { return run }
+                var resolved = run
+                resolved.ruby = unit
+                return resolved
+            }
+            guard let atomic = run.atomic, let used = sized(atomic, style: run.style) else { return run }
             var resolved = InlineRun(
                 text: run.text,
                 style: run.style,
@@ -1069,14 +1097,7 @@ enum BlockLayout {
                 nodeID: run.nodeID,
                 linkTarget: run.linkTarget,
                 isHardBreak: run.isHardBreak,
-                atomic: AtomicInline(
-                    source: atomic.source,
-                    image: atomic.image,
-                    usedSize: usedSize,
-                    nodeID: atomic.nodeID,
-                    linkTarget: atomic.linkTarget,
-                    descent: descent
-                )
+                atomic: used
             )
             resolved.attributedSource = run.attributedSource
             resolved.inlineDecorations = run.inlineDecorations
