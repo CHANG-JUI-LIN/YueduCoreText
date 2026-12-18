@@ -146,6 +146,13 @@ final class BrowserLayoutDocument {
                 metrics: &metrics
             )
         }
+        // The package's own frontend records no facts. A frontend injected for evaluation
+        // records what it could not map; its style tree is then partial in ways layout cannot
+        // see, so it is refused rather than laid out as if the dropped declarations were never
+        // written.
+        guard !frontendResult.capabilityFacts.blocksCutover else {
+            throw BrowserLayoutError.unsupportedFrontendCapabilities
+        }
         let semanticMedia = metrics.time("semanticMedia") {
             BrowserLayoutSemanticContent.prepareMedia(
                 in: ExternalEmbeds.replacing(in: frontendResult.rootNode, requests: ExternalEmbeds.requestsByNode(
