@@ -397,6 +397,9 @@ struct PageWalker {
         var isOutOfFlow = false
         /// The box that ends (`StepFill.owner`).
         var owner: ObjectIdentifier? = nil
+        /// The reader's paragraph spacing at the box's bottom (`trailingGap`), which a
+        /// page break discards.
+        var trailingGap: CGFloat = 0
     }
 
     struct StepImage {
@@ -457,8 +460,13 @@ struct PageWalker {
         var sharedLineSerial: Int? = nil
         /// Where its last in-flow child with an extent ended, and the reader's
         /// paragraph spacing at that child's bottom: the box inherits the gap
-        /// when it ends there too.
-        var lastChildGap: (end: CGFloat, gap: CGFloat)? = nil
+        /// when it ends there too, and the part a break discards with it.
+        var lastChildGap: (end: CGFloat, gap: CGFloat, discardable: CGFloat)? = nil
+        /// The part of the reader's paragraph spacing at its bottom that a break discards
+        /// (`discardableGap`), decided once: the end of its background and the margin after
+        /// it go by the same answer, though the walk may leave a float or a line beside
+        /// others between the two.
+        var settledGap: CGFloat? = nil
     }
 
     /// Page block extent in DOCUMENT space (the content flow page height).
@@ -570,6 +578,12 @@ struct PageWalker {
     /// and the first of them that reaches onto the page; margins on the far side
     /// of a border, padding or box are not the break's. Paged walks only.
     private var adjoiningExtents: [(start: CGFloat, end: CGFloat)] = []
+    /// The margin walked before each absolutely positioned box being walked, set aside
+    /// until it ends: out of the flow, its content neither discards nor forgets the margin
+    /// the flow's next content adjoins. Discarded at the box's label, the margin under the
+    /// paragraph before it lifted the label off its place; forgotten there, a break that
+    /// margin crossed no longer discarded it.
+    private var marginsBesidePositioned: [(margin: CGFloat, extents: [(start: CGFloat, end: CGFloat)])] = []
     /// Defensive step budget: a corrupted box tree must never hang pagination
     /// forever. Each `nextStep` consumes one; exceeding the budget throws.
     private var stepBudget = 0
@@ -1034,7 +1048,10 @@ struct PageWalker {
                 // only ever accumulates across boxes entered back-to-back with
                 // nothing emitted between them.
                 var childFrame = Self.makeFrame(child, contentOrigin: childOrigin, parentRotation: parent.rotation)
-                if !child.isAbsolutelyPositioned {
+                if child.isAbsolutelyPositioned {
+                    marginsBesidePositioned.append((adjoiningMargin, adjoiningExtents))
+                    forgetAdjoiningMargin()
+                } else {
                     adjoiningMargin += LogicalGeometry.blockStart(edge: child.margins, mode: writingMode)
                     let opening = LogicalGeometry.blockStart(edge: child.borders, mode: writingMode)
                         + LogicalGeometry.blockStart(edge: child.padding, mode: writingMode)
@@ -1305,7 +1322,8 @@ struct PageWalker {
                     nodeID: frame.box.debugNodeID,
                     originalEndY: frame.borderY + frame.box.frame.height,
                     isOutOfFlow: stack[...index].contains { $0.box.isAbsolutelyPositioned },
-                    owner: ObjectIdentifier(frame.box)
+                    owner: ObjectIdentifier(frame.box),
+                    trailingGap: discardableGap(at: index)
                 ))
             }
             if let float = besideFloat?.inside, float == ObjectIdentifier(stack[index].box) {
@@ -1316,29 +1334,23 @@ struct PageWalker {
                 adjoiningMargin += max(0, LogicalGeometry.blockEnd(edge: ended.margins, mode: writingMode))
                 if !isContinuous, ended.frame.height > 0.001 {
                     // Its own extent (content, border, padding, or a height it drew
-                    // nothing in) lies between the margins before it and after it.
-                    // The reader's paragraph spacing under its last line, with no
-                    // padding or border after it, is a gap like the margin it joins:
-                    // the next box's margin is discarded across it as before. So is
-                    // that spacing at the bottom of a box that ends with the
-                    // paragraph (a blockquote around a letter's last line).
+                    // nothing in) lies between the margins before it and after it;
+                    // the reader's paragraph spacing at its bottom (`trailingGap`) is
+                    // a gap like the margin it joins, and is discarded at an unforced
+                    // break with it (`discardableGap`). Counted once, by the paragraph
+                    // it is under: a box that ends with that paragraph shares it.
                     let start = stack[index].borderY
                     let boxEnd = start + ended.frame.height
-                    // As tall as its content: no height of its own, nor a limit that held it.
-                    let laidOutHeight = (ended.styleHeight == .auto || ended.styleHeight.containsPercentage)
-                        && !ended.heightHeldByMaximum
-                    var gap: CGFloat = 0
-                    if laidOutHeight, LogicalGeometry.blockEnd(edge: ended.padding, mode: writingMode)
-                        + LogicalGeometry.blockEnd(edge: ended.borders, mode: writingMode) == 0 {
-                        if !ended.lines.isEmpty {
-                            gap = ended.styleParagraphSpacing
-                        } else if let last = stack[index].lastChildGap, abs(last.end - boxEnd) < 0.01 {
-                            gap = last.gap
-                        }
-                    }
-                    if index > 0 { stack[index - 1].lastChildGap = (boxEnd, gap) }
+                    let gap = trailingGap(at: index)
+                    let discardable = discardableGap(at: index)
+                    if index > 0 { stack[index - 1].lastChildGap = (boxEnd, gap, discardable) }
                     adjoiningExtents.append((start, max(start, boxEnd - gap)))
+                    if !ended.lines.isEmpty { adjoiningMargin += discardable }
                 }
+            }
+            if ended.isAbsolutelyPositioned, let aside = marginsBesidePositioned.popLast() {
+                adjoiningMargin = aside.margin
+                adjoiningExtents = aside.extents
             }
             if stack[index].opensOverflow { overflowOpen -= 1 }
             stack.removeLast()
@@ -1489,7 +1501,13 @@ struct PageWalker {
             let movedY = CGFloat(target) * pageHeight
             flowShift += movedY - shiftedY
         }
-        return advanceToPage(target, overflowLineHeight: step.overflowLineHeight)
+        let flushed = advanceToPage(target, overflowLineHeight: step.overflowLineHeight)
+        // The margin walked before the box ends at its top. Settled only at the box's first
+        // line, it was taken again from a line its row sets lower than its top (a flex line
+        // aligned to its end), after the move had already left it on the page before, and
+        // lifted the row's taller items above the page top.
+        _ = discardMarginAdjoiningBreak(step.marginRect.minY + flowShift, target: target)
+        return flushed
     }
 
     /// Walks until the next page completes. Returns the page, or nil when the
@@ -2036,10 +2054,18 @@ struct PageWalker {
         guard !decorations.isEmpty else {
             return nil
         }
-        let finalEndY = max(
-            decorations.map(\.startY).max() ?? 0,
-            step.originalEndY + flowShift
-        )
+        let latestStart = decorations.map(\.startY).max() ?? 0
+        var finalEndY = max(latestStart, step.originalEndY + flowShift)
+        // A break in the reader's paragraph spacing at the box's bottom discards the rest of
+        // it, as it does a margin (`discardAdjoiningMargin`): the box ends with the page its
+        // content ends on. Reaching onto the next page with nothing but that spacing, it took
+        // the top of that page, and the next box, whose first line no longer fitted under
+        // its own top there, left the page holding only those two backgrounds.
+        if step.trailingGap > 0, !step.isOutOfFlow {
+            let contentEnd = finalEndY - step.trailingGap
+            let pageEnd = (floor((contentEnd - 0.001) / pageHeight) + 1) * pageHeight
+            if finalEndY > pageEnd + 0.001 { finalEndY = max(latestStart, pageEnd) }
+        }
         // An absolutely positioned box ends where the flow has not reached: its
         // slice ends with the page in progress, or the cursor would carry the
         // content after it onto a later page above its own position.
@@ -2470,6 +2496,58 @@ struct PageWalker {
               !stack[...index].contains(where: { $0.box.isOutOfFlow || $0.box.style.display == .tableCell })
         else { return nil }
         return frame.contentOrigin.y + line.top + line.height
+    }
+
+    /// The reader's paragraph spacing at the bottom of the box at `index`: under its own
+    /// last line, with no padding or border after it, or the spacing its last in-flow child
+    /// ends with when the box ends there too (a blockquote around a letter's last line). It
+    /// is laid out inside the box, so the box's background covers it, but it is a gap
+    /// between paragraphs, like the margin it joins. 0 for a box whose height is its own.
+    @inline(never)
+    private func trailingGap(at index: Int) -> CGFloat {
+        let frame = stack[index]
+        let box = frame.box
+        // As tall as its content: no height of its own, nor a limit that held it.
+        guard (box.styleHeight == .auto || box.styleHeight.containsPercentage), !box.heightHeldByMaximum,
+              LogicalGeometry.blockEnd(edge: box.padding, mode: writingMode)
+                + LogicalGeometry.blockEnd(edge: box.borders, mode: writingMode) == 0 else { return 0 }
+        let boxEnd = frame.borderY + box.frame.height
+        guard !box.lines.isEmpty else {
+            guard let last = frame.lastChildGap, abs(last.end - boxEnd) < 0.01 else { return 0 }
+            return last.gap
+        }
+        // Right under its last line: a box stretched further (`min-height`) ends with that
+        // height, not with spacing.
+        var bottom: CGFloat = 0
+        var top: CGFloat = 0
+        for line in box.lines {
+            bottom = max(bottom, line.top + line.height)
+            top = min(top, line.top)
+        }
+        let gap = box.styleParagraphSpacing
+        return abs(frame.contentOrigin.y + bottom - top + gap - boxEnd) < 0.5 ? gap : 0
+    }
+
+    /// The part of the box at `index`'s paragraph spacing (`trailingGap`) that an unforced
+    /// break falling in it discards, as it does a margin (CSS Fragmentation §5.2): all of
+    /// it, on pages, for a box in the flow the cursor follows. A float, a positioned box,
+    /// boxes beside others or beside a float, and the walk gathered over overflow keep their
+    /// own breaking. Decided once per box (`BoxFrame.settledGap`).
+    @inline(never)
+    private mutating func discardableGap(at index: Int) -> CGFloat {
+        if let settled = stack[index].settledGap { return settled }
+        var discardable: CGFloat = 0
+        let frame = stack[index]
+        if !isContinuous, sideBySide == nil, besideFloat == nil, overflowEnd == nil,
+           !frame.box.isFloated, !frame.box.isAbsolutelyPositioned {
+            if frame.box.lines.isEmpty {
+                if let last = frame.lastChildGap, trailingGap(at: index) > 0 { discardable = last.discardable }
+            } else {
+                discardable = trailingGap(at: index)
+            }
+        }
+        stack[index].settledGap = discardable
+        return discardable
     }
 
     private static func makeFrame(_ box: BlockBox, contentOrigin: CGPoint, parentRotation: PaintTransform? = nil) -> BoxFrame {

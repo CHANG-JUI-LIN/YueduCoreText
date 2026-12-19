@@ -223,6 +223,53 @@ struct BreakMarginTests {
         #expect(abs(top - 20) < 0.5, "the text starts \(top)pt down")
     }
 
+    @Test("a row moved to the next page takes the margin above it as discarded")
+    func movedRowSettlesTheMarginAbove() async throws {
+        // The row does not fit under the first paragraph, so it starts the next page; its
+        // items sit at its bottom. The margin above the row stays on the first page: taken
+        // again from the first item's line, it lifted the second item's lines above the top.
+        let pages = try await pages("""
+            <p style='line-height: 160px; margin-bottom: 25px'>前</p>\
+            <div style='display: flex; align-items: flex-end'><div>一</div><div>二<br>三<br>四</div></div><p>後</p>
+            """, css: "p { margin: 0; } div { line-height: 20px; }")
+        #expect(pages.count == 2)
+        for text in BrowserLayoutTestSupport.allTextFragments(pages) {
+            #expect(text.rect.minY > -0.5 && text.rect.maxY < Self.page.height + 0.5, "\(text.rect)")
+        }
+        let tops = BrowserLayoutTestSupport.allTextFragments(Array(pages.dropFirst())).map(\.rect.minY)
+        #expect(abs((tops.min() ?? -1) - 0) < 0.5, "\(tops)")
+    }
+
+    @Test("an absolutely positioned box keeps its place under a margin before it")
+    func positionedBoxDoesNotTakeTheFlowsMargin() async throws {
+        // The label is 240pt down its container, 40pt onto the second page. The margin
+        // under the paragraph before it belongs to the flow; discarded at the label, it
+        // lifted the label 25pt.
+        let pages = try await pages("""
+            <div style='position: relative; height: 300px'><p style='margin-bottom: 25px'>甲</p>\
+            <div style='position: absolute; top: 240px; left: 0; line-height: 20px'>標</div></div>
+            """, css: "p { margin: 0; line-height: 20px; }")
+        #expect(pages.count == 2)
+        let label = try #require(BrowserLayoutTestSupport.allTextFragments(Array(pages.dropFirst())).first)
+        #expect(abs(label.rect.minY - 40) < 0.5, "\(label.rect)")
+    }
+
+    @Test("a margin crossing a break is discarded with a positioned box after it")
+    func positionedBoxKeepsTheMarginDiscardable() async throws {
+        // The first paragraph ends at the page end and its margin crosses the break; the
+        // label sits at the container's top. Placed, it took the margin away, so the next
+        // paragraph started the second page 25pt down.
+        for label in ["", "<div style='position: absolute; top: 0; left: 0'>標</div>"] {
+            let pages = try await pages("""
+                <div style='position: relative'><p style='padding-top: 180px; margin-bottom: 25px'>甲</p>\
+                \(label)<p>乙</p></div>
+                """, css: "p { margin: 0; line-height: 20px; } div { line-height: 20px; }")
+            #expect(pages.count == 2)
+            let next = try #require(BrowserLayoutTestSupport.allTextFragments(Array(pages.dropFirst())).first)
+            #expect(abs(next.rect.minY) < 0.5, "\(label.isEmpty ? "without" : "with") the label: \(next.rect)")
+        }
+    }
+
     /// yesteryear: `hr.transition` paints only a centred image; once it painted, the
     /// page after it began with its 0.5em block-end margin.
     @Test("a rule painted with an image does not push the next page down")
