@@ -62,6 +62,7 @@ enum BoxTreeBuilder {
         config: BrowserLayoutConfig,
         sourceText: inout SourceTextBuilder,
         anchors: inout [String: Int],
+        shrinkingPieces: inout [BlockBox],
         containerWidth: CGFloat? = nil,
         imageLoader: (String) -> PlatformImage?
     ) -> BlockBox {
@@ -73,14 +74,33 @@ enum BoxTreeBuilder {
         )
         Self.linkParents(box)
         // Before the reader's text styling, which shapes each run in the style the run has;
-        // a piece that shrinks to fit is measured after it, as it is shaped.
-        let shrinkingPieces = ParagraphSegmentation.apply(to: box, sourceText: sourceText.text, config: config)
+        // a piece that shrinks to fit is measured after it, as it is shaped, once the
+        // client's text is laid out with it (`supplementing`).
+        shrinkingPieces = ParagraphSegmentation.apply(to: box, sourceText: sourceText.text, config: config)
         BrowserReaderTextStyling.prepare(root: box, sourceText: sourceText.text, config: config)
-        ParagraphSegmentation.measure(shrinkingPieces, config: config)
         #if DEBUG
         assertUnformatted(box)
         #endif
         return box
+    }
+
+    /// Lays out the client's text with the units of `box`'s text (`TextSupplements`), after
+    /// whatever reads the chapter's own text from the boxes, and measures the pieces that
+    /// shrink to fit. Returns the units the client was offered.
+    static func supplementing(_ box: BlockBox, shrinkingPieces: [BlockBox], sourceText: String,
+                              config: BrowserLayoutConfig) -> [BrowserTextUnit] {
+        // Without a supplier there is nothing to offer, and the boxes stay as built. Collecting
+        // the units cost 0.89% of layout on 723 chapters of 17 books (53,117 units; 2026-12-19).
+        guard config.textSupplements != nil else {
+            ParagraphSegmentation.measure(shrinkingPieces, config: config)
+            return []
+        }
+        let (units, cut) = TextSupplements.collect(box)
+        let offered = TextSupplements.publicUnits(units, sourceText: sourceText)
+        let shrinking = TextSupplements.apply(units, offered: offered, cut: cut, shrinking: shrinkingPieces,
+                                              config: config)
+        ParagraphSegmentation.measure(shrinking, config: config)
+        return offered
     }
 
     /// DEBUG-only: links each box to its parent for ancestry diagnostics.

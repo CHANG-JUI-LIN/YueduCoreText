@@ -131,7 +131,10 @@ public final class BrowserContinuousLayout {
     public var footnotes: [String: String] { pipeline.footnotes }
     public var mediaAttachments: [Int: EPUBMediaAttachment] { pipeline.mediaAttachments }
     public var pronunciationHints: [TTSPronunciationHint] { pipeline.pronunciationHints }
-    public var paragraphRanges: [NSRange] { BrowserLayoutSemanticContent.paragraphRanges(in: pipeline.rootBox) }
+    public var paragraphRanges: [NSRange] { pipeline.paragraphRanges }
+    /// The units of the chapter's text (`BrowserTextUnit`): what `textSupplements` was offered;
+    /// none for a layout without a supplier.
+    public var textUnits: [BrowserTextUnit] { pipeline.textUnits }
     /// The pictures' characters in the source text, and the map for offsets saved before 0.11.
     public var pictureOffsets: BrowserPictureOffsets { BrowserPictureOffsets(pipeline.pictureOffsets) }
 

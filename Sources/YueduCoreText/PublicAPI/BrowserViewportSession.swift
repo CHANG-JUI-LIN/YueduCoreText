@@ -71,6 +71,7 @@ public final class BrowserViewportSession {
     public var pronunciationHints: [TTSPronunciationHint] { facts.pronunciationHints }
     public var mediaAttachments: [Int: EPUBMediaAttachment] { facts.mediaAttachments }
     public var paragraphRanges: [NSRange] { facts.paragraphRanges }
+    public var textUnits: [BrowserTextUnit] { facts.textUnits }
     public var backgroundImageSource: String? { facts.backgroundImageSource }
     public var shapedLineCount: Int { state.shapedLineCount }
     /// Updated at the resource commit boundary. Hosts query this every scroll
@@ -86,7 +87,8 @@ public final class BrowserViewportSession {
             pictureOffsets: BrowserPictureOffsets(pipeline.pictureOffsets), anchorOffsets: pipeline.anchorOffsets,
             footnotes: pipeline.footnotes, pronunciationHints: pipeline.pronunciationHints,
             mediaAttachments: pipeline.mediaAttachments,
-            paragraphRanges: BrowserLayoutSemanticContent.paragraphRanges(in: pipeline.rootBox),
+            paragraphRanges: pipeline.paragraphRanges,
+            textUnits: pipeline.textUnits,
             pageBackground: BrowserPageBackground(BrowserLayoutDocument.bodyBackground(rootBox: pipeline.rootBox),
                                                   rootFontSize: configuration.rootFontSize))
         resolveGeometry()

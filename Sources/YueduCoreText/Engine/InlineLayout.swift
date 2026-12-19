@@ -58,6 +58,8 @@ struct InlineRun {
     enum GeneratedText: UInt8 {
         case content
         case listMarker
+        /// Text the client lays out with a unit of the chapter (`BrowserTextSupplement`).
+        case supplement
     }
 
     /// `text` as it is shaped.
@@ -621,6 +623,7 @@ enum InlineLayout {
                 if run.isGeneratedText {
                     laidOutRun.generatedText = (run.text as NSString).substring(
                         with: NSRange(location: intersectStart - runStart, length: intersectEnd - intersectStart))
+                    laidOutRun.isAddedText = run.generated == .supplement
                 }
                 lineRuns.append(laidOutRun)
                 xCursor += width

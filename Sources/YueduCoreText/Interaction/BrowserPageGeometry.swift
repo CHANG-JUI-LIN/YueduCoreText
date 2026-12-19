@@ -51,7 +51,9 @@ public enum BrowserPageGeometry {
         func walk(_ fragments: [Fragment]) {
             for fragment in fragments {
                 switch fragment {
-                case .text(let t) where t.sourceRange.length > 0
+                // Added text stands where its unit ends, the chapter's end too, as an
+                // added picture does.
+                case .text(let t) where t.sourceRange.length > 0 || t.isAddedContent
                     || (t.sourceRange.location != NSNotFound && t.sourceRange.location < ns.length):
                     include(t.sourceRange)
                 case .image(let i) where !i.isBackgroundPaint: include(i.sourceRange)
@@ -75,42 +77,50 @@ public enum BrowserPageGeometry {
         return NSRange(location: minLocation, length: maxEnd - minLocation)
     }
 
-    /// For each page, the added picture it starts with when it shows nothing of the source — a
-    /// page of nothing but pictures the client added (`BrowserAddedContent`) — and nil for every
-    /// other page.
+    /// For each page, where in the added content it starts when it shows nothing of the source —
+    /// a page of nothing but pictures (`BrowserAddedContent`) or text (`BrowserTextSupplement`)
+    /// the client added — and nil for every other page. A page that goes on from added text into
+    /// the source after it is found by that source, as before: added text stands where its unit
+    /// ends, and a replaced unit keeps its first character, so the page the text starts on holds
+    /// the unit's place and the page it ends on the next unit's.
     ///
-    /// The picture is named by its index among the added pictures at its place in the source,
-    /// counted in document order from 0. That names the same picture however the chapter is
-    /// paginated, which is what lets such a page be a reading position: a page turn, a restore
-    /// and the reader's progress resolve `(page range's location, this index)` back to the page
-    /// through `pageIndex(forCharOffset:addedIndex:ranges:addedStarts:sourceText:)`. Without it
-    /// the page shares its location with the page after it, or with the chapter's end, and a
+    /// The place is counted through the added content at its place in the source, in document
+    /// order from 0: a picture counts 1, text its UTF-16 length, as drawn. That names the same
+    /// place however the chapter is paginated, which is what lets such a page be a reading
+    /// position: a page turn, a restore and the reader's progress resolve `(page range's
+    /// location, this index)` back to the page through
+    /// `pageIndex(forCharOffset:addedIndex:ranges:addedStarts:sourceText:)`. Without it the page
+    /// shares its location with the page before or after it, or with the chapter's end, and a
     /// turn resolves to the wrong page or to none.
     public static func buildPageAddedStarts(_ pages: [PageFragments], sourceText: String) -> [Int?] {
         var seen: [Int: Int] = [:]
         let ranges = buildPageRanges(pages, sourceText: sourceText)
         return zip(pages, ranges).map { page, range in
-            var added: [Int] = []
+            var added: [(location: Int, extent: Int)] = []
             func walk(_ fragments: [Fragment]) {
                 for fragment in fragments {
                     switch fragment {
-                    case .image(let image) where image.isAddedContent: added.append(image.sourceRange.location)
+                    case .image(let image) where image.isAddedContent: added.append((image.sourceRange.location, 1))
+                    case .text(let text) where text.isAddedContent:
+                        added.append((text.sourceRange.location, (text.renderedTextOverride ?? "").utf16.count))
                     case .group(let children): walk(children)
                     default: break
                     }
                 }
             }
             walk(page.fragments)
-            let start = range.length == 0 && added.contains(range.location) ? seen[range.location, default: 0] : nil
-            for location in added { seen[location, default: 0] += 1 }
+            let start = range.length == 0 && added.contains(where: { $0.location == range.location })
+                ? seen[range.location, default: 0] : nil
+            for item in added { seen[item.location, default: 0] += item.extent }
             return start
         }
     }
 
     /// The page a reading position is on. With `addedIndex`, the position is inside the added
-    /// pictures at `charOffset` (`buildPageAddedStarts`): the page of nothing but added pictures
-    /// that holds that picture. Without one, or when no such page is there any more (the pictures
-    /// are gone, or now share a page with text), the page of the source character itself.
+    /// content at `charOffset` (`buildPageAddedStarts`): the page of nothing but added content
+    /// that starts in it at or before that place. Without one, or when no such page is there any
+    /// more (the additions are gone, or now share a page with the source), the page of the source
+    /// character itself.
     public static func pageIndex(forCharOffset charOffset: Int, addedIndex: Int?, ranges: [NSRange],
                                  addedStarts: [Int?], sourceText: String) -> Int {
         if let addedIndex, ranges.count == addedStarts.count {

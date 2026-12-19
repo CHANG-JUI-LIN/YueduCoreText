@@ -180,16 +180,27 @@ final class BrowserLayoutDocument {
         let viewportHeight = fragmentHeight ?? (config.writingMode == .horizontal ? contentHeight : contentWidth)
         var sourceText = SourceTextBuilder()
         var anchors: [String: Int] = [:]
+        var shrinkingPieces: [BlockBox] = []
         var buildConfig = config
         buildConfig.layoutViewport = CGSize(width: viewportWidth, height: viewportHeight)
         let rootBox = metrics.time("boxTree") {
             BoxTreeBuilder.buildBlock(
                 for: rootNode, config: buildConfig,
-                sourceText: &sourceText, anchors: &anchors,
+                sourceText: &sourceText, anchors: &anchors, shrinkingPieces: &shrinkingPieces,
                 // Across the column in vertical text, on the axes layout runs on.
                 containerWidth: config.writingMode == .horizontal ? nil : viewportWidth,
                 imageLoader: { semanticMedia.images[$0] ?? self.imageLoader($0) }
             )
+        }
+        // The chapter's own text as the boxes hold it, before the client's text stands in for
+        // any of it.
+        let paragraphRanges = BrowserLayoutSemanticContent.paragraphRanges(in: rootBox)
+        let pronunciationHints = metrics.time("pronunciation") {
+            BrowserLayoutSemanticContent.pronunciationHints(root: rootNode, box: rootBox, sourceText: sourceText.text)
+        }
+        let textUnits = metrics.time("supplements") {
+            BoxTreeBuilder.supplementing(rootBox, shrinkingPieces: shrinkingPieces, sourceText: sourceText.text,
+                                         config: buildConfig)
         }
         RootElementBox.attach(frontendResult.rootElementStyle, to: rootBox, mode: config.writingMode)
         metrics.time("layout") {
@@ -234,9 +245,9 @@ final class BrowserLayoutDocument {
             footnotes: frontendResult.footnotes,
             linkAnchors: linkAnchors,
             mediaAttachments: semanticMedia.attachments,
-            pronunciationHints: metrics.time("pronunciation") {
-                BrowserLayoutSemanticContent.pronunciationHints(root: rootNode, box: rootBox, sourceText: sourceText.text)
-            }
+            pronunciationHints: pronunciationHints,
+            paragraphRanges: paragraphRanges,
+            textUnits: textUnits
         )
     }
 
@@ -261,6 +272,11 @@ final class BrowserLayoutDocument {
         let linkAnchors: [Int: LinkAnchorInfo]
         let mediaAttachments: [Int: EPUBMediaAttachment]
         let pronunciationHints: [TTSPronunciationHint]
+        /// The chapter's paragraphs (`BrowserLayoutSemanticContent.paragraphRanges`), as the
+        /// book's text is, whatever the client laid out with it.
+        let paragraphRanges: [NSRange]
+        /// The chapter's text units (`BrowserTextUnit`), as the paragraphs were split.
+        let textUnits: [BrowserTextUnit]
     }
 
     typealias BrowserLayoutError = BrowserLayoutFailure

@@ -87,6 +87,8 @@ struct LineRun {
     var isDecorationEdge: Bool { decorationEdge != nil }
     /// What a generated run draws; its `sourceRange` is empty.
     var generatedText: String? = nil
+    /// The run is text the client added (`BrowserTextSupplement`), not the book's.
+    var isAddedText = false
     /// The text decorations a text run draws (`TextDecorationLayout`).
     var textDecorations: [TextDecorationPaint] = []
     /// The emphasis marks a text run, or a ruby's base, draws (`TextEmphasisLayout`).

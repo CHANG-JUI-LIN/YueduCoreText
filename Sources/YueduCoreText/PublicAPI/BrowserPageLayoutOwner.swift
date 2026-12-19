@@ -57,6 +57,7 @@ public actor BrowserPageLayoutOwner {
             mediaAttachments: session.pipelineMediaAttachments,
             pronunciationHints: session.pipelinePronunciationHints,
             paragraphRanges: session.pipelineParagraphRanges,
+            textUnits: session.pipelineTextUnits,
             nodeCount: session.pipelineNodeCount,
             boxCount: session.pipelineBoxCount
         )
@@ -112,6 +113,9 @@ public struct BrowserPageChapterFacts: @unchecked Sendable {
     public let mediaAttachments: [Int: EPUBMediaAttachment]
     public let pronunciationHints: [TTSPronunciationHint]
     public let paragraphRanges: [NSRange]
+    /// The units of the chapter's text (`BrowserTextUnit`): what `textSupplements` was offered;
+    /// none for a layout without a supplier.
+    public let textUnits: [BrowserTextUnit]
     /// Lifecycle accounting: style-tree and box-tree sizes.
     public let nodeCount: Int
     public let boxCount: Int

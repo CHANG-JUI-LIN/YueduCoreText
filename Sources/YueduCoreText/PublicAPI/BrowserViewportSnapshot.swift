@@ -15,6 +15,9 @@ public struct BrowserViewportChapterFacts: @unchecked Sendable {
     public let pronunciationHints: [TTSPronunciationHint]
     public let mediaAttachments: [Int: EPUBMediaAttachment]
     public let paragraphRanges: [NSRange]
+    /// The units of the chapter's text (`BrowserTextUnit`): what `textSupplements` was offered;
+    /// none for a layout without a supplier.
+    public let textUnits: [BrowserTextUnit]
     /// Not part of the published documents: the host draws it (see the type).
     public let pageBackground: BrowserPageBackground?
     public var backgroundImageSource: String? { pageBackground?.imageSource }

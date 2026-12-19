@@ -92,6 +92,9 @@ public struct TextFragment {
     var isCombinedUpright = false
     /// A list item's counter, outside or inside (`DisplayTextItem.isListMarker`).
     var isListCounter = false
+    /// Text the client added (`BrowserTextSupplement`): it stands at its unit's end in the
+    /// source, with no character of its own, as an added picture does (`BrowserAddedContent`).
+    public internal(set) var isAddedContent = false
     var paintTransform: PaintTransform? = nil
     /// Relative to the baseline and the inline start, so moving the fragment
     /// moves them with it.
@@ -349,6 +352,7 @@ struct PageWalker {
         var textDecorations: [TextDecorationPaint] = []
         var textEmphasis: TextEmphasisPaint? = nil
         var isListCounter = false
+        var isAddedText = false
     }
 
     struct StepRuby {
@@ -1310,7 +1314,8 @@ struct PageWalker {
                         rotation: frame.rotation,
                         textDecorations: run.textDecorations,
                         textEmphasis: run.textEmphasis,
-                        isListCounter: Self.isInsideListCounter(run)
+                        isListCounter: Self.isInsideListCounter(run),
+                        isAddedText: run.isAddedText
                     ))
                 }
                 stack[index].lineIndex += 1
@@ -1775,6 +1780,7 @@ struct PageWalker {
             )
             fragment.isCombinedUpright = step.isCombinedUpright
             fragment.isListCounter = step.isListCounter
+            fragment.isAddedContent = step.isAddedText
             fragment.textDecorations = step.textDecorations
             fragment.textEmphasis = step.textEmphasis
             fragment.paintTransform = pageTransform(step.rotation, displacementY: 0, pageIndex: 0)
@@ -1818,6 +1824,7 @@ struct PageWalker {
         )
         fragment.isCombinedUpright = step.isCombinedUpright
         fragment.isListCounter = step.isListCounter
+        fragment.isAddedContent = step.isAddedText
         fragment.textDecorations = step.textDecorations
         fragment.textEmphasis = step.textEmphasis
         fragment.paintTransform = pageTransform(
@@ -2622,6 +2629,7 @@ extension TextFragment {
         )
         moved.isCombinedUpright = isCombinedUpright
         moved.isListCounter = isListCounter
+        moved.isAddedContent = isAddedContent
         moved.textDecorations = textDecorations
         moved.textEmphasis = textEmphasis
         moved.paintTransform = paintTransform?.offsetBy(dx: 0, dy: dy)

@@ -142,6 +142,13 @@ public struct BrowserLayoutConfig {
     /// only. Not a cascade input: an evaluation rebound to a configuration with another
     /// segmenter builds its boxes again.
     public var paragraphSegmenter: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])? = nil
+    /// Text laid out with the chapter's own (`BrowserTextSupplement`), a translation say: asked
+    /// once per layout with every unit of the chapter's text (`BrowserTextUnit`), in order,
+    /// after `paragraphSegmenter` has split its paragraphs. A second answer for a unit is
+    /// reported through `onDiagnostic` and ignored. With none, nothing is offered and the
+    /// chapter is laid out as it was. Not a cascade input: an evaluation rebound to a
+    /// configuration with another supplier builds its boxes again.
+    public var textSupplements: (([BrowserTextUnit]) -> [BrowserTextSupplement])? = nil
     /// Opt-in local diagnostic sink. Contains CSS/geometry metadata, never chapter text.
     public var onDiagnostic: ((CSSFrontendDiagnostic) -> Void)? = nil
     /// CSS font-family resolver (embedded @font-face families). nil → UIFont(name:).

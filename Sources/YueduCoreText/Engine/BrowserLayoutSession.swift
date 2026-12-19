@@ -60,6 +60,7 @@ public final class BrowserLayoutSession {
     public private(set) var pipelineMediaAttachments: [Int: EPUBMediaAttachment] = [:]
     public private(set) var pipelinePronunciationHints: [TTSPronunciationHint] = []
     public private(set) var pipelineParagraphRanges: [NSRange] = []
+    public private(set) var pipelineTextUnits: [BrowserTextUnit] = []
 
     public convenience init(
         html: String,
@@ -423,7 +424,8 @@ public final class BrowserLayoutSession {
         pipelineLinkAnchors = result.linkAnchors
         pipelineMediaAttachments = result.mediaAttachments
         pipelinePronunciationHints = result.pronunciationHints
-        pipelineParagraphRanges = BrowserLayoutSemanticContent.paragraphRanges(in: result.rootBox)
+        pipelineParagraphRanges = result.paragraphRanges
+        pipelineTextUnits = result.textUnits
         pipeline = result
         let pageSize = LogicalFlow.size(canvasSize, mode: config.writingMode)
         walker = PageWalker(
