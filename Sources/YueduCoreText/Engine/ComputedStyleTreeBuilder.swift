@@ -99,6 +99,56 @@ public struct BrowserTextConversion {
         self.identifier = identifier
         self.convert = convert
     }
+
+    /// The text nodes under `root` that `convert` reads as one, in document order: each run
+    /// is a paragraph's, a forced line's or another block's text, joined across the inline
+    /// elements in it, and `convert` gets the runs joined with a line feed between one and
+    /// the next. Elements are told apart by tag, not by computed display (the cascade has not
+    /// run): `<p>恢复</p><p>制度</p>` is two runs, `复<b>制</b>` one, and a `rt` or `rp` is a
+    /// run of its own that leaves its base text joined. No run is empty; one may be all white
+    /// space.
+    ///
+    /// For a client that rewrites a chapter's text itself, across the same context: replace
+    /// rules over the text a conversion reads, written back into these nodes.
+    public static func textRuns(under root: Element) -> [[TextNode]] {
+        var runs: [[TextNode]] = [[]]
+        var current = 0
+        func startRun() { runs.append([]); current = runs.count - 1 }
+        func collect(_ element: Element) {
+            for node in element.getChildNodes() {
+                if let text = node as? TextNode {
+                    runs[current].append(text)
+                    continue
+                }
+                guard let child = node as? Element else { continue }
+                let tag = child.tagName().lowercased()
+                if tag == "rt" || tag == "rp" {
+                    // An annotation reads alone; the base text either side runs on.
+                    let base = current
+                    startRun()
+                    collect(child)
+                    current = base
+                } else if textRunElements.contains(tag) {
+                    collect(child)
+                } else {
+                    startRun()
+                    collect(child)
+                    startRun()
+                }
+            }
+        }
+        collect(root)
+        runs.removeAll { $0.isEmpty }
+        return runs
+    }
+
+    /// Elements whose text runs on with the text around them (`textRuns(under:)`). Any other
+    /// element, a forced break or a picture among them, ends a run.
+    private static let textRunElements: Set<String> = [
+        "a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i",
+        "ins", "kbd", "mark", "nobr", "q", "rb", "ruby", "s", "samp", "small", "span", "strike",
+        "strong", "sub", "sup", "time", "tt", "u", "var",
+    ]
 }
 
 public struct BrowserLayoutConfig {
@@ -342,47 +392,12 @@ final class ComputedStyleTreeBuilder {
         return root
     }
 
-    /// Elements whose text runs on with the text around them, for `convertText`. Any other
-    /// element, a forced break or a picture among them, ends a run (`<p>恢复</p><p>制度</p>`
-    /// is two, where one string made 复制 a word). By tag, not by computed display: the
+    /// Runs `textConversion` once over the body's text (`convertedText`), in the runs
+    /// `BrowserTextConversion.textRuns(under:)` gives. By tag, not by computed display: the
     /// cascade has not run yet, and a phrase read in two parts only loses its context.
-    private static let textRunElements: Set<String> = [
-        "a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i",
-        "ins", "kbd", "mark", "nobr", "q", "rb", "ruby", "s", "samp", "small", "span", "strike",
-        "strong", "sub", "sup", "time", "tt", "u", "var",
-    ]
-
-    /// Runs `textConversion` once over the body's text (`convertedText`).
     private func convertText(under body: Element) {
         guard let conversion = readerConfig.textConversion else { return }
-        var runs: [[TextNode]] = [[]]
-        var current = 0
-        func startRun() { runs.append([]); current = runs.count - 1 }
-        func collect(_ element: Element) {
-            for node in element.getChildNodes() {
-                if let text = node as? TextNode {
-                    runs[current].append(text)
-                    continue
-                }
-                guard let child = node as? Element else { continue }
-                let tag = child.tagName().lowercased()
-                if tag == "rt" || tag == "rp" {
-                    // An annotation reads alone; the base text either side runs on.
-                    let base = current
-                    startRun()
-                    collect(child)
-                    current = base
-                } else if Self.textRunElements.contains(tag) {
-                    collect(child)
-                } else {
-                    startRun()
-                    collect(child)
-                    startRun()
-                }
-            }
-        }
-        collect(body)
-        runs.removeAll { $0.isEmpty }
+        let runs = BrowserTextConversion.textRuns(under: body)
         let originals = runs.map { $0.map { $0.getWholeText() as NSString } }
         let joined = originals.map { $0.map { $0 as String }.joined() }.joined(separator: "\n")
         let length = (joined as NSString).length

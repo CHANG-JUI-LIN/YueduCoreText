@@ -1,3 +1,4 @@
+import SwiftSoup
 import Testing
 import UIKit
 @testable import YueduCoreText
@@ -51,6 +52,18 @@ struct TextConversionTests {
         let rendered = BrowserLayoutTestSupport.allTextFragments(converted.pages)
         let originalRendered = BrowserLayoutTestSupport.allTextFragments(original.pages)
         #expect(rendered.map(\.sourceRange) == originalRendered.map(\.sourceRange))
+    }
+
+    @Test("the public text runs are what a conversion reads, joined with a line feed")
+    func publicRunsAreWhatAConversionReads() async throws {
+        let body = "<p>先<b>复</b>制<ruby>漢<rt>かん</rt></ruby>字</p><p>次<br>行</p><div>　</div>"
+        var received: [String] = []
+        _ = try await layout(body, conversion: { received.append($0); return $0 })
+        let document = try SwiftSoup.parse("<html><body>\(body)</body></html>")
+        let runs = BrowserTextConversion.textRuns(under: try #require(document.body()))
+        let texts = runs.map { $0.map { $0.getWholeText() }.joined() }
+        #expect(texts == ["先复制漢字", "かん", "次", "行", "　"])
+        #expect(!received.isEmpty && received.allSatisfy { $0 == texts.joined(separator: "\n") })
     }
 
     @Test("a conversion that changes the text's length leaves the chapter as written")
