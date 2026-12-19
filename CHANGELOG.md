@@ -2,6 +2,18 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.46.0] - 2026-12-19
+
+### Added
+
+- A host can split a paragraph into pieces, and style and paint each piece itself (`BrowserLayoutConfig.paragraphSegmenter`). Once per layout the engine offers the host the chapter's paragraphs of plain text (`BrowserParagraph`), in horizontal text. Each paragraph the host answers for (`BrowserParagraphSegmentation`) is laid out as one anonymous block per piece (`BrowserParagraphPiece`). A piece takes the host's CSS declarations for its box and for its text, and shrinks to fit its text when asked. The source text and every offset into it stay as they were: a piece holds the very characters it covers. A character the host hides (`hiddenRanges`) keeps its offset, takes no room, draws nothing and grows no line. A split paragraph is still one paragraph to selection and speech (`paragraphRanges`). It keeps its own background across its pieces, and takes the reader's paragraph spacing once, below its last piece. Pieces that do not cover their paragraph in order, or that cut a character as the reader sees it, leave the paragraph whole, as does a second answer for the same paragraph; each case is reported through `onDiagnostic`. Vertical text offers nothing.
+- A piece's `decoration` (`BrowserHostDecoration`) comes out of layout on its box's fill (`DisplayFillItem.hostDecoration`), one per page slice, whether or not the box has a background. `DisplayList.draw(in:…hostDecoration:)` hands it to the host, which paints it over the box's background and under its text. Its `inkOutset` says how far the host's painting reaches past the box; a scroll document's tiles, its paint fragments and its height all take that reach in.
+
+### Fixed
+
+- A box goes to the next page with its first line. No break falls between a box's content edge and its first line (CSS Fragmentation §4.1), but a box whose first line did not fit under its top left that top on the page, a strip of background or border with nothing in it, while the line went on to the next. Such a box now goes to the next page whole when its top and first line fit a page, as WebKit moves it. It moves only from a page that already shows something (a page holding nothing keeps the box, and an inline picture in it still shrinks to the room left), and the page it leaves is not stretched by bottom justification. A table cell, a box out of the flow or inside one, an inline-block's content, a box beside others, text running past a box held shorter than it, and a first line pushed below a float keep their own breaking. Of 41,523 page layouts of 13,841 test chapters, 93 change, each a box's top no longer left behind and what moves after it; two gain a last page holding only the chapter's closing rule, as WebKit would set it.
+- A ruby's elements no longer overrun a test thread's stack in unoptimized builds. Each element of a reading used to cost 270 KB of stack, so an `<a><span>` in an `rt` went past 512 KB.
+
 ## [0.45.0] - 2026-12-19
 
 ### Changed
