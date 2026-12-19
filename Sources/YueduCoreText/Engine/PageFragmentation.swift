@@ -321,6 +321,9 @@ struct PageWalker {
         var overflowLineHeight: CGFloat? = nil
         /// A float taller than a page; see `nextStep`.
         var isFloatTallerThanPage = false
+        /// A float or a positioned box: out of the flow, it does not end the margin the flow
+        /// walked before it (`placeMonolith`).
+        var isOutOfFlow = false
         /// Such a float's first piece — its first line box or picture — ends here
         /// down the document. The float starts the next page when that piece does
         /// not fit on this one (`placeMonolith`).
@@ -850,7 +853,8 @@ struct PageWalker {
                         width: borderRect.width + frame.box.margins.horizontal,
                         height: borderRect.height + frame.box.margins.vertical
                     )),
-                    nodeID: frame.box.debugNodeID
+                    nodeID: frame.box.debugNodeID,
+                    isOutOfFlow: true
                 )
                 if !isContinuous, frame.box.isFloated, sideBySide == nil,
                    marker.marginRect.height > pageHeight + 0.001 {
@@ -1502,11 +1506,15 @@ struct PageWalker {
             flowShift += movedY - shiftedY
         }
         let flushed = advanceToPage(target, overflowLineHeight: step.overflowLineHeight)
-        // The margin walked before the box ends at its top. Settled only at the box's first
-        // line, it was taken again from a line its row sets lower than its top (a flex line
-        // aligned to its end), after the move had already left it on the page before, and
-        // lifted the row's taller items above the page top.
-        _ = discardMarginAdjoiningBreak(step.marginRect.minY + flowShift, target: target)
+        // The margin walked before a box in the flow ends at its top. Settled only at the box's
+        // first line, it was taken again from a line its row sets lower than its top (a flex
+        // line aligned to its end), after the move had already left it on the page before, and
+        // lifted the row's taller items above the page top. A float's margin box is no end of
+        // it: the margin goes on to the flow's next content, which settles it, and a float that
+        // starts a page sits at its top with the text beside it, as WebKit sets it.
+        if !step.isOutOfFlow {
+            _ = discardMarginAdjoiningBreak(step.marginRect.minY + flowShift, target: target)
+        }
         return flushed
     }
 

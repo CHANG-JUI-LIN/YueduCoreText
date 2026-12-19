@@ -280,4 +280,33 @@ struct BreakMarginTests {
             hr.transition { background: url('dots.png') no-repeat center; height: 1em; border: none; margin: 0.5em 0; }
             """))
     }
+
+    @Test("a float that starts a page sits at its top, with the text beside it")
+    func floatStartingAPageSitsAtItsTop() async throws {
+        // The figure does not fit under the first paragraph: it starts the next page, and
+        // the margin between the paragraphs, which the break falls in, is discarded. The
+        // figure's own margin went with it.
+        let body = """
+        <p style="margin: 17px 0; height: 150px">上一段。</p>\
+        <div style="float: right; width: 50%; margin: 17px 0"><img src="a.png" style="width: 100%; height: 120px"/></div>\
+        <p style="margin: 17px 0">緊接在圖旁邊的這一段文字。</p>
+        """
+        let laid = try await pages(body, css: "")
+        try #require(laid.count >= 2)
+        let second = laid[1]
+        var images: [CGFloat] = []
+        func walk(_ fragments: [Fragment]) {
+            for fragment in fragments {
+                switch fragment {
+                case .image(let image) where !image.isBackgroundPaint: images.append(image.rect.minY)
+                case .group(let children): walk(children)
+                default: break
+                }
+            }
+        }
+        walk(second.fragments)
+        let text = BrowserLayoutTestSupport.allTextFragments([second]).map(\.rect.minY).min()
+        #expect(images.first.map { $0 < 1 } ?? false, "figure at \(images)")
+        #expect(text.map { $0 < 1 } ?? false, "text at \(text.map { "\($0)" } ?? "none")")
+    }
 }
