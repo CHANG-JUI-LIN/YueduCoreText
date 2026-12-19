@@ -58,8 +58,11 @@ struct NestingStackTests {
 /// half as large again; the limit leaves room for that and fails before a stack does.
 struct NestingStackCostTests {
     private static func stackUsed(open: String, close: String, depth: Int) -> Int {
-        let html = "<html><body>" + String(repeating: open, count: depth) + "<p>x</p>"
-            + String(repeating: close, count: depth) + "</body></html>"
+        stackUsed("<html><body>" + String(repeating: open, count: depth) + "<p>x</p>"
+            + String(repeating: close, count: depth) + "</body></html>")
+    }
+
+    private static func stackUsed(_ html: String) -> Int {
         let done = DispatchSemaphore(value: 0)
         let used = LockedCount()
         let thread = Thread {
@@ -92,6 +95,27 @@ struct NestingStackCostTests {
         print("stack use, \(open): \(Self.stackUsed(open: open, close: close, depth: 1) / 1024) KB at depth 1, \(Self.stackUsed(open: open, close: close, depth: 4) / 1024) KB at depth 4, \(perLevel / 1024) KB a level")
         #expect(perLevel > 0)
         #expect(perLevel < 40 * 1024, "\(open): \(perLevel / 1024) KB a level")
+    }
+
+    /// Inline elements in one another, in a paragraph, a ruby's reading and its base: the
+    /// box-tree builder collects each by recursing once per element. The CI toolchain gave the
+    /// reading's collector a 270 KB frame; two levels ran past a test thread's 512 KB stack and
+    /// its guard page, and the test went on to pass while another thread died later. A level
+    /// that adds nothing past the deepest point of laying the line out reads as 0 here.
+    @Test(arguments: [
+        ("<p>", "x", "</p>"),
+        ("<p><ruby>漢<rt>", "a", "</rt></ruby></p>"),
+        ("<p><ruby>", "漢", "<rt>かん</rt></ruby></p>"),
+    ])
+    func aLevelOfInlineNestingStaysWithinItsShare(before: String, text: String, after: String) {
+        func html(_ depth: Int) -> String {
+            "<html><body>" + before + String(repeating: "<span>", count: depth) + text
+                + String(repeating: "</span>", count: depth) + after + "</body></html>"
+        }
+        let perLevel = (Self.stackUsed(html(8)) - Self.stackUsed(html(4))) / 4
+        // In the log, so a toolchain's figures can be read off a run.
+        print("stack use, <span> in \(before): \(Self.stackUsed(html(1)) / 1024) KB at depth 1, \(Self.stackUsed(html(8)) / 1024) KB at depth 8, \(perLevel / 1024) KB a level")
+        #expect(perLevel < 40 * 1024, "<span> in \(before): \(perLevel / 1024) KB a level")
     }
 }
 

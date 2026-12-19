@@ -1672,18 +1672,8 @@ enum BoxTreeBuilder {
         for child in children {
             switch child {
             case .text(let raw):
-                // Authored 縦中横 in a vertical base is a cell of the base's line.
-                appendTextNode(
-                    raw,
-                    style: inheritedNode.style,
-                    nodeID: inheritedNode.nodeID,
-                    link: inheritedNode.linkTarget,
-                    combinesUpright: combinesUpright,
-                    to: &runs,
-                    sourceText: &sourceText,
-                    anchors: &anchors,
-                    anchorStack: &anchorStack
-                )
+                appendRubyBaseText(raw, of: inheritedNode, combinesUpright: combinesUpright, to: &runs,
+                                   sourceText: &sourceText, anchors: &anchors, anchorStack: &anchorStack)
             case .element(let element):
                 guard element.tag != "rp" else { continue }
                 if HorizontalRubySupport.isBasePicture(element) {
@@ -1708,23 +1698,67 @@ enum BoxTreeBuilder {
                     imageLoader: imageLoader
                 )
                 if let structure, runs.count > start {
-                    var pieces: [RubyAnnotationPiece] = []
-                    var lostPicture = false
-                    collectRubyAnnotation(structure.annotation.children, inheritedNode: structure.annotation,
-                                          pieces: &pieces, lostPicture: &lostPicture,
-                                          combinesUpright: combinesUpright, imageLoader: imageLoader)
-                    inner.append(RubyInnerAnnotation(
-                        pieces: start..<runs.count,
-                        annotation: RubyAnnotation(pieces: trimRubyAnnotationEdges(pieces), lostPicture: lostPicture),
-                        position: structure.annotation.style.rubyPosition))
+                    appendInnerRubyAnnotation(of: structure, over: start..<runs.count, to: &inner,
+                                              combinesUpright: combinesUpright, imageLoader: imageLoader)
                 }
             }
         }
     }
 
+    /// Authored 縦中横 in a vertical base is a cell of the base's line. Out of
+    /// `collectRubyBase`, which recurses, for the style it copies (see `collectRubyAnnotation`).
+    @inline(never)
+    private static func appendRubyBaseText(
+        _ raw: String,
+        of node: ComputedStyleNode,
+        combinesUpright: Bool,
+        to runs: inout [InlineRun],
+        sourceText: inout SourceTextBuilder,
+        anchors: inout [String: Int],
+        anchorStack: inout [String]
+    ) {
+        appendTextNode(
+            raw,
+            style: node.style,
+            nodeID: node.nodeID,
+            link: node.linkTarget,
+            combinesUpright: combinesUpright,
+            to: &runs,
+            sourceText: &sourceText,
+            anchors: &anchors,
+            anchorStack: &anchorStack
+        )
+    }
+
+    /// An inner ruby's reading, over the base pieces it covers. Out of `collectRubyBase`,
+    /// which recurses, for the pieces and styles it copies (see `collectRubyAnnotation`).
+    @inline(never)
+    private static func appendInnerRubyAnnotation(
+        of structure: HorizontalRubyStructure,
+        over covered: Range<Int>,
+        to inner: inout [RubyInnerAnnotation],
+        combinesUpright: Bool,
+        imageLoader: (String) -> PlatformImage?
+    ) {
+        var pieces: [RubyAnnotationPiece] = []
+        var lostPicture = false
+        collectRubyAnnotation(structure.annotation.children, inheritedNode: structure.annotation,
+                              pieces: &pieces, lostPicture: &lostPicture,
+                              combinesUpright: combinesUpright, imageLoader: imageLoader)
+        inner.append(RubyInnerAnnotation(
+            pieces: covered,
+            annotation: RubyAnnotation(pieces: trimRubyAnnotationEdges(pieces), lostPicture: lostPicture),
+            position: structure.annotation.style.rubyPosition))
+    }
+
     /// A reading's text, its gaiji and, in vertical text, its authored 縦中横 cells (measured,
     /// WKWebView iOS 27.2, the app's S037a: 12 combined over 十二, a gaiji after か sized by
     /// the reading's font). None of it is in the chapter's source.
+    /// Recurses once per element in the reading, so it holds no style or piece of its own:
+    /// an unoptimized build gives every copy of one a slot of its frame, and the CI
+    /// toolchain's frame here was 270 KB, two levels of which overran a 512 KB stack
+    /// unnoticed. What each child adds is built in the helpers below, whose frames are
+    /// gone before the next level starts.
     private static func collectRubyAnnotation(
         _ children: [StyleTreeChild],
         inheritedNode: ComputedStyleNode,
@@ -1733,39 +1767,14 @@ enum BoxTreeBuilder {
         combinesUpright: Bool,
         imageLoader: (String) -> PlatformImage?
     ) {
-        let style = inheritedNode.style
         for child in children {
             switch child {
             case .text(let raw):
-                let text = InlineLayout.collapseText(raw, mode: style.whiteSpace)
-                guard !text.isEmpty else { continue }
-                let segments = combinesUpright && !text.allSatisfy(\.isWhitespace)
-                    ? style.textCombineUpright.segments(of: text) : [(text: text, combined: false)]
-                for segment in segments {
-                    var piece = RubyAnnotationPiece(
-                        text: segment.combined ? "\u{FFFC}" : segment.text, style: style,
-                        nodeID: inheritedNode.nodeID, linkTarget: inheritedNode.linkTarget)
-                    if segment.combined {
-                        piece.combined = CombinedUprightUnit(
-                            text: segment.text, style: style, sourceRange: NSRange(location: 0, length: 0),
-                            nodeID: inheritedNode.nodeID, linkTarget: inheritedNode.linkTarget)
-                    }
-                    pieces.append(piece)
-                }
+                appendRubyAnnotationText(raw, of: inheritedNode, combinesUpright: combinesUpright, to: &pieces)
             case .element(let element):
                 guard element.tag != "rp" else { continue }
                 if HorizontalRubySupport.isBasePicture(element) {
-                    // A picture that does not load leaves nothing in the reading.
-                    let src = element.semanticElement?.attribute("src") ?? ""
-                    guard let image = imageLoader(src), image.size.width > 0, image.size.height > 0 else {
-                        lostPicture = true
-                        continue
-                    }
-                    var piece = RubyAnnotationPiece(text: "\u{FFFC}", style: element.style,
-                                                    nodeID: element.nodeID, linkTarget: element.linkTarget)
-                    piece.atomic = AtomicInline(source: src, image: image, usedSize: image.size,
-                                                nodeID: element.nodeID, linkTarget: element.linkTarget)
-                    pieces.append(piece)
+                    appendRubyAnnotationPicture(element, imageLoader: imageLoader, to: &pieces, lostPicture: &lostPicture)
                     continue
                 }
                 collectRubyAnnotation(element.children, inheritedNode: element, pieces: &pieces,
@@ -1773,6 +1782,51 @@ enum BoxTreeBuilder {
                                       imageLoader: imageLoader)
             }
         }
+    }
+
+    @inline(never)
+    private static func appendRubyAnnotationText(
+        _ raw: String,
+        of node: ComputedStyleNode,
+        combinesUpright: Bool,
+        to pieces: inout [RubyAnnotationPiece]
+    ) {
+        let style = node.style
+        let text = InlineLayout.collapseText(raw, mode: style.whiteSpace)
+        guard !text.isEmpty else { return }
+        let segments = combinesUpright && !text.allSatisfy(\.isWhitespace)
+            ? style.textCombineUpright.segments(of: text) : [(text: text, combined: false)]
+        for segment in segments {
+            var piece = RubyAnnotationPiece(
+                text: segment.combined ? "\u{FFFC}" : segment.text, style: style,
+                nodeID: node.nodeID, linkTarget: node.linkTarget)
+            if segment.combined {
+                piece.combined = CombinedUprightUnit(
+                    text: segment.text, style: style, sourceRange: NSRange(location: 0, length: 0),
+                    nodeID: node.nodeID, linkTarget: node.linkTarget)
+            }
+            pieces.append(piece)
+        }
+    }
+
+    /// A picture that does not load leaves nothing in the reading.
+    @inline(never)
+    private static func appendRubyAnnotationPicture(
+        _ element: ComputedStyleNode,
+        imageLoader: (String) -> PlatformImage?,
+        to pieces: inout [RubyAnnotationPiece],
+        lostPicture: inout Bool
+    ) {
+        let src = element.semanticElement?.attribute("src") ?? ""
+        guard let image = imageLoader(src), image.size.width > 0, image.size.height > 0 else {
+            lostPicture = true
+            return
+        }
+        var piece = RubyAnnotationPiece(text: "\u{FFFC}", style: element.style,
+                                        nodeID: element.nodeID, linkTarget: element.linkTarget)
+        piece.atomic = AtomicInline(source: src, image: image, usedSize: image.size,
+                                    nodeID: element.nodeID, linkTarget: element.linkTarget)
+        pieces.append(piece)
     }
 
     private static func trimRubyAnnotationEdges(
