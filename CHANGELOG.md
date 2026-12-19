@@ -2,6 +2,15 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.46.1] - 2026-12-20
+
+### Fixed
+
+- The reader's paragraph spacing (`BrowserLayoutConfig.paragraphSpacing`) is a gap between paragraphs like the margin it joins: an unforced page break that falls in it discards the rest of it, so what comes next starts at the next page's top (CSS Fragmentation §5.2). Kept, it set the next page's first line the spacing lower, and once 0.46.0 moved a padded box to the next page with its first line, the box after it no longer fitted its first line under its top there and left a page holding only the two backgrounds. Only spacing right under a box's last line counts — not a height the box is stretched to — and only in the flow the cursor follows: a float, a positioned box, boxes beside others or beside a float, and the walk gathered over overflow keep their own breaking. A box whose background covers its spacing ends with the page its text ends on.
+- A box placed whole in the flow — a flex line, a table row, an inline-block's line — settles the margin before it at its top when it moves to the next page, so the line starts there with its leading, as WebKit pushes a line. Settled only at its first line, the margin was taken again from a line its row set lower than its top, and a flex line aligned to its end lifted its taller items above the page. A float moved to the next page leaves that margin to the flow's next content, as before.
+- An absolutely positioned box neither discards nor forgets the margin of the flow it stands in: the margin under the paragraph before it lifted its label off its place, or was kept across a break.
+- Of 41,523 page layouts of 13,841 test chapters, 2,702 change. In the shape with the app's paragraph spacing (13.6), 2,698: the page after a break in the spacing starts at its top, and what follows moves up with it; 78 chapters are a page shorter and none longer. In the two shapes without spacing, 4: a box set whole moving to the next page with its line's leading at the top. In vertical text the first column now meets the page's right edge, and in 5 chapters more of its ruby readings stand past that edge, in 6 fewer: the shapes without spacing already showed it, since a break does not count a reading that reaches past its column. One chapter reports another of its missing pictures first, as it already varied.
+
 ## [0.46.0] - 2026-12-19
 
 ### Added
