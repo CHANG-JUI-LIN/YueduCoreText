@@ -88,8 +88,12 @@ public struct TextFragment {
     public let renderedTextOverride: String?
     /// Authored 縦中横: horizontal text in one upright cell of a vertical line. The
     /// walker emits it in the line's canonical axes; `LogicalFlow.page` keeps it
-    /// horizontal and centres it in the cell.
-    var isCombinedUpright = false
+    /// horizontal, centres it in the cell and gives it its column.
+    var combinedUpright: CombinedUprightColumn? = nil
+    var isCombinedUpright: Bool {
+        get { combinedUpright != nil }
+        set { combinedUpright = newValue ? (combinedUpright ?? .unplaced) : nil }
+    }
     /// A list item's counter, outside or inside (`DisplayTextItem.isListMarker`).
     var isListCounter = false
     /// Text the client added (`BrowserTextSupplement`): it stands at its unit's end in the
@@ -2628,7 +2632,9 @@ extension TextFragment {
             sourceMapping: sourceMapping,
             renderedTextOverride: renderedTextOverride
         )
-        moved.isCombinedUpright = isCombinedUpright
+        moved.combinedUpright = combinedUpright.map {
+            $0.rect.isNull ? $0 : CombinedUprightColumn(rect: $0.rect.offsetBy(dx: 0, dy: dy))
+        }
         moved.isListCounter = isListCounter
         moved.isAddedContent = isAddedContent
         moved.textDecorations = textDecorations

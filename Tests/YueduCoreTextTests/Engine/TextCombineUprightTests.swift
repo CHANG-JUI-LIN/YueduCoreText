@@ -61,11 +61,42 @@ struct TextCombineUprightTests {
         #expect(abs(cell.rect.rawValue.height - Self.em) < 0.01)
         #expect(abs(cell.rect.rawValue.minY - before.rect.rawValue.maxY) < 0.5 && abs(after.rect.rawValue.minY - cell.rect.rawValue.maxY) < 0.5,
                 "before \(before.rect.rawValue) cell \(cell.rect.rawValue) after \(after.rect.rawValue)")
-        // Selection and hits reach each digit.
+        // Hits reach each digit.
         let one = (source as NSString).range(of: "12").location
-        let rect = try #require(list.selectionRects(for: NSRange(location: one, length: 1)).first)
-        #expect(cell.rect.rawValue.insetBy(dx: -0.5, dy: -0.5).contains(rect))
-        #expect(list.sourceRange(at: CGPoint(x: rect.midX, y: rect.midY), sourceText: source) == NSRange(location: one, length: 1))
+        let quarter = cell.rect.rawValue.width / 4
+        #expect(list.sourceRange(at: CGPoint(x: cell.rect.rawValue.minX + quarter, y: cell.rect.rawValue.midY),
+                                 sourceText: source) == NSRange(location: one, length: 1))
+        #expect(list.sourceRange(at: CGPoint(x: cell.rect.rawValue.maxX - quarter, y: cell.rect.rawValue.midY),
+                                 sourceText: source) == NSRange(location: one + 1, length: 1))
+    }
+
+    @Test("A range in a cell is selected as its column's, and the cell says it stands in one")
+    func cellSelectsAsItsColumn() async throws {
+        let (list, source, _) = try await layout("第<span class='tcy'>12</span>回")
+        let items = texts(list)
+        let cell = try #require(items.first { $0.writingMode == .horizontal })
+        let before = try #require(items.first { $0.writingMode == .verticalRTL && $0.text.hasSuffix("第") })
+        #expect(cell.isCombinedUpright)
+        #expect(items.filter(\.isCombinedUpright).count == 1)
+        let digits = (source as NSString).range(of: "12")
+        // As wide as the column the ideographs stand in, as long as the cell: underlines and
+        // highlights sit where they do on every other character of it.
+        let column = CGRect(x: before.rect.rawValue.minX, y: cell.rect.rawValue.minY,
+                            width: before.rect.rawValue.width, height: cell.rect.rawValue.height)
+        for range in [digits, NSRange(location: digits.location + 1, length: 1)] {
+            let rects = list.selectionRects(for: range)
+            #expect(rects.count == 1)
+            let rect = try #require(rects.first)
+            #expect(abs(rect.minX - column.minX) < 0.5 && abs(rect.maxX - column.maxX) < 0.5, "\(rect) \(column)")
+            #expect(abs(rect.minY - column.minY) < 0.5 && abs(rect.maxY - column.maxY) < 0.5, "\(rect) \(column)")
+        }
+        // The column's edge beside the cell finds the cell; a caret in it lies across the column.
+        let hit = try #require(list.sourceRange(at: CGPoint(x: column.minX + 1, y: column.midY), sourceText: source))
+        #expect(NSIntersectionRange(hit, digits).length == hit.length)
+        let caret = try #require(BrowserTextGeometry.caret(at: digits.location, isEnd: false, in: list))
+        #expect(abs(caret.x - column.maxX) < 0.5 && abs(caret.y - column.minY) < 0.5)
+        let end = try #require(BrowserTextGeometry.caret(at: NSMaxRange(digits), isEnd: true, in: list))
+        #expect(abs(end.x - column.minX) < 0.5)
     }
 
     @Test("A value it does not know is ignored, and the one before it stands")

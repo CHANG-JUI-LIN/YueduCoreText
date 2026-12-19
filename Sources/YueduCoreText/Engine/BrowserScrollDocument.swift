@@ -222,6 +222,9 @@ extension DisplayList {
                 translated.preparedDrawing = t.preparedDrawing
                 translated.isListCounter = t.isListCounter
                 translated.isAddedContent = t.isAddedContent
+                translated.combinedUpright = t.combinedUpright.map {
+                    CombinedUprightColumn(rect: $0.rect.offsetBy(dx: -documentRect.minX, dy: -documentRect.minY))
+                }
                 translated.textDecorations = t.textDecorations
                 translated.textEmphasis = t.textEmphasis
                 result.append(.text(translated))

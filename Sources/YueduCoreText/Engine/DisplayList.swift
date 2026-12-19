@@ -61,6 +61,12 @@ public struct DisplayTextItem {
     /// Text the client added (`BrowserTextSupplement`): it holds no character of the source and
     /// stands where its unit ends.
     public internal(set) var isAddedContent = false
+    /// A 縦中横 cell's column, for a cell.
+    var combinedUpright: CombinedUprightColumn? = nil
+    /// A 縦中横 cell (`text-combine-upright`): horizontal text standing upright in a vertical-rl
+    /// column. Its `writingMode` is horizontal and its `rect` only as wide as its glyphs; a
+    /// range in it is selected and annotated as the column's (`selectionRects(for:)`).
+    public var isCombinedUpright: Bool { combinedUpright != nil }
     /// CSS text decorations, relative to the baseline and the inline start.
     var textDecorations: [TextDecorationPaint] = []
     /// CSS emphasis marks, relative to the baseline (`TextEmphasisPainter`).
@@ -368,6 +374,7 @@ public enum DisplayListBuilder {
                         renderedTextOverride: text.renderedTextOverride)
                     recolored.isListCounter = text.isListCounter
                     recolored.isAddedContent = text.isAddedContent
+                    recolored.combinedUpright = text.combinedUpright
                     recolored.textDecorations = text.textDecorations.map {
                         $0.color == oldThemeColor ? $0.recolored(themeTextColor) : $0
                     }
@@ -424,6 +431,7 @@ public enum DisplayListBuilder {
                 item.paintTransform = t.paintTransform
                 item.isListCounter = t.isListCounter
                 item.isAddedContent = t.isAddedContent
+                item.combinedUpright = t.combinedUpright
                 item.textDecorations = t.textDecorations
                 item.textEmphasis = t.textEmphasis
                 items.append(.text(item))

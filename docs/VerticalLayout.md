@@ -39,7 +39,9 @@ lays it out horizontally.
   Its characters stay in `sourceText`; the cell is a horizontal text fragment
   inside the vertical page, composed by `CombinedUpright.line` (letter-spacing
   ignored, scaled horizontally to fit when wider than an em) and centred in
-  the square. Nothing combines automatically. The property is ignored in
+  the square. Selection, highlights and carets take the cell as one character
+  of its column, as wide as the column (`DisplayTextItem.isCombinedUpright`
+  marks the cell). Nothing combines automatically. The property is ignored in
   horizontal text, as CSS has it.
 - Images (`img`), inline and as blocks (since 0.16). An image stays upright at
   its used size: its height runs along the column, its width across it, so

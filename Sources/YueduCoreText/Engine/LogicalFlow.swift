@@ -203,7 +203,11 @@ enum LogicalFlow {
             documentRect: DocumentRect(rawValue: document),
             baselineY: page.minY + (em + ascent - descent) / 2, font: t.font, color: t.color, ctLine: t.ctLine,
             sourceMapping: t.sourceMapping, renderedTextOverride: t.renderedTextOverride)
-        fragment.isCombinedUpright = true
+        // Across the page the line's extent, as every other character of the column takes;
+        // down it the cell's.
+        let line = t.rect.rawValue
+        fragment.combinedUpright = CombinedUprightColumn(
+            rect: rect(CGRect(x: line.minX, y: line.minY, width: em, height: line.height), blockExtent: extent))
         fragment.isListCounter = t.isListCounter
         fragment.isAddedContent = t.isAddedContent
         fragment.textEmphasis = t.textEmphasis
@@ -293,4 +297,20 @@ extension CSSLength {
         default: return self
         }
     }
+}
+
+/// The column a 縦中横 cell stands in, on the page: across it the extent of the cell's line, the
+/// column's width as every other character of it takes; down it the cell's. A range in the
+/// cell is selected, highlighted and underlined over it (`BrowserTextGeometry`): the cell's
+/// text is horizontal and only as wide as its glyphs, centred in the column. A class, so a text
+/// fragment that carries it grows by one pointer.
+final class CombinedUprightColumn: Sendable {
+    let rect: CGRect
+
+    init(rect: CGRect) {
+        self.rect = rect
+    }
+
+    /// A cell the walker emitted, before `LogicalFlow.page` places it.
+    static let unplaced = CombinedUprightColumn(rect: .null)
 }
