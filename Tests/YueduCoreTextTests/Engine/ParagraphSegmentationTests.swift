@@ -47,7 +47,7 @@ struct ParagraphSegmentationTests {
 
     private func layout(_ body: String, height: CGFloat = 400, writingMode: ReaderWritingMode = .horizontal,
                         styling: Bool = false, transform: ((NSMutableAttributedString) -> Void)? = nil,
-                        cjk: CJKTypographyStyle? = nil, paragraphSpacing: CGFloat = 0,
+                        cjk: CJKTypographyStyle? = nil, paragraphSpacing: CGFloat = 0, loadsPictures: Bool = false,
                         segment: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])?) async throws -> Laid {
         var config = configuration(height: height, writingMode: writingMode, styling: styling, transform: transform,
                                    cjk: cjk)
@@ -61,8 +61,9 @@ struct ParagraphSegmentationTests {
                 return segment(paragraphs)
             }
         }
+        let picture = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 12, height: 12), color: .gray)
         let doc = BrowserLayoutDocument(html: "<html><body>\(body)</body></html>", cssTexts: [], config: config,
-                                        imageLoader: nil)
+                                        imageLoader: loadsPictures ? { _ in picture } : nil)
         let pages = try await doc.renderPages(containerSize: CGSize(width: 300, height: height))
         return Laid(pages: pages, sourceText: doc.lastSourceText, diagnostics: diagnostics, offered: offered)
     }
@@ -97,6 +98,12 @@ struct ParagraphSegmentationTests {
             list.draw(in: context.cgContext)
         }
         return image.pngData() ?? Data()
+    }
+
+    /// A ruby's reading: mapped to its whole base, not character by character.
+    private func isReading(_ fragment: TextFragment) -> Bool {
+        if case .linear = fragment.sourceMapping { return false }
+        return true
     }
 
     private func hidingQuotes(_ paragraphs: [BrowserParagraph]) -> [BrowserParagraphSegmentation] {
@@ -142,15 +149,114 @@ struct ParagraphSegmentationTests {
         #expect(friend.baselineY == you.baselineY)
     }
 
-    @Test("only blocks of plain text in the normal flow are offered")
-    func offersPlainParagraphs() async throws {
+    @Test("blocks of text, pictures and ruby in the normal flow are offered")
+    func offersParagraphs() async throws {
         let body = """
         <h1>第一章</h1><p>正文<ruby>漢<rt>かん</rt></ruby></p><ul><li>項目</li></ul>\
-        <table><tr><td>格</td></tr></table><div style="float: left">浮動</div><p>二</p>
+        <table><tr><td>格</td></tr></table><div style="float: left">浮動</div><p>二<img src="a.png">三</p>\
+        <p>甲<span style="display: inline-block">乙</span></p><p>丙<q>丁</q></p>\
+        <p>戊<span style="border: 1px solid">己</span></p><p><img src="b.png"></p>
         """
-        let laid = try await layout(body) { _ in [] }
-        #expect(laid.offered.map(\.tag) == ["h1", "p"])
-        #expect(laid.offered.map(\.text) == ["第一章", "二"])
+        let laid = try await layout(body, loadsPictures: true) { _ in [] }
+        #expect(laid.offered.map(\.tag) == ["h1", "p", "p"])
+        #expect(laid.offered.map(\.text) == ["第一章", "正文漢", "二\u{FFFC}三"])
+    }
+
+    @Test("a picture stays whole in its piece, one at either end with the piece beside it, loaded or not",
+          arguments: [true, false])
+    func picturesGoWithTheirPieces(loads: Bool) async throws {
+        let body = #"<p><img src="a.png">甲說：「看<img src="b.png">這。」<img src="c.png"></p>"#
+        let laid = try await layout(body, loadsPictures: loads) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]))]
+        }
+        // Whether the pictures load, the client is asked the same: from 甲 to 」.
+        #expect(laid.offered == [BrowserParagraph(sourceRange: NSRange(location: 1, length: 9),
+                                                  text: "甲說：「看\u{FFFC}這。」", tag: "p")])
+        #expect(laid.diagnostics.allSatisfy { !$0.message.hasPrefix("paragraphSegmenter") })
+        let text = laid.sourceText as NSString
+        let first = try #require(laid.text(at: text.range(of: "甲").location))
+        let second = try #require(laid.text(at: text.range(of: "看").location))
+        #expect(second.rect.rawValue.minY > first.rect.rawValue.maxY - 0.5)
+        let images = BrowserLayoutTestSupport.allImageFragments(laid.pages)
+        guard loads else {
+            #expect(images.isEmpty)
+            return
+        }
+        #expect(images.map(\.sourceRange.location) == [0, 6, 10])
+        func line(of image: ImageFragment) -> CGFloat { image.rect.rawValue.midY }
+        #expect(line(of: images[0]) < first.rect.rawValue.maxY && line(of: images[0]) > first.rect.rawValue.minY)
+        #expect(line(of: images[1]) < second.rect.rawValue.maxY && line(of: images[1]) > second.rect.rawValue.minY)
+        #expect(line(of: images[2]) < second.rect.rawValue.maxY && line(of: images[2]) > second.rect.rawValue.minY)
+    }
+
+    @Test("a picture the client added goes with the character before it")
+    func addedPictureFollowsTheCharacterBeforeIt() async throws {
+        let body = #"<p>甲說：<img data-added-content src="x.png">「好。」<img data-added-content src="y.png"></p>"#
+        let laid = try await layout(body, loadsPictures: true) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]))]
+        }
+        #expect(laid.sourceText == "甲說：「好。」")
+        let text = laid.sourceText as NSString
+        let narration = try #require(laid.text(at: 0))
+        let speech = try #require(laid.text(at: text.range(of: "好").location))
+        let images = BrowserLayoutTestSupport.allImageFragments(laid.pages)
+        #expect(images.count == 2)
+        #expect(images.map(\.sourceRange) == [NSRange(location: 3, length: 0), NSRange(location: 7, length: 0)])
+        let ends = images.map { $0.rect.rawValue.midY }
+        #expect(ends[0] > narration.rect.rawValue.minY && ends[0] < narration.rect.rawValue.maxY)
+        #expect(ends[1] > speech.rect.rawValue.minY && ends[1] < speech.rect.rawValue.maxY)
+    }
+
+    @Test("a ruby stays whole in its piece and its reading keeps its size against the restyled base")
+    func rubyGoesWithItsPieceRestyled() async throws {
+        let body = "<p>甲說：「<ruby>漢字<rt>かんじ</rt></ruby>好。」</p>"
+        let whole = try await layout(body, segment: nil)
+        let laid = try await layout(body) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]) { index, range in
+                BrowserParagraphPiece(sourceRange: range,
+                                      textDeclarations: index == 1 ? "color: #ff0000; font-size: 34px" : "")
+            })]
+        }
+        #expect(laid.offered.map(\.text) == ["甲說：「漢字好。」"])
+        #expect(laid.sourceText == whole.sourceText)
+        func reading(_ laid: Laid) -> TextFragment? { laid.texts.first(where: isReading) }
+        let base = try #require(laid.texts.first { NSLocationInRange(4, $0.sourceRange) && !isReading($0) })
+        let wholeReading = try #require(reading(whole))
+        let splitReading = try #require(reading(laid))
+        #expect(base.font.pointSize == 34)
+        #expect(abs(splitReading.font.pointSize - 2 * wholeReading.font.pointSize) < 0.01)
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        for fragment in [base, splitReading] {
+            fragment.color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            #expect(red == 1 && green == 0 && blue == 0)
+        }
+        let narration = try #require(laid.text(at: 0))
+        #expect(base.rect.rawValue.minY > narration.rect.rawValue.maxY - 0.5)
+    }
+
+    @Test("an edge inside a ruby's base leaves the paragraph whole and says so")
+    func edgeInsideARubyIsRefused() async throws {
+        let laid = try await layout("<p>甲說<ruby>漢字<rt>かんじ</rt></ruby>好。</p>") { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["字"]))]
+        }
+        #expect(laid.diagnostics.contains { $0.message.contains("cuts a ruby in two") })
+        let bases = laid.texts.filter { !isReading($0) }
+        #expect(Set(bases.map { $0.rect.rawValue.maxY.rounded() }).count == 1)
+    }
+
+    @Test("a hidden range over a picture or a ruby's base leaves it shown and says so")
+    func hiddenUnitsStayShown() async throws {
+        let body = #"<p>「<ruby>漢<rt>かん</rt></ruby><img src="a.png">」</p>"#
+        let laid = try await layout(body, loadsPictures: true) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: [BrowserParagraphPiece(sourceRange: paragraphs[0].sourceRange)],
+                                          hiddenRanges: [paragraphs[0].sourceRange])]
+        }
+        #expect(laid.diagnostics.contains { $0.message.contains("hides a picture or a ruby") })
+        let list = try #require(laid.lists.first)
+        // The quotation marks take no width; the ruby's base and the picture keep theirs.
+        #expect(list.selectionRects(for: NSRange(location: 0, length: 1)).allSatisfy { $0.width <= 1 })
+        #expect(list.selectionRects(for: NSRange(location: 1, length: 1)).contains { $0.width > 10 })
+        #expect(BrowserLayoutTestSupport.allImageFragments(laid.pages).count == 1)
     }
 
     @Test("a piece that shrinks to fit is as wide as its text, and auto margins place it")

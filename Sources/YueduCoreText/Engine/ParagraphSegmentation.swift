@@ -9,6 +9,12 @@ import Foundation
 /// every offset into the chapter stays where it was. A hidden character keeps its offset in
 /// a run of its own, shaped as a box of no size (`InlineRun.ZeroWidthLead.hidden`).
 ///
+/// A picture and a ruby are units no edge cuts: each stays whole in one piece. A picture's
+/// character (or, for one the client added, its place) is the paragraph's, but the paragraph
+/// offered runs from its first character of text to its last, so a picture that does or does
+/// not load changes nothing the client is asked: one at either end goes with the piece beside
+/// it, and one that did not load leaves only its character.
+///
 /// The walk and the splitting run on a test thread's 512 KB stack in unoptimized builds:
 /// the recursive walk holds no style, and the work on a paragraph is in `@inline(never)`
 /// functions of its own (`NestingStackTests`).
@@ -22,11 +28,11 @@ enum ParagraphSegmentation {
     /// `measure` once the reader's text styling has run.
     static func apply(to root: BlockBox, sourceText: String, config: BrowserLayoutConfig) -> [BlockBox] {
         guard let segmenter = config.paragraphSegmenter, config.writingMode == .horizontal else { return [] }
+        let text = sourceText as NSString
         var candidates: [Candidate] = []
-        collect(root, into: &candidates)
+        collect(root, text: text, into: &candidates)
         guard !candidates.isEmpty else { return [] }
         var shrinking: [BlockBox] = []
-        let text = sourceText as NSString
         let paragraphs = candidates.map {
             BrowserParagraph(sourceRange: $0.range, text: text.substring(with: $0.range), tag: $0.box.debugTag.lowercased())
         }
@@ -37,6 +43,12 @@ enum ParagraphSegmentation {
                 config.onDiagnostic?(CSSFrontendDiagnostic(
                     stage: .style, stylesheet: nil, semanticPath: "node[\(candidate.box.debugNodeID)]",
                     property: nil, message: "paragraphSegmenter cuts a character in two; laid out whole"))
+                continue
+            }
+            guard !cutsAUnit(answer, runs: candidate.box.inlineRuns) else {
+                config.onDiagnostic?(CSSFrontendDiagnostic(
+                    stage: .style, stylesheet: nil, semanticPath: "node[\(candidate.box.debugNodeID)]",
+                    property: nil, message: "paragraphSegmenter cuts a ruby in two; laid out whole"))
                 continue
             }
             guard answered.insert(answer.paragraph).inserted else {
@@ -67,14 +79,14 @@ enum ParagraphSegmentation {
     }
 
     /// The paragraphs under `box`, in document order.
-    private static func collect(_ box: BlockBox, into candidates: inout [Candidate]) {
-        if let range = paragraphRange(of: box) {
+    private static func collect(_ box: BlockBox, text: NSString, into candidates: inout [Candidate]) {
+        if let range = paragraphRange(of: box, text: text) {
             candidates.append(Candidate(box: box, range: range))
             return
         }
         guard descends(into: box) else { return }
         for child in box.children {
-            collect(child, into: &candidates)
+            collect(child, text: text, into: &candidates)
         }
     }
 
@@ -85,21 +97,46 @@ enum ParagraphSegmentation {
             && box.imageAttachment == nil
     }
 
-    /// The characters of a block of nothing but text, contiguous in the source text, whose
-    /// runs each hold their characters one to one; nil for any other box.
+    /// The characters of a block of text, pictures and ruby, contiguous in the source text but
+    /// for pictures that did not load (a character with no run), from its first character of
+    /// text to its last; nil for any other box.
     @inline(never)
-    private static func paragraphRange(of box: BlockBox) -> NSRange? {
+    private static func paragraphRange(of box: BlockBox, text: NSString) -> NSRange? {
         guard box.children.isEmpty, !box.inlineRuns.isEmpty, descends(into: box), !box.styleIsListItem,
               box.listMarkers.isEmpty, box.unanchoredListMarker == nil else { return nil }
+        var start: Int?
         var end: Int?
+        var reached: Int?
         for run in box.inlineRuns {
-            guard !run.isAtomicUnit, !run.isGeneratedText, run.decorationEdge == nil, run.inlineDecorations.isEmpty,
-                  run.sourceRange.length > 0, run.text.utf16.count == run.sourceRange.length else { return nil }
-            if let end, run.sourceRange.location != end { return nil }
+            guard isOffered(run) else { return nil }
+            if let reached, run.sourceRange.location != reached {
+                guard run.sourceRange.location > reached,
+                      onlyPictures(NSRange(location: reached, length: run.sourceRange.location - reached), in: text)
+                else { return nil }
+            }
+            reached = NSMaxRange(run.sourceRange)
+            guard run.atomic == nil else { continue }
+            if start == nil { start = run.sourceRange.location }
             end = NSMaxRange(run.sourceRange)
         }
-        guard let start = box.inlineRuns.first?.sourceRange.location, let end else { return nil }
+        guard let start, let end, end > start else { return nil }
         return NSRange(location: start, length: end - start)
+    }
+
+    /// A run of text holding its characters one to one, a picture (its character, or none for
+    /// one the client added) or a ruby.
+    private static func isOffered(_ run: InlineRun) -> Bool {
+        guard !run.isGeneratedText, run.decorationEdge == nil, run.inlineDecorations.isEmpty,
+              run.inlineBlock == nil, run.combined == nil else { return false }
+        if run.atomic != nil { return run.sourceRange.length <= 1 }
+        if run.ruby != nil { return run.sourceRange.length > 0 }
+        return run.sourceRange.length > 0 && run.text.utf16.count == run.sourceRange.length
+    }
+
+    /// Whether every character of `range` is a picture's (U+FFFC).
+    private static func onlyPictures(_ range: NSRange, in text: NSString) -> Bool {
+        guard NSMaxRange(range) <= text.length else { return false }
+        return (range.location..<NSMaxRange(range)).allSatisfy { text.character(at: $0) == 0xFFFC }
     }
 
     /// Replaces `box`'s runs with one anonymous block per piece, and returns those that shrink
@@ -117,9 +154,17 @@ enum ParagraphSegmentation {
         guard location == NSMaxRange(range) else { return nil }
         var pieces: [BlockBox] = []
         var shrinking: [BlockBox] = []
-        for piece in answer.pieces {
-            guard let runs = runs(of: box.inlineRuns, in: piece.sourceRange, hidden: answer.hiddenRanges,
-                                  textDeclarations: piece.textDeclarations, config: config) else { return nil }
+        let owners = pictureAndRubyOwners(box.inlineRuns, pieces: answer.pieces)
+        let hidden = shownUnits(answer.hiddenRanges, runs: box.inlineRuns)
+        if hidden != answer.hiddenRanges {
+            config.onDiagnostic?(CSSFrontendDiagnostic(
+                stage: .style, stylesheet: nil, semanticPath: "node[\(box.debugNodeID)]", property: nil,
+                message: "paragraphSegmenter hides a picture or a ruby's base; shown"))
+        }
+        for (index, piece) in answer.pieces.enumerated() {
+            guard let runs = runs(of: box.inlineRuns, in: piece.sourceRange, piece: index, owners: owners,
+                                  hidden: hidden, textDeclarations: piece.textDeclarations, config: config)
+            else { return nil }
             let made = pieceBox(piece, runs: runs, in: box, config: config)
             pieces.append(made)
             if piece.shrinksToFit { shrinking.append(made) }
@@ -153,14 +198,55 @@ enum ParagraphSegmentation {
         return result
     }
 
-    /// The parts of `runs` inside `range`, cut at its edges and restyled, each hidden
-    /// character in a run of its own shaped with no width; nil when an edge falls inside a
-    /// character.
+    /// The piece each picture and ruby run goes in, by the run's index: the piece holding a
+    /// picture's character or a ruby's base; for a picture the client added, which has none,
+    /// the piece holding the character before it. One before the first piece goes in the
+    /// first, one after the last in the last.
     @inline(never)
-    private static func runs(of runs: [InlineRun], in range: NSRange, hidden: [NSRange], textDeclarations: String,
-                             config: BrowserLayoutConfig) -> [InlineRun]? {
+    private static func pictureAndRubyOwners(_ runs: [InlineRun], pieces: [BrowserParagraphPiece]) -> [Int: Int] {
+        var owners: [Int: Int] = [:]
+        for (index, run) in runs.enumerated() where run.isAtomicUnit {
+            let place = run.sourceRange.length > 0 ? run.sourceRange.location : run.sourceRange.location - 1
+            owners[index] = pieces.firstIndex { NSLocationInRange(place, $0.sourceRange) }
+                ?? (place < (pieces.first?.sourceRange.location ?? 0) ? 0 : pieces.count - 1)
+        }
+        return owners
+    }
+
+    /// `hidden` less the characters of pictures and rubies: a unit hides none of its own.
+    @inline(never)
+    private static func shownUnits(_ hidden: [NSRange], runs: [InlineRun]) -> [NSRange] {
+        let units = runs.filter { $0.isAtomicUnit && $0.sourceRange.length > 0 }.map(\.sourceRange)
+        guard !units.isEmpty else { return hidden }
+        return hidden.flatMap { range -> [NSRange] in
+            var parts = [range]
+            for unit in units {
+                parts = parts.flatMap { part -> [NSRange] in
+                    let overlap = NSIntersectionRange(part, unit)
+                    guard overlap.length > 0 else { return [part] }
+                    return [NSRange(location: part.location, length: overlap.location - part.location),
+                            NSRange(location: NSMaxRange(overlap), length: NSMaxRange(part) - NSMaxRange(overlap))]
+                        .filter { $0.length > 0 }
+                }
+            }
+            return parts
+        }
+    }
+
+    /// The parts of `runs` inside `range`, cut at its edges and restyled, each hidden
+    /// character in a run of its own shaped with no width; the pictures and rubies `owners`
+    /// gives piece `piece`, whole. nil when an edge falls inside a character.
+    @inline(never)
+    private static func runs(of runs: [InlineRun], in range: NSRange, piece: Int, owners: [Int: Int],
+                             hidden: [NSRange], textDeclarations: String, config: BrowserLayoutConfig) -> [InlineRun]? {
         var result: [InlineRun] = []
-        for run in runs {
+        for (index, run) in runs.enumerated() {
+            if run.isAtomicUnit {
+                if owners[index] == piece {
+                    result.append(restyledUnit(run, textDeclarations: textDeclarations, config: config))
+                }
+                continue
+            }
             let overlap = NSIntersectionRange(run.sourceRange, range)
             guard overlap.length > 0 else { continue }
             let units = Array(run.text.utf16)
@@ -211,6 +297,74 @@ enum ParagraphSegmentation {
             result.append((NSRange(location: shownStart, length: NSMaxRange(range) - shownStart), false))
         }
         return result
+    }
+
+    /// A picture or a ruby, whole, restyled as the piece's text: a ruby's reading keeps its
+    /// size against its base, so a piece that sets the text larger sets the reading larger by
+    /// as much, not as large.
+    @inline(never)
+    private static func restyledUnit(_ run: InlineRun, textDeclarations: String,
+                                     config: BrowserLayoutConfig) -> InlineRun {
+        guard !textDeclarations.isEmpty else { return run }
+        var style = run.style
+        ComputedStylePropertyApplier.applyClientDeclarations(textDeclarations, to: &style, parent: run.style,
+                                                             config: config)
+        let ruby = run.ruby.map {
+            restyled($0, scale: run.style.fontSize > 0 ? style.fontSize / run.style.fontSize : 1,
+                     textDeclarations: textDeclarations, config: config)
+        }
+        return InlineRun(text: run.text, style: style, sourceRange: run.sourceRange, nodeID: run.nodeID,
+                         linkTarget: run.linkTarget, atomic: run.atomic, ruby: ruby)
+    }
+
+    @inline(never)
+    private static func restyled(_ unit: RubyInlineUnit, scale: CGFloat, textDeclarations: String,
+                                 config: BrowserLayoutConfig) -> RubyInlineUnit {
+        var unit = unit
+        for index in unit.base.indices {
+            let piece = unit.base[index]
+            var style = piece.style
+            ComputedStylePropertyApplier.applyClientDeclarations(textDeclarations, to: &style, parent: piece.style,
+                                                                 config: config)
+            unit.base[index] = RubyInlinePiece(text: piece.text, style: style, sourceRange: piece.sourceRange,
+                                               nodeID: piece.nodeID, linkTarget: piece.linkTarget,
+                                               atomic: piece.atomic, combined: piece.combined)
+        }
+        func restyle(_ annotation: inout RubyAnnotation) {
+            for index in annotation.pieces.indices {
+                let piece = annotation.pieces[index]
+                annotation.pieces[index] = RubyAnnotationPiece(
+                    text: piece.text, style: readingStyle(piece.style, scale: scale, textDeclarations: textDeclarations,
+                                                          config: config),
+                    nodeID: piece.nodeID, linkTarget: piece.linkTarget, atomic: piece.atomic, combined: piece.combined)
+            }
+        }
+        restyle(&unit.annotation)
+        for index in unit.inner.indices { restyle(&unit.inner[index].annotation) }
+        return unit
+    }
+
+    /// A reading's style under the piece's text declarations: their colour, family and weight,
+    /// its own size scaled as the base's was, its own letter spacing.
+    private static func readingStyle(_ original: ComputedStyle, scale: CGFloat, textDeclarations: String,
+                                     config: BrowserLayoutConfig) -> ComputedStyle {
+        var style = original
+        ComputedStylePropertyApplier.applyClientDeclarations(textDeclarations, to: &style, parent: original,
+                                                             config: config)
+        style.fontSize = original.fontSize * scale
+        style.letterSpacing = original.letterSpacing
+        style.finalizeLineHeight(rootFontSize: config.rootFontSize)
+        return style
+    }
+
+    /// Whether a piece's edge falls inside a ruby's base: a ruby stays whole in one piece.
+    @inline(never)
+    private static func cutsAUnit(_ answer: BrowserParagraphSegmentation, runs: [InlineRun]) -> Bool {
+        let units = runs.filter { $0.ruby != nil && $0.sourceRange.length > 1 }.map(\.sourceRange)
+        guard !units.isEmpty else { return false }
+        return answer.pieces.dropFirst().contains { piece in
+            units.contains { $0.location < piece.sourceRange.location && piece.sourceRange.location < NSMaxRange($0) }
+        }
     }
 
     /// Whether a piece's edge, or a hidden range's inside the paragraph, falls inside a

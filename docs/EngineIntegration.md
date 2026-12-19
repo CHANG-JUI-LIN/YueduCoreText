@@ -113,9 +113,12 @@ its decoration closure draws Reader-specific effects, never a whole document/pag
 
 A host that restyles part of a paragraph as a box of its own (Reader's 對話氣泡) splits
 it through `BrowserLayoutConfig.paragraphSegmenter`. Once the cascade has run, the engine
-offers each horizontal paragraph of plain text once; each piece the host returns is laid
-out as an anonymous block with the host's declarations, the characters the host hides
-taking no room and drawing nothing while staying in the source text. The paragraph stays
+offers each horizontal paragraph of text, inline pictures and ruby once; each piece the
+host returns is laid out as an anonymous block with the host's declarations, the
+characters the host hides taking no room and drawing nothing while staying in the source
+text. A picture or a ruby stays whole in one piece: an edge inside a ruby's base leaves the
+paragraph whole, and a picture at either end of the paragraph, which the offered range
+leaves out so that whether it loads changes nothing, goes with the piece beside it. The paragraph stays
 one paragraph to selection and speech, keeps its own background over its pieces and takes
 the reader's paragraph spacing once, below its last piece. A piece's
 `BrowserHostDecoration` comes back on its fill items (`DisplayFillItem.hostDecoration`),
