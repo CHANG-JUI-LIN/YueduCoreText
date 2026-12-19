@@ -56,6 +56,8 @@ public struct DisplayTextItem {
     /// CSS `transform: rotate()` from the nearest transformed ancestor box;
     /// applied at draw time only. See `PaintTransform`.
     public var paintTransform: PaintTransform? = nil
+    /// A list item's counter (`isListMarker`).
+    var isListCounter = false
     /// CSS text decorations, relative to the baseline and the inline start.
     var textDecorations: [TextDecorationPaint] = []
     /// CSS emphasis marks, relative to the baseline (`TextEmphasisPainter`).
@@ -329,6 +331,7 @@ public enum DisplayListBuilder {
                         color: text.color == oldThemeColor ? themeTextColor : text.color, text: text.text,
                         ctLine: text.ctLine, sourceMapping: text.sourceMapping,
                         renderedTextOverride: text.renderedTextOverride)
+                    recolored.isListCounter = text.isListCounter
                     recolored.textDecorations = text.textDecorations.map {
                         $0.color == oldThemeColor ? $0.recolored(themeTextColor) : $0
                     }
@@ -382,6 +385,7 @@ public enum DisplayListBuilder {
                     renderedTextOverride: t.renderedTextOverride
                 )
                 item.paintTransform = t.paintTransform
+                item.isListCounter = t.isListCounter
                 item.textDecorations = t.textDecorations
                 item.textEmphasis = t.textEmphasis
                 items.append(.text(item))

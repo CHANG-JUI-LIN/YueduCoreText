@@ -229,6 +229,80 @@ struct DegradedLayoutTests {
         }
     }
 
+    /// A table in an `object`'s fallback content is flow like any other: past the nesting limit,
+    /// it is laid out as blocks, so it stands within the stack (`NestingStackTests`).
+    @Test func aTableInAPicturesFallbackIsLaidOutAsBlocksPastTheLimit() throws {
+        let tables = String(repeating: "<div style='display:table'>", count: 5) + "<p>x</p>"
+            + String(repeating: "</div>", count: 5)
+        for wrapper in ["object data='missing.svg' style='display:block'", "video"] {
+            let tag = String(wrapper.prefix { $0 != " " })
+            var metrics = LayoutMetrics()
+            let result = try CurrentCSSFrontend().buildStyleTree(
+                html: "<html><body><\(wrapper)>\(tables)</\(tag)></body></html>", cssTexts: [],
+                config: BrowserLayoutConfig(), metrics: &metrics)
+            func depth(_ node: ComputedStyleNode) -> Int {
+                let own = node.style.display == .table ? 1 : 0
+                return own + node.children.reduce(0) { deepest, child in
+                    guard case .element(let element) = child else { return deepest }
+                    return max(deepest, depth(element))
+                }
+            }
+            #expect(depth(result.rootNode) == 5, "\(tag)")
+            #expect(depth(TableSupport.flatteningTablesPastLimits(result.rootNode)) == TableSupport.maximumTableNesting,
+                    "\(tag)")
+        }
+    }
+
+    /// A picture given a table role is content in an inline-table as in any table: the
+    /// inline-table around it and its text is one box on the line, and they keep their place.
+    @Test(arguments: [ReaderWritingMode.horizontal, .verticalRTL])
+    func aPictureWithARowRoleIsContentInAnInlineTable(mode: ReaderWritingMode) async throws {
+        var config = BrowserLayoutConfig(renderWidth: 300, renderHeight: 500, rootFontSize: 20,
+                                         fontFamilies: ["PingFangTC-Regular"], textColor: .black, backgroundColor: .white)
+        config.contentInsets = .zero
+        config.writingMode = mode
+        let image = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 20, height: 20), color: .gray)
+        let document = BrowserLayoutDocument(
+            html: "<html><body><p><ruby><span style='display:inline-table'>甲<img src='a.png' style='display:table-row'/>乙</span>"
+                + "<rt>讀音</rt></ruby>後</p></body></html>",
+            cssTexts: [mode == .horizontal ? "" : Self.vertical], config: config, imageLoader: { _ in image })
+        _ = try await document.renderPages(containerSize: CGSize(width: 300, height: 500))
+        #expect(document.lastSourceText == "甲\u{FFFC}乙後")
+    }
+
+    /// A ruby's reading given a table role is still its reading: no anonymous table takes it,
+    /// and it holds no source text.
+    @Test(arguments: ["table-cell", "table-caption", "table-row"])
+    func aReadingWithATableRoleHoldsNoSource(display: String) async throws {
+        for mode in [ReaderWritingMode.horizontal, .verticalRTL] {
+            let result = try await Self.layout("<p><ruby>漢<rt style='display:\(display)'>かん</rt></ruby>後</p>",
+                                               css: mode == .horizontal ? "" : Self.vertical, mode: mode)
+            #expect(result.doc.lastSourceText == "漢後", "\(mode)")
+        }
+    }
+
+    /// A box pinned in one the engine lays out in the flow has no containing block it places it in:
+    /// it goes in the flow too, and what follows starts below it.
+    @Test func aBoxPinnedInOneLaidOutInTheFlowGoesInTheFlow() async throws {
+        let result = try await Self.layout("<div><div style='position:absolute;top:0;left:0'>"
+            + "<div style='position:absolute;top:0;left:0'>絶</div></div></div><p>後</p>")
+        let box = try #require(BrowserLayoutTestSupport.fragment("絶", in: result))
+        let after = try #require(BrowserLayoutTestSupport.fragment("後", in: result))
+        #expect(after.rect.rawValue.minY >= box.rect.rawValue.maxY - 0.5)
+    }
+
+    /// A line feed `pre-line` keeps between two rows outside a table is content: it stays in
+    /// the source between them.
+    @Test func aLineFeedPreLineKeepsStaysBetweenRows() async throws {
+        let row = "<div style='display:table-row'><div style='display:table-cell'>%@</div></div>"
+        let result = try await Self.layout("<div style='white-space:pre-line'>" + row.replacingOccurrences(of: "%@", with: "甲")
+            + "\n" + row.replacingOccurrences(of: "%@", with: "乙") + "</div>")
+        let source = result.doc.lastSourceText
+        let first = try #require(source.firstIndex(of: "甲"))
+        let second = try #require(source.firstIndex(of: "乙"))
+        #expect(source[first..<second].contains("\n"), "\(source.debugDescription)")
+    }
+
     /// A positioned box the engine does not place is laid out where it stands in the flow.
     @Test func anAbsoluteBoxItDoesNotPlaceStaysInTheFlow() async throws {
         let result = try await Self.layout("<p>前</p><div><div style='position:absolute;top:0;left:0'>絶</div></div><p>後</p>")

@@ -90,6 +90,8 @@ public struct TextFragment {
     /// walker emits it in the line's canonical axes; `LogicalFlow.page` keeps it
     /// horizontal and centres it in the cell.
     var isCombinedUpright = false
+    /// A list item's counter, outside or inside (`DisplayTextItem.isListMarker`).
+    var isListCounter = false
     var paintTransform: PaintTransform? = nil
     /// Relative to the baseline and the inline start, so moving the fragment
     /// moves them with it.
@@ -341,6 +343,7 @@ struct PageWalker {
         var rotation: PaintTransform? = nil
         var textDecorations: [TextDecorationPaint] = []
         var textEmphasis: TextEmphasisPaint? = nil
+        var isListCounter = false
     }
 
     struct StepRuby {
@@ -1264,7 +1267,8 @@ struct PageWalker {
                         lineSerial: currentLineSerial,
                         rotation: frame.rotation,
                         textDecorations: run.textDecorations,
-                        textEmphasis: run.textEmphasis
+                        textEmphasis: run.textEmphasis,
+                        isListCounter: Self.isInsideListCounter(run)
                     ))
                 }
                 stack[index].lineIndex += 1
@@ -1334,6 +1338,18 @@ struct PageWalker {
             + box.padding.right + box.borders.right
     }
 
+    /// Whether a generated run is an inside list item's counter (`BoxTreeBuilder.appendInsideMarker`):
+    /// of the generated text, only the marker takes its list item's own style; a `q`'s marks take
+    /// the `q`'s and a reading the `rt`'s. A bullet says nothing (`DisplayTextItem.isListMarker`).
+    @inline(never)
+    private static func isInsideListCounter(_ run: LineRun) -> Bool {
+        guard let text = run.generatedText, !text.isEmpty else { return false }
+        let style = run.style
+        guard style.isListItem, style.listStylePosition == .inside,
+              case .counter? = ListMarkerText(type: style.listStyleType, ordinal: 1) else { return false }
+        return true
+    }
+
     private func listMarkerStep(
         _ marker: ListMarker, borderStart: CGFloat, rightToLeft: Bool, lineBox: CGRect, baseline: CGFloat,
         sourceLocation: Int, lineSerial: Int, rotation: PaintTransform?
@@ -1354,7 +1370,8 @@ struct PageWalker {
                 sourceMapping: .wholeRange,
                 renderedTextOverride: string,
                 lineSerial: lineSerial,
-                rotation: rotation
+                rotation: rotation,
+                isListCounter: true
             ))
         case .shape(let rect, let isFilled, let cornerRadius):
             let edge = isFilled ? BorderEdge.zero : BorderEdge(width: 1, color: marker.color, style: .solid)
@@ -1708,6 +1725,7 @@ struct PageWalker {
                 renderedTextOverride: step.renderedTextOverride
             )
             fragment.isCombinedUpright = step.isCombinedUpright
+            fragment.isListCounter = step.isListCounter
             fragment.textDecorations = step.textDecorations
             fragment.textEmphasis = step.textEmphasis
             fragment.paintTransform = pageTransform(step.rotation, displacementY: 0, pageIndex: 0)
@@ -1750,6 +1768,7 @@ struct PageWalker {
             renderedTextOverride: step.renderedTextOverride
         )
         fragment.isCombinedUpright = step.isCombinedUpright
+        fragment.isListCounter = step.isListCounter
         fragment.textDecorations = step.textDecorations
         fragment.textEmphasis = step.textEmphasis
         fragment.paintTransform = pageTransform(
@@ -2456,6 +2475,7 @@ extension TextFragment {
             renderedTextOverride: renderedTextOverride
         )
         moved.isCombinedUpright = isCombinedUpright
+        moved.isListCounter = isListCounter
         moved.textDecorations = textDecorations
         moved.textEmphasis = textEmphasis
         moved.paintTransform = paintTransform?.offsetBy(dx: 0, dy: dy)

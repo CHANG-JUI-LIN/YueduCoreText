@@ -147,6 +147,7 @@ enum LogicalFlow {
                     documentRect: DocumentRect(rawValue: rect(t.documentRect.rawValue, blockExtent: documentBlockExtent)),
                     baselineY: extent - t.baselineY, font: t.font, color: t.color, ctLine: t.ctLine,
                     sourceMapping: t.sourceMapping, renderedTextOverride: t.renderedTextOverride)
+                turned.isListCounter = t.isListCounter
                 turned.textDecorations = t.textDecorations
                 turned.textEmphasis = t.textEmphasis
                 return .text(turned)
@@ -201,6 +202,7 @@ enum LogicalFlow {
             baselineY: page.minY + (em + ascent - descent) / 2, font: t.font, color: t.color, ctLine: t.ctLine,
             sourceMapping: t.sourceMapping, renderedTextOverride: t.renderedTextOverride)
         fragment.isCombinedUpright = true
+        fragment.isListCounter = t.isListCounter
         fragment.textEmphasis = t.textEmphasis
         return fragment
     }

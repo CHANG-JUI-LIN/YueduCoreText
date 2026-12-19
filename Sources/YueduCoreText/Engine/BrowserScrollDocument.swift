@@ -209,6 +209,7 @@ extension DisplayList {
                     renderedTextOverride: t.renderedTextOverride
                 )
                 translated.preparedDrawing = t.preparedDrawing
+                translated.isListCounter = t.isListCounter
                 translated.textDecorations = t.textDecorations
                 translated.textEmphasis = t.textEmphasis
                 result.append(.text(translated))

@@ -56,11 +56,16 @@ enum PositionSupport {
     static func placingUnplaceableInFlow(_ root: ComputedStyleNode, writingMode: ReaderWritingMode) -> ComputedStyleNode {
         guard !accepts(root, writingMode: writingMode) else { return root }
         func rebuilt(_ node: ComputedStyleNode, style: ComputedStyle) -> ComputedStyleNode {
+            // Its children are judged against the box as it is laid out: one turned static is
+            // the containing block of nothing, so a box pinned in it goes in the flow too.
+            let laidOut = ComputedStyleNode(tag: node.tag, semanticElement: node.semanticElement, style: style,
+                                            children: node.children, nodeID: node.nodeID, linkTarget: node.linkTarget,
+                                            anchorID: node.anchorID, listItemOrdinal: node.listItemOrdinal)
             let children = node.children.map { child -> StyleTreeChild in
                 guard case .element(let element) = child else { return child }
                 var childStyle = element.style
                 if childStyle.isAbsolutelyPositioned, !childStyle.isHidden,
-                   !canPlace(element, in: node, writingMode: writingMode) {
+                   !canPlace(element, in: laidOut, writingMode: writingMode) {
                     childStyle.position = .static
                 }
                 return .element(rebuilt(element, style: childStyle))

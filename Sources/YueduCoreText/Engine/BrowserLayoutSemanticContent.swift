@@ -291,14 +291,11 @@ enum BrowserLayoutSemanticContent {
 }
 
 extension DisplayTextItem {
-    /// A list item's counter (`listMarkerStep`): the only text the engine draws
-    /// that owns no source characters, placed at a zero-length range where its
-    /// item's first line starts. A bullet is a fill, not text. Ruby annotations
-    /// carry their base's range, so they never match; generated content
-    /// (`::before`), once drawn, would, and needs its own test then.
-    var isListMarker: Bool {
-        sourceRange.length == 0 && renderedTextOverride != nil
-    }
+    /// A list item's counter, outside (`listMarkerStep`) or inside: text that owns no
+    /// source characters, placed at a zero-length range where its item's first line starts.
+    /// Other generated text at such a range says nothing here: an inside bullet, a `q`'s
+    /// marks, a reading of a ruby laid out on the line.
+    var isListMarker: Bool { isListCounter }
 }
 
 extension DisplayList {

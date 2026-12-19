@@ -63,11 +63,11 @@ enum TableSupport {
     private static func flowChildren(_ children: [StyleTreeChild], tablesAround: Int) -> [StyleTreeChild] {
         var result: [StyleTreeChild] = []
         for child in children {
-            guard case .element(let node) = child, !isPicture(node) else {
+            guard case .element(let node) = child, laysOutChildrenAsFlow(node) else {
                 result.append(child)
                 continue
             }
-            let isTable = node.style.display == .table || laysOutAsInlineTable(node)
+            let isTable = isLaidOutAsTable(node)
             if isTable, tablesAround >= maximumTableNesting || !withinGridBudget(node) {
                 let content = flattenedTableContent(node.children, tablesAround: tablesAround)
                 if node.tag.isEmpty {
@@ -92,8 +92,13 @@ enum TableSupport {
     private static func flattenedTableContent(_ children: [StyleTreeChild], tablesAround: Int) -> [StyleTreeChild] {
         var result: [StyleTreeChild] = []
         for child in children {
-            guard case .element(let node) = child, !isPicture(node) else {
+            guard case .element(let node) = child else {
                 result.append(child)
+                continue
+            }
+            if isPicture(node) {
+                // Not a table part (`flowChildren` keeps it, and the content it falls back to).
+                result += flowChildren([child], tablesAround: tablesAround)
                 continue
             }
             var style = node.style
@@ -136,9 +141,9 @@ enum TableSupport {
     /// sets such a table as blocks (`flatteningTablesPastLimits`), in either writing mode.
     static func exceedsLayoutLimits(_ root: ComputedStyleNode) -> Bool {
         func exceeds(_ node: ComputedStyleNode, tablesAround: Int) -> Bool {
-            let isTable = node.style.display == .table || laysOutAsInlineTable(node)
+            let isTable = isLaidOutAsTable(node)
             if isTable, tablesAround >= maximumTableNesting || !withinGridBudget(node) { return true }
-            return node.children.contains { child in
+            return laysOutChildrenAsFlow(node) && node.children.contains { child in
                 guard case .element(let element) = child else { return false }
                 return exceeds(element, tablesAround: tablesAround + (isTable ? 1 : 0))
             }
@@ -155,6 +160,19 @@ enum TableSupport {
     /// Whether the box tree builds `node` as a picture or an embed, whatever its `display`:
     /// it is never a table part, and CSS's anonymous table boxes leave it where it is.
     static func isPicture(_ node: ComputedStyleNode) -> Bool { pictureTags.contains(node.tag) }
+
+    /// Whether the box tree lays out what `node` holds as flow: anything but a picture, and the
+    /// pictures that fall back to their content when they show nothing (an `object` whose
+    /// picture is missing, a `video` with nothing to play). An `svg` or a `math` draws its own.
+    private static func laysOutChildrenAsFlow(_ node: ComputedStyleNode) -> Bool {
+        !isPicture(node) || node.tag == "object" || node.tag == "video"
+    }
+
+    /// Whether the box tree lays `node` out as a table: a `display: table` box, or an
+    /// inline-table with parts of its own. A picture of either role is a picture.
+    private static func isLaidOutAsTable(_ node: ComputedStyleNode) -> Bool {
+        !isPicture(node) && (node.style.display == .table || laysOutAsInlineTable(node))
+    }
 
     /// Whether `display` makes the node a table or a part of one.
     private static func takesTableRole(_ node: ComputedStyleNode) -> Bool {
@@ -311,7 +329,9 @@ enum TableSupport {
     /// table, placed on the line as one box.
     static func laysOutAsInlineTable(_ node: ComputedStyleNode) -> Bool {
         node.style.isInlineTable && node.children.contains {
-            guard case .element(let child) = $0 else { return false }
+            // A picture given a table role is content (`isPicture`), as the anonymous table
+            // boxes take it (`ComputedStyleTreeBuilder.wrappingStrayTableContent`).
+            guard case .element(let child) = $0, !isPicture(child) else { return false }
             switch child.style.display {
             case .tableRow, .tableRowGroup, .tableHeaderGroup, .tableFooterGroup, .tableColumn, .tableColumnGroup,
                  .tableCaption, .tableCell: return true

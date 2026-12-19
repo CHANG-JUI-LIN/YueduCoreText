@@ -31,18 +31,25 @@ struct InlineRun {
     /// A shaped-only inline box edge; true is inline-start, false inline-end.
     /// It reserves advance without inserting anything into chapter sourceText.
     var decorationEdge: Bool? = nil
-    /// Generated content (a `q`'s quotation marks): `text` is shaped and
-    /// drawn, and `sourceRange` is empty where it stands.
-    var isGeneratedText = false
-    /// An inside list marker (generated): the group it opens still starts where
-    /// its source does, so white space that would lead the group is dropped.
-    var isListMarker = false
+    /// Generated content (a `q`'s quotation marks, an inside list marker): `text` is shaped
+    /// and drawn, and `sourceRange` is empty where it stands. One byte, where a field more
+    /// would grow every frame that copies a run on the CI toolchain (`NestingStackTests`).
+    var generated: GeneratedText? = nil
+    var isGeneratedText: Bool { generated != nil }
+    /// An inside list marker: the group it opens still starts where its source does, so
+    /// white space that would lead the group is dropped.
+    var isListMarker: Bool { generated == .listMarker }
     /// The text starts with a collapsible space that follows another across
     /// an element's boundary, so it collapses (CSS Text 3 §4.1.1): it stays in
     /// the source text, which reading positions count, and is shaped as a
     /// zero-width space. Measured, WKWebView iOS 27.2: `甲乙 <span> 丙丁</span>`
     /// keeps one space between them.
     var collapsesLeadingSpace = false
+
+    enum GeneratedText: UInt8 {
+        case content
+        case listMarker
+    }
 
     /// `text` as it is shaped.
     var shapedText: String { collapsesLeadingSpace ? "\u{200B}" + text.dropFirst() : text }

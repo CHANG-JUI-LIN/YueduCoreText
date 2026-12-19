@@ -104,11 +104,7 @@ enum BoxTreeBuilder {
         // anchor IDs that will register at the first text run appended under them
         var anchorStack: [String] = []
         if let anchor = node.anchorID { anchorStack.append(anchor) }
-        if let marker = insideMarkerText(of: node) {
-            var run = generatedTextRun(marker, node: node, at: sourceText.currentOffset)
-            run.isListMarker = true
-            pendingInline.append(run)
-        }
+        appendInsideMarker(of: node, to: &pendingInline, at: sourceText.currentOffset)
 
         for child in node.children {
             switch child {
@@ -144,7 +140,7 @@ enum BoxTreeBuilder {
                         appendImageRun(elementNode, to: &pendingInline, sourceText: &sourceText,
                                        imageLoader: imageLoader)
                     }
-                } else if elementNode.tag == "ruby", HorizontalRubySupport.structures(for: elementNode) != nil {
+                } else if elementNode.tag == "ruby", setsAsRuby(elementNode) {
                     appendRubyRun(
                         elementNode,
                         to: &pendingInline,
@@ -1169,6 +1165,18 @@ enum BoxTreeBuilder {
     /// `HorizontalRubySupport.structures` does not take): whatever its `display`, a reading
     /// is no source text and an `rp` shows nothing, so a block or inline-block one is not
     /// built as a box of its own, which would put its reading in the source.
+    /// Whether the layout sets a ruby as ruby (`HorizontalRubySupport.structures`). Out of the
+    /// recursive builders, so the structures it reads take no room in their frames.
+    @inline(never)
+    private static func setsAsRuby(_ node: ComputedStyleNode) -> Bool {
+        HorizontalRubySupport.structures(for: node) != nil
+    }
+
+    /// Whether a group holds nothing yet but an inside list marker (`appendTextNode`).
+    @inline(never)
+    private static func holdsOnlyListMarkers(_ runs: [InlineRun]) -> Bool { runs.allSatisfy(\.isListMarker) }
+
+    @inline(never)
     private static func isReadingOfLaidOutRuby(_ child: ComputedStyleNode, in parent: ComputedStyleNode) -> Bool {
         parent.tag == "ruby" && (child.tag == "rt" || child.tag == "rp") && child.style.display != .none
     }
@@ -1276,7 +1284,7 @@ enum BoxTreeBuilder {
                                     anchors: &anchors, at: sourceText.currentOffset)
                     appendImageRun(elementNode, to: &runs, sourceText: &sourceText,
                                    imageLoader: imageLoader)
-                } else if elementNode.tag == "ruby", HorizontalRubySupport.structures(for: elementNode) != nil {
+                } else if elementNode.tag == "ruby", setsAsRuby(elementNode) {
                     appendRubyRun(
                         elementNode,
                         to: &runs,
@@ -1348,12 +1356,22 @@ enum BoxTreeBuilder {
         }
     }
 
+    /// The inside marker that opens a list item's first line, if it has one. Out of
+    /// `buildBlockInternal`, which recurses once a level: a run built there would take
+    /// its room in every level's frame.
+    @inline(never)
+    private static func appendInsideMarker(of node: ComputedStyleNode, to runs: inout [InlineRun], at offset: Int) {
+        guard let marker = insideMarkerText(of: node) else { return }
+        runs.append(generatedTextRun(marker, node: node, at: offset, kind: .listMarker))
+    }
+
     /// Text that the style generates, with no source of its own: an empty
     /// source range where it stands.
-    private static func generatedTextRun(_ text: String, node: ComputedStyleNode, at offset: Int) -> InlineRun {
+    private static func generatedTextRun(_ text: String, node: ComputedStyleNode, at offset: Int,
+                                         kind: InlineRun.GeneratedText = .content) -> InlineRun {
         var run = InlineRun(text: text, style: node.style, sourceRange: NSRange(location: offset, length: 0),
                             nodeID: node.nodeID, linkTarget: node.linkTarget)
-        run.isGeneratedText = true
+        run.generated = kind
         return run
     }
 
@@ -1448,7 +1466,7 @@ enum BoxTreeBuilder {
         let collapsed = InlineLayout.collapseText(raw, mode: style.whiteSpace)
         guard !collapsed.isEmpty else { return }
         let isWhitespaceOnly = collapsed.allSatisfy { $0 == " " || $0 == "\t" }
-        if isWhitespaceOnly && runs.allSatisfy(\.isListMarker) {
+        if isWhitespaceOnly && holdsOnlyListMarkers(runs) {
             // Leading whitespace at a group start (e.g. pretty-printed XHTML
             // between block siblings): dropped, never rendered. An inside list
             // marker does not count, so the source is the same whatever the
