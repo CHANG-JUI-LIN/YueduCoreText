@@ -33,6 +33,12 @@ enum ParagraphSegmentation {
         var answered = Set<Int>()
         for answer in segmenter(paragraphs) where candidates.indices.contains(answer.paragraph) {
             let candidate = candidates[answer.paragraph]
+            guard !cutsACluster(answer, in: candidate.range, of: text) else {
+                config.onDiagnostic?(CSSFrontendDiagnostic(
+                    stage: .style, stylesheet: nil, semanticPath: "node[\(candidate.box.debugNodeID)]",
+                    property: nil, message: "paragraphSegmenter cuts a character in two; laid out whole"))
+                continue
+            }
             guard answered.insert(answer.paragraph).inserted else {
                 config.onDiagnostic?(CSSFrontendDiagnostic(
                     stage: .style, stylesheet: nil, semanticPath: "node[\(candidate.box.debugNodeID)]",
@@ -121,6 +127,13 @@ enum ParagraphSegmentation {
         box.inlineRuns = []
         box.children = pieces
         box.isSplitParagraph = true
+        // The reader's paragraph spacing follows a paragraph's last line, once: the pieces
+        // take none, and the paragraph keeps it below them, as room no margin collapses through.
+        if box.styleParagraphSpacing > 0 {
+            box.style.paddingBottom = BrowserLayoutSemanticContent.grown(
+                box.style.paddingBottom, by: box.styleParagraphSpacing, fontSize: box.style.fontSize,
+                rootFontSize: config.rootFontSize)
+        }
         return shrinking
     }
 
@@ -132,6 +145,7 @@ enum ParagraphSegmentation {
                                                              config: config)
         ComputedStylePropertyApplier.applyClientDeclarations(piece.boxDeclarations, to: &style, parent: box.style,
                                                              config: config)
+        style.configParagraphSpacing = 0
         let result = BlockBox(style: style, boxType: .anonymous, inlineRuns: runs, ownsFirstFormattedLine: true)
         result.parentBox = box
         result.debugNodeID = box.debugNodeID
@@ -150,8 +164,6 @@ enum ParagraphSegmentation {
             let overlap = NSIntersectionRange(run.sourceRange, range)
             guard overlap.length > 0 else { continue }
             let units = Array(run.text.utf16)
-            let start = overlap.location - run.sourceRange.location
-            guard !cutsACharacter(units, at: start), !cutsACharacter(units, at: start + overlap.length) else { return nil }
             var style = run.style
             if !textDeclarations.isEmpty {
                 ComputedStylePropertyApplier.applyClientDeclarations(textDeclarations, to: &style, parent: run.style,
@@ -201,8 +213,19 @@ enum ParagraphSegmentation {
         return result
     }
 
-    private static func cutsACharacter(_ units: [UInt16], at index: Int) -> Bool {
-        index > 0 && index < units.count && UTF16.isTrailSurrogate(units[index]) && UTF16.isLeadSurrogate(units[index - 1])
+    /// Whether a piece's edge, or a hidden range's inside the paragraph, falls inside a
+    /// character as the reader sees it: a surrogate pair, a letter and its combining marks,
+    /// an emoji sequence.
+    @inline(never)
+    private static func cutsACluster(_ answer: BrowserParagraphSegmentation, in paragraph: NSRange,
+                                     of text: NSString) -> Bool {
+        let hidden = answer.hiddenRanges.map { NSIntersectionRange($0, paragraph) }.filter { $0.length > 0 }
+        let edges = answer.pieces.flatMap { [$0.sourceRange.location, NSMaxRange($0.sourceRange)] }
+            + hidden.flatMap { [$0.location, NSMaxRange($0)] }
+        return edges.contains { edge in
+            edge > paragraph.location && edge < NSMaxRange(paragraph)
+                && text.rangeOfComposedCharacterSequence(at: edge).location != edge
+        }
     }
 
     private static func collapsesSpaces(_ style: ComputedStyle) -> Bool {

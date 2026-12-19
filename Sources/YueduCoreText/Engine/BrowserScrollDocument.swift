@@ -97,7 +97,8 @@ public struct BrowserScrollDocument {
         let contentBottom = list.items.reduce(CGFloat(0)) { acc, item in
             switch item {
             case .text(let t): return max(acc, t.rect.maxY)
-            case .fill(let f): return max(acc, f.rect.maxY)
+            // What a client paints past a box (`BrowserHostDecoration.inkOutset`) is content.
+            case .fill(let f): return max(acc, f.inkRect.maxY)
             case .image(let i): return max(acc, i.rect.maxY)
             }
         }

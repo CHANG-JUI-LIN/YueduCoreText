@@ -415,7 +415,9 @@ enum InlineLayout {
             for index in lineRunIndices {
                 let run = runs[index]
                 let part = NSIntersectionRange(info.range, NSRange(location: runAttributedStart[index], length: runShapedLength[index]))
-                guard part.length > 0, run.decorationEdge == nil else { continue }
+                // A hidden character is a box of no size (`ZeroWidthLead.hidden`): its font
+                // grows no line.
+                guard part.length > 0, run.decorationEdge == nil, run.zeroWidthLead != .hidden else { continue }
                 let font = resolveFont(run.style)
                 // The run's own line-height: an inline box at `normal` is sized
                 // by its fonts, not its block's line-height (CSS Inline 3 §5.2,

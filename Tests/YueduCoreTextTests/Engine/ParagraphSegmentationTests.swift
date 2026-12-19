@@ -47,10 +47,11 @@ struct ParagraphSegmentationTests {
 
     private func layout(_ body: String, height: CGFloat = 400, writingMode: ReaderWritingMode = .horizontal,
                         styling: Bool = false, transform: ((NSMutableAttributedString) -> Void)? = nil,
-                        cjk: CJKTypographyStyle? = nil,
+                        cjk: CJKTypographyStyle? = nil, paragraphSpacing: CGFloat = 0,
                         segment: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])?) async throws -> Laid {
         var config = configuration(height: height, writingMode: writingMode, styling: styling, transform: transform,
                                    cjk: cjk)
+        config.paragraphSpacing = paragraphSpacing
         var offered: [BrowserParagraph] = []
         var diagnostics: [CSSFrontendDiagnostic] = []
         config.onDiagnostic = { diagnostics.append($0) }
@@ -303,6 +304,79 @@ struct ParagraphSegmentationTests {
         }
         let line = try #require(laid.texts.first)
         #expect(abs(line.rect.rawValue.minX - 8) < 0.5)
+    }
+
+    @Test("the reader's paragraph spacing follows a split paragraph once, and no piece holds it")
+    func paragraphSpacingOnce() async throws {
+        let body = "<p style=\"margin: 0\">他說：「好的。」然後走了。</p><p style=\"margin: 0\">第二段。</p>"
+        let whole = try await layout(body, paragraphSpacing: 20, segment: nil)
+        let split = try await layout(body, paragraphSpacing: 20) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「", "然後"]) { index, range in
+                BrowserParagraphPiece(sourceRange: range, decoration: index == 1 ? BrowserHostDecoration("bubble") : nil)
+            })]
+        }
+        func top(_ laid: Laid, _ text: String) throws -> CGFloat {
+            let location = (laid.sourceText as NSString).range(of: text).location
+            return try #require(laid.text(at: location)).rect.rawValue.minY
+        }
+        // One line, then the spacing: the whole paragraph's line height.
+        let line = try top(whole, "第二段") - top(whole, "他說") - 20
+        #expect(abs(try top(split, "「好") - top(split, "他說") - line) < 0.5)
+        #expect(abs(try top(split, "然後") - top(split, "「好") - line) < 0.5)
+        #expect(abs(try top(split, "第二段") - top(split, "然後") - line - 20) < 0.5)
+        let bubble = try #require(split.pages.flatMap(\.fragments).compactMap { fragment -> FillFragment? in
+            guard case .fill(let fill) = fragment, fill.hostDecoration != nil else { return nil }
+            return fill
+        }.first)
+        #expect(abs(bubble.rect.rawValue.height - line) < 0.5)
+    }
+
+    @Test("a hidden character's font grows no line")
+    func hiddenCharacterGrowsNoLine() async throws {
+        func laid(_ quote: String) async throws -> Laid {
+            try await layout("<p style=\"margin: 0\">他說：\(quote)好。」</p><p style=\"margin: 0\">第二段。</p>") { paragraphs in
+                let text = paragraphs[0].text as NSString
+                let start = paragraphs[0].sourceRange.location
+                return [BrowserParagraphSegmentation(
+                    paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]),
+                    hiddenRanges: [NSRange(location: start + text.range(of: "「").location, length: 1),
+                                   NSRange(location: start + text.range(of: "」").location, length: 1)])]
+            }
+        }
+        let plain = try await laid("「")
+        let large = try await laid("<span style=\"font-size: 60px; line-height: 80px\">「</span>")
+        func top(_ laid: Laid) throws -> CGFloat {
+            try #require(laid.text(at: (laid.sourceText as NSString).range(of: "第二段").location)).rect.rawValue.minY
+        }
+        #expect(abs(try top(large) - top(plain)) < 0.5)
+    }
+
+    @Test("pieces that cut a character as the reader sees it leave the paragraph whole and say so")
+    func cutInsideAClusterIsRefused() async throws {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+        let laid = try await layout("<p>\(family)說好。</p>") { paragraphs in
+            let start = paragraphs[0].sourceRange.location
+            // Between the first person's surrogate pair and the joiner: no surrogate is cut.
+            return [BrowserParagraphSegmentation(paragraph: 0, pieces: [
+                BrowserParagraphPiece(sourceRange: NSRange(location: start, length: 2)),
+                BrowserParagraphPiece(sourceRange: NSRange(location: start + 2, length: paragraphs[0].sourceRange.length - 2))
+            ])]
+        }
+        #expect(laid.diagnostics.contains { $0.message.contains("cuts a character in two") })
+        #expect(Set(laid.texts.map { $0.rect.rawValue.minY.rounded() }).count == 1)
+    }
+
+    @Test("what a client paints past the last box is part of the scroll content")
+    func inkOutsetReachesContentHeight() throws {
+        let document = try scrollDocument("<p style=\"margin: 0\">「好。」</p>") { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: [BrowserParagraphPiece(
+                sourceRange: paragraphs[0].sourceRange, decoration: BrowserHostDecoration("bubble", inkOutset: 30))])]
+        }
+        let fill = try #require(document.displayList.items.compactMap { item -> DisplayFillItem? in
+            guard case .fill(let fill) = item, fill.hostDecoration != nil else { return nil }
+            return fill
+        }.first)
+        #expect(document.contentHeight >= fill.inkRect.maxY - 0.5)
     }
 
     @Test("pieces that do not cover the paragraph leave it whole and say so")
