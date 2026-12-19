@@ -207,6 +207,8 @@ public struct FillFragment {
     /// the break (`box-decoration-break: slice`, the initial value), instead
     /// of starting it again on every page.
     var backgroundArea: PageLocalRect? = nil
+    /// What the client paints for the box (`BrowserHostDecoration`).
+    public var hostDecoration: BrowserHostDecoration? = nil
 }
 
 public struct ImageFragment {
@@ -376,6 +378,8 @@ struct PageWalker {
         var followsTextColor = false
         /// The box's own background image (`FillFragment.backgroundLayer`).
         var backgroundLayer: BoxBackgroundLayer? = nil
+        /// What the client paints for the box (`FillFragment.hostDecoration`).
+        var hostDecoration: BrowserHostDecoration? = nil
     }
 
     struct StepFillEnd {
@@ -939,7 +943,8 @@ struct PageWalker {
                 let paintsOwnBackground = !frame.isRoot || RootElementBox.bodyPaintsBackground(frame.box)
                 let backgroundLayer = paintsOwnBackground ? backgroundLayer(for: frame.box.style) : nil
                 let color = paintsOwnBackground ? frame.box.style.backgroundColor : nil
-                if color != nil || backgroundLayer != nil {
+                // A box the client paints has its fill whether or not it has a background.
+                if color != nil || backgroundLayer != nil || frame.box.hostDecoration != nil {
                     stack[index].decorationStarted = true
                     return .fill(StepFill(
                         rect: boxRect,
@@ -952,7 +957,8 @@ struct PageWalker {
                         rotation: frame.rotation,
                         lineSerial: frame.sharedLineSerial,
                         followsTextColor: Self.bordersFollowTextColor(frame.box.style, widths: frame.box.borders),
-                        backgroundLayer: backgroundLayer
+                        backgroundLayer: backgroundLayer,
+                        hostDecoration: frame.box.hostDecoration
                     ))
                 }
                 // A box with a border but no background still emits its full
@@ -1684,6 +1690,7 @@ struct PageWalker {
             )
             fragment.paintTransform = pageTransform(fill.rotation, displacementY: flowShift, pageIndex: currentIndex)
             fragment.backgroundLayer = fill.backgroundLayer
+            fragment.hostDecoration = fill.hostDecoration
             appendToCurrentPage(.fill(fragment), lineSerial: step.lineSerial)
         }
         return flushed
@@ -1966,6 +1973,7 @@ struct PageWalker {
             )
             fragment.paintTransform = pageTransform(step.rotation, displacementY: 0, pageIndex: 0)
             fragment.backgroundLayer = step.backgroundLayer
+            fragment.hostDecoration = step.hostDecoration
             appendToCurrentPage(.fill(fragment), lineSerial: step.lineSerial)
             return nil
         }
@@ -2117,6 +2125,7 @@ struct PageWalker {
             followsTextColor: decoration.step.followsTextColor
         )
         fragment.backgroundLayer = decoration.step.backgroundLayer
+        fragment.hostDecoration = decoration.step.hostDecoration
         if fragment.backgroundLayer != nil, position != .single {
             // The box as laid out, unbroken, from where its first slice starts.
             let step = decoration.step
@@ -2523,6 +2532,7 @@ extension FillFragment {
         )
         moved.paintTransform = paintTransform?.offsetBy(dx: 0, dy: rect.rawValue.minY - self.rect.rawValue.minY)
         moved.backgroundLayer = backgroundLayer
+        moved.hostDecoration = hostDecoration
         moved.backgroundArea = backgroundArea.map {
             PageLocalRect(rawValue: $0.rawValue.offsetBy(dx: 0, dy: rect.rawValue.minY - self.rect.rawValue.minY))
         }

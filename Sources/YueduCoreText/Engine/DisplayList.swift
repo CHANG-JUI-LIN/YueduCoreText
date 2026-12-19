@@ -167,6 +167,9 @@ public struct DisplayFillItem {
     /// image is an `isBackgroundPaint` image item.
     public var backgroundImage: PlatformImage? = nil
     public var backgroundTiling: BackgroundTiling? = nil
+    /// What the client paints for the box (`BrowserHostDecoration`), through
+    /// `DisplayList.draw`'s `hostDecoration`.
+    public var hostDecoration: BrowserHostDecoration? = nil
 
     public init(
         rect: PageLocalRect,
@@ -219,6 +222,7 @@ public struct DisplayFillItem {
         resolved.paintTransform = paintTransform
         resolved.backgroundImage = backgroundImage
         resolved.backgroundTiling = backgroundTiling
+        resolved.hostDecoration = hostDecoration
         return resolved
     }
 }
@@ -355,6 +359,7 @@ public enum DisplayListBuilder {
                     recolored.backgroundImage = fill.backgroundImage
                     recolored.backgroundTiling = fill.backgroundTiling
                     recolored.paintTransform = fill.paintTransform
+                    recolored.hostDecoration = fill.hostDecoration
                     return .fill(recolored)
                 default:
                     return item
@@ -400,6 +405,7 @@ public enum DisplayListBuilder {
                     followsTextColor: f.followsTextColor
                 )
                 item.paintTransform = f.paintTransform
+                item.hostDecoration = f.hostDecoration
                 if let layer = f.backgroundLayer {
                     func width(_ edge: BorderEdge) -> CGFloat { edge.isVisible ? edge.width : 0 }
                     let rect = f.rect.rawValue

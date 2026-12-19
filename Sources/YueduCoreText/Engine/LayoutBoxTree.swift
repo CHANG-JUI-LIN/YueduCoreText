@@ -221,7 +221,8 @@ final class BlockBox {
     var logicalBlockOrigin: CGFloat = 0
     /// Logical inline-axis origin within the parent's content box (Phase 3A).
     var logicalInlineOrigin: CGFloat = 0
-    /// DOM identity for diagnostics (tag/class/id). Layout never reads these.
+    /// DOM identity for diagnostics (tag/class/id). Layout never reads these; the tag is
+    /// what a paragraph offered to the client says it is (`BrowserParagraph.tag`).
     var debugTag: String = ""
     var debugClasses: [String] = []
     var debugID: String?
@@ -300,6 +301,9 @@ final class BlockBox {
     /// by BoxTreeBuilder, which has the fonts. BlockLayout clamps it to the
     /// containing block it is laid out in (shrink-to-fit, CSS 2.1 §10.3.9).
     var shrinkToFitContentWidth: CGFloat? = nil
+    /// What the client paints for this box (`BrowserParagraphPiece.decoration`): its fill
+    /// comes out of layout whether or not the box has a background.
+    var hostDecoration: BrowserHostDecoration? = nil
 
     /// On the root box: the `<html>` element's style, on the canonical axes,
     /// when that element gives itself a box (`RootElementBox`).

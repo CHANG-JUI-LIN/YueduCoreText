@@ -1,0 +1,225 @@
+import Testing
+import UIKit
+@testable import YueduCoreText
+
+/// `BrowserLayoutConfig.paragraphSegmenter`: the client splits a paragraph into blocks of
+/// its own and styles them, a dialogue bubble say, and the chapter's text and every offset
+/// into it stay as written.
+@Suite("Splitting paragraphs for the client")
+@MainActor
+struct ParagraphSegmentationTests {
+    private struct Laid {
+        let pages: [PageFragments]
+        let sourceText: String
+        let diagnostics: [CSSFrontendDiagnostic]
+        let offered: [BrowserParagraph]
+
+        var lists: [DisplayList] { pages.map { DisplayListBuilder.build(for: $0, sourceText: sourceText) } }
+        var texts: [TextFragment] { BrowserLayoutTestSupport.allTextFragments(pages) }
+
+        func text(at location: Int) -> TextFragment? {
+            texts.first { NSLocationInRange(location, $0.sourceRange) }
+        }
+
+        var decoratedFills: [DisplayFillItem] {
+            lists.flatMap { list in
+                list.items.compactMap { item -> DisplayFillItem? in
+                    guard case .fill(let fill) = item, fill.hostDecoration != nil else { return nil }
+                    return fill
+                }
+            }
+        }
+    }
+
+    private func layout(_ body: String, height: CGFloat = 400, writingMode: ReaderWritingMode = .horizontal,
+                        styling: Bool = false,
+                        segment: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])?) async throws -> Laid {
+        var config = BrowserLayoutConfig(
+            renderWidth: 300, renderHeight: height, rootFontSize: 17,
+            fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = writingMode
+        var offered: [BrowserParagraph] = []
+        var diagnostics: [CSSFrontendDiagnostic] = []
+        config.onDiagnostic = { diagnostics.append($0) }
+        if let segment {
+            config.paragraphSegmenter = { paragraphs in
+                offered = paragraphs
+                return segment(paragraphs)
+            }
+        }
+        // The reader's text styling: runs are then shaped from the chapter's styled snapshot.
+        if styling { config.textTransform = { _ in } }
+        let doc = BrowserLayoutDocument(html: "<html><body>\(body)</body></html>", cssTexts: [], config: config,
+                                        imageLoader: nil)
+        let pages = try await doc.renderPages(containerSize: CGSize(width: 300, height: height))
+        return Laid(pages: pages, sourceText: doc.lastSourceText, diagnostics: diagnostics, offered: offered)
+    }
+
+    /// `paragraph` cut before each of `cuts`, piece `i` made by `piece(i, range)`.
+    private func cut(_ paragraph: BrowserParagraph, before cuts: [String],
+                     piece: (Int, NSRange) -> BrowserParagraphPiece = { BrowserParagraphPiece(sourceRange: $1) })
+        -> [BrowserParagraphPiece] {
+        let text = paragraph.text as NSString
+        var starts = [0] + cuts.map { text.range(of: $0).location }
+        starts.append(text.length)
+        return starts.indices.dropLast().map { index in
+            piece(index, NSRange(location: paragraph.sourceRange.location + starts[index],
+                                 length: starts[index + 1] - starts[index]))
+        }
+    }
+
+    @Test("a split paragraph keeps its text and offsets, each piece starting a line")
+    func splitKeepsTextAndOffsets() async throws {
+        let body = "<p>甲說：「你好<em>朋友</em>。」他走了。</p>"
+        let whole = try await layout(body, segment: nil)
+        let split = try await layout(body) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「", "他"]))]
+        }
+        #expect(split.offered == [BrowserParagraph(sourceRange: NSRange(location: 0, length: 14),
+                                                   text: "甲說：「你好朋友。」他走了。", tag: "p")])
+        #expect(split.sourceText == whole.sourceText)
+        #expect(BrowserLayoutTestSupport.visibleText(split.pages, sourceText: split.sourceText)
+            == BrowserLayoutTestSupport.visibleText(whole.pages, sourceText: whole.sourceText))
+        let text = split.sourceText as NSString
+        let baselines = ["甲", "「", "他"].map { split.text(at: text.range(of: $0).location)?.baselineY ?? -1 }
+        #expect(baselines[0] > 0 && baselines[0] < baselines[1] && baselines[1] < baselines[2])
+        // The emphasis keeps its run: 朋友 is still its own node.
+        let friend = try #require(split.text(at: text.range(of: "朋").location))
+        let you = try #require(split.text(at: text.range(of: "你").location))
+        #expect(friend.nodeID != you.nodeID)
+        #expect(friend.baselineY == you.baselineY)
+    }
+
+    @Test("only blocks of plain text in the normal flow are offered")
+    func offersPlainParagraphs() async throws {
+        let body = """
+        <h1>第一章</h1><p>正文<ruby>漢<rt>かん</rt></ruby></p><ul><li>項目</li></ul>\
+        <table><tr><td>格</td></tr></table><div style="float: left">浮動</div><p>二</p>
+        """
+        let laid = try await layout(body) { _ in [] }
+        #expect(laid.offered.map(\.tag) == ["h1", "p"])
+        #expect(laid.offered.map(\.text) == ["第一章", "二"])
+    }
+
+    @Test("a piece that shrinks to fit is as wide as its text, and auto margins place it")
+    func bubbleShrinksAndAutoMarginsPlaceIt() async throws {
+        let laid = try await layout("<p>他說：「好。」</p>") { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]) { index, range in
+                index == 0 ? BrowserParagraphPiece(sourceRange: range) : BrowserParagraphPiece(
+                    sourceRange: range, boxDeclarations: "margin-left: auto; margin-right: 10px; padding: 4px 8px",
+                    shrinksToFit: true, decoration: BrowserHostDecoration("bubble"))
+            })]
+        }
+        let fill = try #require(laid.decoratedFills.first)
+        #expect(laid.decoratedFills.count == 1)
+        #expect(fill.hostDecoration?.value as? String == "bubble")
+        #expect(fill.fragmentPosition == .single)
+        // The body's content box is 8...292; the bubble ends 10 before it.
+        #expect(abs(fill.rect.rawValue.maxX - 282) < 0.5)
+        let quote = try #require(laid.text(at: 3))
+        #expect(abs(quote.rect.rawValue.minX - (fill.rect.rawValue.minX + 8)) < 0.5)
+        #expect(fill.rect.rawValue.width < 120)
+        #expect(quote.rect.rawValue.minY >= fill.rect.rawValue.minY + 4 - 0.5)
+    }
+
+    @Test("hidden characters take no width and keep their offsets, with or without text styling",
+          arguments: [false, true])
+    func hiddenCharactersTakeNoWidth(styling: Bool) async throws {
+        let laid = try await layout("<p>「好」</p>", styling: styling) { paragraphs in
+            [BrowserParagraphSegmentation(
+                paragraph: 0, pieces: [BrowserParagraphPiece(sourceRange: paragraphs[0].sourceRange)],
+                hiddenRanges: [NSRange(location: 0, length: 1), NSRange(location: 2, length: 1)])]
+        }
+        #expect(laid.sourceText == "「好」")
+        let list = try #require(laid.lists.first)
+        let good = try #require(list.selectionRects(for: NSRange(location: 1, length: 1)).first)
+        #expect(abs(good.minX - 8) < 0.5)
+        // A selection rect is at least 1 wide (`BrowserTextGeometry.rects`).
+        let opening = list.selectionRects(for: NSRange(location: 0, length: 1))
+        #expect(!opening.isEmpty && opening.allSatisfy { $0.width <= 1 })
+        let closing = list.selectionRects(for: NSRange(location: 2, length: 1))
+        #expect(!closing.isEmpty && closing.allSatisfy { $0.width <= 1 })
+    }
+
+    @Test("a piece's text declarations restyle its text, with or without text styling", arguments: [false, true])
+    func textDeclarationsRestyle(styling: Bool) async throws {
+        let laid = try await layout("<p>旁白。「對白。」</p>", styling: styling) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]) { index, range in
+                BrowserParagraphPiece(sourceRange: range,
+                                      textDeclarations: index == 1 ? "color: #ff0000; font-size: 20px" : "")
+            })]
+        }
+        let narration = try #require(laid.text(at: 0))
+        let dialogue = try #require(laid.text(at: 4))
+        #expect(narration.font.pointSize == 17)
+        #expect(dialogue.font.pointSize == 20)
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        dialogue.color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        #expect(red == 1 && green == 0 && blue == 0)
+        narration.color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        #expect(red == 0)
+    }
+
+    @Test("a piece across a page break carries its decoration on every page, drawn through the callback")
+    func decorationOnEverySlice() async throws {
+        let long = String(repeating: "很長很長的一句話，", count: 40)
+        let laid = try await layout("<p>他說：「\(long)」</p>", height: 200) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]) { index, range in
+                BrowserParagraphPiece(sourceRange: range, boxDeclarations: index == 1 ? "padding: 6px" : "",
+                                      decoration: index == 1 ? BrowserHostDecoration("bubble") : nil)
+            })]
+        }
+        let positions = laid.decoratedFills.map(\.fragmentPosition)
+        #expect(positions.count >= 2)
+        #expect(positions.first == .first)
+        #expect(positions.last == .last)
+        #expect(positions.dropFirst().dropLast().allSatisfy { $0 == .middle })
+        var drawn: [BlockDecorationFragmentPosition] = []
+        let context = try #require(CGContext(data: nil, width: 300, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for list in laid.lists {
+            list.draw(in: context, hostDecoration: { item, _ in drawn.append(item.fragmentPosition) })
+        }
+        #expect(drawn == positions)
+    }
+
+    @Test("a space at a piece's start collapses, as at any line's start, and stays in the text")
+    func spaceAtPieceStartCollapses() async throws {
+        let body = "<p>He said, \"Hello there.\" Then he left.</p>"
+        let whole = try await layout(body, segment: nil)
+        let split = try await layout(body) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["\"Hello", " Then"]))]
+        }
+        #expect(split.sourceText == whole.sourceText)
+        let then = (split.sourceText as NSString).range(of: "Then")
+        let list = try #require(split.lists.first)
+        let letter = try #require(list.selectionRects(for: NSRange(location: then.location, length: 1)).first)
+        #expect(abs(letter.minX - 8) < 0.5)
+    }
+
+    @Test("pieces that do not cover the paragraph leave it whole and say so")
+    func badPiecesLeaveTheParagraph() async throws {
+        let body = "<p>甲說：「你好。」</p>"
+        let whole = try await layout(body, segment: nil)
+        let laid = try await layout(body) { paragraphs in
+            let range = paragraphs[0].sourceRange
+            return [BrowserParagraphSegmentation(paragraph: 0, pieces: [
+                BrowserParagraphPiece(sourceRange: NSRange(location: range.location, length: 2)),
+                BrowserParagraphPiece(sourceRange: NSRange(location: range.location + 3, length: range.length - 3)),
+            ])]
+        }
+        #expect(laid.diagnostics.contains { $0.message.contains("paragraphSegmenter") })
+        #expect(laid.texts.map(\.baselineY) == whole.texts.map(\.baselineY))
+    }
+
+    @Test("vertical writing offers nothing")
+    func verticalOffersNothing() async throws {
+        var asked = false
+        _ = try await layout("<p>甲說：「你好。」</p>", writingMode: .verticalRTL) { _ in
+            asked = true
+            return []
+        }
+        #expect(!asked)
+    }
+}

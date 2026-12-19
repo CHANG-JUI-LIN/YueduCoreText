@@ -72,6 +72,8 @@ enum BoxTreeBuilder {
             imageLoader: imageLoader, boxCount: &boxCount
         )
         Self.linkParents(box)
+        // Before the reader's text styling: it shapes each run in the style the run has.
+        ParagraphSegmentation.apply(to: box, sourceText: sourceText.text, config: config)
         BrowserReaderTextStyling.prepare(root: box, sourceText: sourceText.text, config: config)
         #if DEBUG
         assertUnformatted(box)
@@ -476,7 +478,7 @@ enum BoxTreeBuilder {
 
     /// A box's max-content width, content box only: its widest unwrapped line
     /// or its widest child's margin box.
-    private static func maxContentWidth(of box: BlockBox, available: CGFloat, config: BrowserLayoutConfig) -> CGFloat {
+    static func maxContentWidth(of box: BlockBox, available: CGFloat, config: BrowserLayoutConfig) -> CGFloat {
         // A table's is its columns', not its widest cell's.
         if let preferred = tablePreferredContentWidth(of: box, config: config) { return preferred }
         let style = box.style
@@ -1491,7 +1493,7 @@ enum BoxTreeBuilder {
                 text: collapsed, style: style,
                 sourceRange: range, nodeID: nodeID, linkTarget: link
             )
-            run.collapsesLeadingSpace = collapsesLeadingSpace
+            run.zeroWidthLead = collapsesLeadingSpace ? .collapsedSpace : .none
             runs.append(run)
             return
         }
@@ -1507,7 +1509,7 @@ enum BoxTreeBuilder {
                 ))
             } else {
                 var run = InlineRun(text: segment.text, style: style, sourceRange: part, nodeID: nodeID, linkTarget: link)
-                run.collapsesLeadingSpace = collapsesLeadingSpace && part.location == range.location
+                run.zeroWidthLead = collapsesLeadingSpace && part.location == range.location ? .collapsedSpace : .none
                 runs.append(run)
             }
         }

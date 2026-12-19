@@ -137,6 +137,11 @@ public struct BrowserLayoutConfig {
     /// Rewrites the chapter's text as the reader shows it (繁簡轉換); `nil` lays it out as
     /// written. Footnotes shown in place are converted with it too.
     public var textConversion: BrowserTextConversion? = nil
+    /// Splits and restyles paragraphs (`BrowserParagraph`) after the box tree is built: asked
+    /// once per layout with every paragraph of the chapter, in order. Horizontal writing
+    /// only. Not a cascade input: an evaluation rebound to a configuration with another
+    /// segmenter builds its boxes again.
+    public var paragraphSegmenter: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])? = nil
     /// Opt-in local diagnostic sink. Contains CSS/geometry metadata, never chapter text.
     public var onDiagnostic: ((CSSFrontendDiagnostic) -> Void)? = nil
     /// CSS font-family resolver (embedded @font-face families). nil → UIFont(name:).
@@ -1128,6 +1133,43 @@ extension ComputedStyle {
         if ua.fontWeight != 400 { fontWeight = ua.fontWeight }
         if ua.isItalic { isItalic = true }
         return self
+    }
+}
+
+extension ComputedStylePropertyApplier {
+    /// Applies a client's declarations (`BrowserParagraphPiece`) to `style`, which inherits
+    /// from `parent`, as the cascade applies an element's: font size first, then the rest in
+    /// order, `!important` after, and the cascade's own finishing of lengths.
+    @inline(never)
+    static func applyClientDeclarations(_ css: String, to style: inout ComputedStyle, parent: ComputedStyle,
+                                        config: BrowserLayoutConfig) {
+        let block = CSSParser.parseDeclarationBlock(css)
+        guard !block.normal.isEmpty || !block.important.isEmpty else { return }
+        let ctx = ApplyContext(parent: parent, rootFontSize: config.rootFontSize, textColor: config.textColor,
+                               backgroundColor: config.backgroundColor, configFontFamilies: config.fontFamilies,
+                               writingMode: config.writingMode)
+        for declarations in [block.normal, block.important] {
+            if let fontSize = declarations["font-size"] {
+                apply(key: "font-size", value: fontSize, to: &style, ctx: ctx)
+            }
+            for key in block.order where key != "font-size" {
+                guard let value = declarations[key] else { continue }
+                apply(key: key, value: value, to: &style, ctx: ctx)
+            }
+        }
+        if case .length(let length) = style.textIndent {
+            switch length {
+            case .em, .rem, .pt:
+                if let pixels = CSSLengthResolver.resolve(length, emBase: style.fontSize, remBase: config.rootFontSize,
+                                                          percentBase: 0) {
+                    style.textIndent = .length(.px(pixels))
+                }
+            default: break
+            }
+        }
+        style.finalizeLineHeight(rootFontSize: config.rootFontSize)
+        style.finalizeLetterSpacing(rootFontSize: config.rootFontSize)
+        style.finalizeBorderLengths(rootFontSize: config.rootFontSize)
     }
 }
 

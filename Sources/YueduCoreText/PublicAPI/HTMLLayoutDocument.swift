@@ -178,13 +178,16 @@ public final class BrowserContinuousLayout {
 extension DisplayList {
     /// CGContext uses top-left, y-down coordinates. The caller establishes scale/translation.
     /// No layout or parsing occurs here. A scroll tile uses items(in:) then this method.
+    /// `hostDecoration` paints each fill that carries a `BrowserHostDecoration`, in the same
+    /// coordinates, after the fill's own background and borders and before the text over it.
     public func draw(in context: CGContext, skipAuthoredBackgroundPaint: Bool = false,
                      textPaintPhase: TextPaintPhase = .all,
-                     textDecoration: ((CTLine, NSAttributedString, CGContext) -> Void)? = nil) {
+                     textDecoration: ((CTLine, NSAttributedString, CGContext) -> Void)? = nil,
+                     hostDecoration: ((DisplayFillItem, CGContext) -> Void)? = nil) {
         PlatformGraphics.withCurrentContext(context) {
             DisplayListDrawer.draw(self, in: context, skipAuthoredBackgroundPaint: skipAuthoredBackgroundPaint,
                                    textPaintPhase: textPaintPhase,
-                                   textDecoration: textDecoration)
+                                   textDecoration: textDecoration, hostDecoration: hostDecoration)
         }
     }
     public func selectionRects(for range: NSRange) -> [CGRect] { BrowserTextGeometry.rects(in: self, range: range) }

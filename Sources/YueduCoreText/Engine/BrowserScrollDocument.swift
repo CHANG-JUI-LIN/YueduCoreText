@@ -229,6 +229,7 @@ extension DisplayList {
                 )
                 item.backgroundImage = f.backgroundImage
                 item.backgroundTiling = f.backgroundTiling?.offsetBy(dx: -documentRect.minX, dy: -documentRect.minY)
+                item.hostDecoration = f.hostDecoration
                 result.append(.fill(item))
             case .image(let i):
                 guard !filteringItems || (i.tiling?.clip ?? i.rect.rawValue).intersects(documentRect) else { continue }

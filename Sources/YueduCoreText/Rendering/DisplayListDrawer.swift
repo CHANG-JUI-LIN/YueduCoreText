@@ -23,7 +23,8 @@ public enum DisplayListDrawer {
         in context: CGContext,
         skipAuthoredBackgroundPaint: Bool = false,
         textPaintPhase: TextPaintPhase = .all,
-        textDecoration: ((CTLine, NSAttributedString, CGContext) -> Void)? = nil
+        textDecoration: ((CTLine, NSAttributedString, CGContext) -> Void)? = nil,
+        hostDecoration: ((DisplayFillItem, CGContext) -> Void)? = nil
     ) {
         var pendingText: [DisplayTextItem] = []
         func flushText() {
@@ -48,6 +49,14 @@ public enum DisplayListDrawer {
                 flushText()
                 if skipAuthoredBackgroundPaint, f.isBackgroundPaint { continue }
                 drawFill(f, in: context)
+                // Over the box's own background and borders, under its text, as a
+                // background image is.
+                if f.hostDecoration != nil, let hostDecoration {
+                    context.saveGState()
+                    if let rotation = f.paintTransform { context.concatenate(rotation.matrix) }
+                    hostDecoration(f, context)
+                    context.restoreGState()
+                }
             case .text(let t):
                 pendingText.append(t)
             case .image(let i):

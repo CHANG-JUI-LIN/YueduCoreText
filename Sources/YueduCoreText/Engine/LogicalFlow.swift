@@ -163,6 +163,7 @@ enum LogicalFlow {
                 // CSS places a background by physical sides, so the layer turns with
                 // nothing: it is placed against the physical rect in the display list.
                 turned.backgroundLayer = f.backgroundLayer
+                turned.hostDecoration = f.hostDecoration
                 turned.backgroundArea = f.backgroundArea.map {
                     PageLocalRect(rawValue: rect($0.rawValue, blockExtent: extent))
                 }

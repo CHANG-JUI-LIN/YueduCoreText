@@ -39,12 +39,21 @@ struct InlineRun {
     /// An inside list marker: the group it opens still starts where its source does, so
     /// white space that would lead the group is dropped.
     var isListMarker: Bool { generated == .listMarker }
-    /// The text starts with a collapsible space that follows another across
-    /// an element's boundary, so it collapses (CSS Text 3 §4.1.1): it stays in
-    /// the source text, which reading positions count, and is shaped as a
-    /// zero-width space. Measured, WKWebView iOS 27.2: `甲乙 <span> 丙丁</span>`
-    /// keeps one space between them.
-    var collapsesLeadingSpace = false
+    /// The run's first character stays in the source text, which reading positions count,
+    /// and takes no width on its line (`ZeroWidthLead`). One byte, as `generated` is.
+    var zeroWidthLead: ZeroWidthLead = .none
+    var leadIsZeroWidth: Bool { zeroWidthLead != .none }
+
+    enum ZeroWidthLead: UInt8 {
+        case none
+        /// A collapsible space that follows another across an element's boundary, so it
+        /// collapses (CSS Text 3 §4.1.1). Measured, WKWebView iOS 27.2: `甲乙 <span> 丙丁</span>`
+        /// keeps one space between them.
+        case collapsedSpace
+        /// A character the client hid (`BrowserParagraphSegmentation.hiddenRanges`), alone in
+        /// its run: shaped as a box of no size, measured as a zero-width space.
+        case hidden
+    }
 
     enum GeneratedText: UInt8 {
         case content
@@ -52,7 +61,7 @@ struct InlineRun {
     }
 
     /// `text` as it is shaped.
-    var shapedText: String { collapsesLeadingSpace ? "\u{200B}" + text.dropFirst() : text }
+    var shapedText: String { leadIsZeroWidth ? "\u{200B}" + text.dropFirst() : text }
 
     init(
         text: String,
@@ -246,8 +255,24 @@ enum InlineLayout {
                         attributes: textAttributes(for: run.style, resolver: fontResolver, font: resolveFont(run.style))
                     ))
                 }
-                if run.collapsesLeadingSpace {
-                    attributed.replaceCharacters(in: NSRange(location: runAttributedStart[index], length: 1), with: "\u{200B}")
+                let lead = NSRange(location: runAttributedStart[index], length: 1)
+                switch run.zeroWidthLead {
+                case .none:
+                    break
+                case .collapsedSpace:
+                    attributed.replaceCharacters(in: lead, with: "\u{200B}")
+                case .hidden:
+                    // A box of no size, as an inline box's edge is: a glyph run of its own.
+                    // A zero-width space joins the glyph before it, and CoreText puts the
+                    // boundary before one that ends a line at that glyph's start (`「好」`
+                    // with both quotes hidden measured 好 0 wide and the closing quote 17).
+                    let box = AtomicInlineBox(width: 0, ascent: 0, descent: 0)
+                    delegateBoxes.append(box)
+                    var callbacks = AtomicInlineBox.callbacks
+                    let delegate = CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(box).toOpaque())
+                    attributed.replaceCharacters(in: lead, with: "\u{FFFC}")
+                    attributed.addAttribute(kCTRunDelegateAttributeName as NSAttributedString.Key,
+                                            value: delegate as Any, range: lead)
                 }
             }
             // Only genuine text runs shift with the text baseline; replaced
