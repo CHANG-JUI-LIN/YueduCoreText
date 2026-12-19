@@ -1,6 +1,7 @@
 import Testing
 import UIKit
 @testable import YueduCoreText
+import YueduCoreTextTypography
 
 /// `BrowserLayoutConfig.paragraphSegmenter`: the client splits a paragraph into blocks of
 /// its own and styles them, a dialogue bubble say, and the chapter's text and every offset
@@ -31,13 +32,25 @@ struct ParagraphSegmentationTests {
         }
     }
 
-    private func layout(_ body: String, height: CGFloat = 400, writingMode: ReaderWritingMode = .horizontal,
-                        styling: Bool = false,
-                        segment: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])?) async throws -> Laid {
+    private func configuration(height: CGFloat, writingMode: ReaderWritingMode = .horizontal, styling: Bool,
+                               transform: ((NSMutableAttributedString) -> Void)? = nil,
+                               cjk: CJKTypographyStyle? = nil) -> BrowserLayoutConfig {
         var config = BrowserLayoutConfig(
             renderWidth: 300, renderHeight: height, rootFontSize: 17,
             fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
         config.writingMode = writingMode
+        config.cjkTypographyStyle = cjk
+        // The reader's text styling: runs are then shaped from the chapter's styled snapshot.
+        if styling { config.textTransform = transform ?? { _ in } }
+        return config
+    }
+
+    private func layout(_ body: String, height: CGFloat = 400, writingMode: ReaderWritingMode = .horizontal,
+                        styling: Bool = false, transform: ((NSMutableAttributedString) -> Void)? = nil,
+                        cjk: CJKTypographyStyle? = nil,
+                        segment: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])?) async throws -> Laid {
+        var config = configuration(height: height, writingMode: writingMode, styling: styling, transform: transform,
+                                   cjk: cjk)
         var offered: [BrowserParagraph] = []
         var diagnostics: [CSSFrontendDiagnostic] = []
         config.onDiagnostic = { diagnostics.append($0) }
@@ -47,12 +60,39 @@ struct ParagraphSegmentationTests {
                 return segment(paragraphs)
             }
         }
-        // The reader's text styling: runs are then shaped from the chapter's styled snapshot.
-        if styling { config.textTransform = { _ in } }
         let doc = BrowserLayoutDocument(html: "<html><body>\(body)</body></html>", cssTexts: [], config: config,
                                         imageLoader: nil)
         let pages = try await doc.renderPages(containerSize: CGSize(width: 300, height: height))
         return Laid(pages: pages, sourceText: doc.lastSourceText, diagnostics: diagnostics, offered: offered)
+    }
+
+    /// `body` as one scroll document.
+    private func scrollDocument(_ body: String, styling: Bool = false,
+                                segment: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])?) throws
+        -> BrowserScrollDocument {
+        var config = configuration(height: 400, styling: styling)
+        config.paragraphSegmenter = segment
+        let doc = HTMLLayoutDocument(input: .currentCompatibility(html: "<html><body>\(body)</body></html>", cssTexts: []),
+                                     configuration: config, imageLoader: { _ in nil })
+        return try doc.prepareContinuous().makeDocument()
+    }
+
+    /// `list` drawn on white, as bytes.
+    private func pixels(_ list: DisplayList, size: CGSize = CGSize(width: 300, height: 60)) -> Data {
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            list.draw(in: context.cgContext)
+        }
+        return image.pngData() ?? Data()
+    }
+
+    private func hidingQuotes(_ paragraphs: [BrowserParagraph]) -> [BrowserParagraphSegmentation] {
+        let range = paragraphs[0].sourceRange
+        return [BrowserParagraphSegmentation(
+            paragraph: 0, pieces: [BrowserParagraphPiece(sourceRange: range)],
+            hiddenRanges: [NSRange(location: range.location, length: 1),
+                           NSRange(location: NSMaxRange(range) - 1, length: 1)])]
     }
 
     /// `paragraph` cut before each of `cuts`, piece `i` made by `piece(i, range)`.
@@ -211,6 +251,85 @@ struct ParagraphSegmentationTests {
         }
         #expect(laid.diagnostics.contains { $0.message.contains("paragraphSegmenter") })
         #expect(laid.texts.map(\.baselineY) == whole.texts.map(\.baselineY))
+    }
+
+    @Test("a hidden character draws nothing, paged and in scroll", arguments: [false, true])
+    func hiddenCharactersDrawNothing(styling: Bool) async throws {
+        let hidden = try await layout("<p>「好」</p>", styling: styling, segment: hidingQuotes)
+        let plain = try await layout("<p>好</p>", styling: styling, segment: nil)
+        let hiddenList = try #require(hidden.lists.first)
+        let plainList = try #require(plain.lists.first)
+        #expect(pixels(hiddenList) == pixels(plainList))
+        let rect = CGRect(x: 0, y: 0, width: 300, height: 60)
+        let hiddenScroll = try scrollDocument("<p>「好」</p>", styling: styling, segment: hidingQuotes)
+        let plainScroll = try scrollDocument("<p>好</p>", styling: styling, segment: nil)
+        #expect(pixels(hiddenScroll.items(in: rect)) == pixels(plainScroll.items(in: rect)))
+        #expect(pixels(hiddenScroll.items(in: rect)) == pixels(plainList))
+    }
+
+    @Test("a bubble that shrinks to fit keeps its one line under CJK typography and the reader's styling")
+    func shrinkHoldsUnderTypographyAndStyling() async throws {
+        // The reader's styling sets the speech larger than the run's own style says.
+        let enlarge: (NSMutableAttributedString) -> Void = { attributed in
+            let text = attributed.string as NSString
+            let open = text.range(of: "「")
+            let close = text.range(of: "」")
+            guard open.location != NSNotFound, close.location != NSNotFound else { return }
+            attributed.addAttribute(.font, value: UIFont(name: "PingFangSC-Regular", size: 22) as Any,
+                                    range: NSRange(location: open.location, length: NSMaxRange(close) - open.location))
+        }
+        let laid = try await layout("<p>他說：「好的，我知道了。」</p>", styling: true, transform: enlarge,
+                                    cjk: .traditional) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]) { index, range in
+                index == 0 ? BrowserParagraphPiece(sourceRange: range) : BrowserParagraphPiece(
+                    sourceRange: range, boxDeclarations: "padding: 4px 8px; margin-right: auto",
+                    shrinksToFit: true, decoration: BrowserHostDecoration("bubble"))
+            }, hiddenRanges: {
+                let text = paragraphs[0].text as NSString
+                return [text.range(of: "「"), text.range(of: "」")].map {
+                    NSRange(location: paragraphs[0].sourceRange.location + $0.location, length: 1)
+                }
+            }())]
+        }
+        let fill = try #require(laid.decoratedFills.first)
+        let speech = laid.texts.filter { $0.sourceRange.location >= 3 }
+        #expect(Set(speech.map(\.baselineY)).count == 1)
+        let left = try #require(speech.map(\.rect.rawValue.minX).min())
+        let right = try #require(speech.map(\.rect.rawValue.maxX).max())
+        #expect(abs(left - (fill.rect.rawValue.minX + 8)) < 0.5)
+        #expect(abs(right - (fill.rect.rawValue.maxX - 8)) < 1)
+    }
+
+    @Test("a bubble narrower than its text wraps inside its max-width")
+    func shrinkWrapsInsideMaxWidth() async throws {
+        let laid = try await layout("<p>「這是一句很長很長的對白，要分成好幾行才放得下。」</p>") { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: [BrowserParagraphPiece(
+                sourceRange: paragraphs[0].sourceRange, boxDeclarations: "max-width: 100px; padding: 0 8px",
+                shrinksToFit: true, decoration: BrowserHostDecoration("bubble"))])]
+        }
+        let fill = try #require(laid.decoratedFills.first)
+        #expect(abs(fill.rect.rawValue.width - 116) < 0.5)
+        #expect(Set(laid.texts.map(\.baselineY)).count > 1)
+        #expect(laid.texts.allSatisfy { $0.rect.rawValue.maxX <= fill.rect.rawValue.maxX - 8 + 0.5 })
+    }
+
+    @Test("a scroll tile the decoration's ink reaches holds its fill")
+    func inkOutsetReachesTiles() throws {
+        let document = try scrollDocument("<p>「好。」</p>") { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: [BrowserParagraphPiece(
+                sourceRange: paragraphs[0].sourceRange, boxDeclarations: "margin-top: 60px",
+                decoration: BrowserHostDecoration("bubble", inkOutset: 30))])]
+        }
+        func fills(_ rect: CGRect) -> [DisplayFillItem] {
+            document.items(in: rect).items.compactMap { item in
+                guard case .fill(let fill) = item, fill.hostDecoration != nil else { return nil }
+                return fill
+            }
+        }
+        let whole = try #require(fills(CGRect(x: 0, y: 0, width: 300, height: 400)).first)
+        let top = whole.rect.rawValue.minY
+        #expect(fills(CGRect(x: 0, y: top - 20, width: 300, height: 10)).count == 1)
+        #expect(fills(CGRect(x: 0, y: top - 45, width: 300, height: 10)).isEmpty)
     }
 
     @Test("vertical writing offers nothing")

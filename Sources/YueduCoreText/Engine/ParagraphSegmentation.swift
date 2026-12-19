@@ -18,23 +18,38 @@ enum ParagraphSegmentation {
         let range: NSRange
     }
 
-    static func apply(to root: BlockBox, sourceText: String, config: BrowserLayoutConfig) {
-        guard let segmenter = config.paragraphSegmenter, config.writingMode == .horizontal else { return }
+    /// Splits the paragraphs the client answers for; the pieces that shrink to fit, for
+    /// `measure` once the reader's text styling has run.
+    static func apply(to root: BlockBox, sourceText: String, config: BrowserLayoutConfig) -> [BlockBox] {
+        guard let segmenter = config.paragraphSegmenter, config.writingMode == .horizontal else { return [] }
         var candidates: [Candidate] = []
         collect(root, into: &candidates)
-        guard !candidates.isEmpty else { return }
+        guard !candidates.isEmpty else { return [] }
+        var shrinking: [BlockBox] = []
         let text = sourceText as NSString
         let paragraphs = candidates.map {
             BrowserParagraph(sourceRange: $0.range, text: text.substring(with: $0.range), tag: $0.box.debugTag.lowercased())
         }
         for answer in segmenter(paragraphs) where candidates.indices.contains(answer.paragraph) {
             let candidate = candidates[answer.paragraph]
-            guard split(candidate.box, range: candidate.range, by: answer, config: config) else {
+            guard let pieces = split(candidate.box, range: candidate.range, by: answer, config: config) else {
                 config.onDiagnostic?(CSSFrontendDiagnostic(
                     stage: .style, stylesheet: nil, semanticPath: "node[\(candidate.box.debugNodeID)]",
                     property: nil, message: "paragraphSegmenter pieces do not cover the paragraph; laid out whole"))
                 continue
             }
+            shrinking += pieces
+        }
+        return shrinking
+    }
+
+    /// Each piece that shrinks to fit as wide as its text, measured as it is shaped: in the
+    /// reader's text styling, which may set it larger than its style says.
+    @inline(never)
+    static func measure(_ pieces: [BlockBox], config: BrowserLayoutConfig) {
+        for piece in pieces {
+            piece.shrinkToFitContentWidth = BoxTreeBuilder.maxContentWidth(of: piece, available: config.renderWidth,
+                                                                           config: config)
         }
     }
 
@@ -74,27 +89,31 @@ enum ParagraphSegmentation {
         return NSRange(location: start, length: end - start)
     }
 
-    /// Replaces `box`'s runs with one anonymous block per piece. False, changing nothing,
-    /// when the pieces do not cover `range` in order or cut a character in two.
+    /// Replaces `box`'s runs with one anonymous block per piece, and returns those that shrink
+    /// to fit. nil, changing nothing, when the pieces do not cover `range` in order or cut a
+    /// character in two.
     @inline(never)
     private static func split(_ box: BlockBox, range: NSRange, by answer: BrowserParagraphSegmentation,
-                              config: BrowserLayoutConfig) -> Bool {
-        guard !answer.pieces.isEmpty else { return true }
+                              config: BrowserLayoutConfig) -> [BlockBox]? {
+        guard !answer.pieces.isEmpty else { return [] }
         var location = range.location
         for piece in answer.pieces {
-            guard piece.sourceRange.location == location, piece.sourceRange.length > 0 else { return false }
+            guard piece.sourceRange.location == location, piece.sourceRange.length > 0 else { return nil }
             location = NSMaxRange(piece.sourceRange)
         }
-        guard location == NSMaxRange(range) else { return false }
+        guard location == NSMaxRange(range) else { return nil }
         var pieces: [BlockBox] = []
+        var shrinking: [BlockBox] = []
         for piece in answer.pieces {
             guard let runs = runs(of: box.inlineRuns, in: piece.sourceRange, hidden: answer.hiddenRanges,
-                                  textDeclarations: piece.textDeclarations, config: config) else { return false }
-            pieces.append(pieceBox(piece, runs: runs, in: box, config: config))
+                                  textDeclarations: piece.textDeclarations, config: config) else { return nil }
+            let made = pieceBox(piece, runs: runs, in: box, config: config)
+            pieces.append(made)
+            if piece.shrinksToFit { shrinking.append(made) }
         }
         box.inlineRuns = []
         box.children = pieces
-        return true
+        return shrinking
     }
 
     @inline(never)
@@ -109,10 +128,6 @@ enum ParagraphSegmentation {
         result.parentBox = box
         result.debugNodeID = box.debugNodeID
         result.hostDecoration = piece.decoration
-        if piece.shrinksToFit {
-            result.shrinkToFitContentWidth = BoxTreeBuilder.maxContentWidth(of: result, available: config.renderWidth,
-                                                                            config: config)
-        }
         return result
     }
 

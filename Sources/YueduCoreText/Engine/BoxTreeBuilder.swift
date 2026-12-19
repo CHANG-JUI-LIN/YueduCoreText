@@ -72,9 +72,11 @@ enum BoxTreeBuilder {
             imageLoader: imageLoader, boxCount: &boxCount
         )
         Self.linkParents(box)
-        // Before the reader's text styling: it shapes each run in the style the run has.
-        ParagraphSegmentation.apply(to: box, sourceText: sourceText.text, config: config)
+        // Before the reader's text styling, which shapes each run in the style the run has;
+        // a piece that shrinks to fit is measured after it, as it is shaped.
+        let shrinkingPieces = ParagraphSegmentation.apply(to: box, sourceText: sourceText.text, config: config)
         BrowserReaderTextStyling.prepare(root: box, sourceText: sourceText.text, config: config)
+        ParagraphSegmentation.measure(shrinkingPieces, config: config)
         #if DEBUG
         assertUnformatted(box)
         #endif

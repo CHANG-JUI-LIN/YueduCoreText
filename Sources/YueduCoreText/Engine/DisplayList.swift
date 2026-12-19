@@ -102,6 +102,12 @@ public struct DisplayTextItem {
             )
             guard local.length > 0 else { continue }
             var attributes = CTRunGetAttributes(run) as! [NSAttributedString.Key: Any]
+            // A run delegate shaped U+FFFC in place of its source text, which draws nothing: a
+            // character the client hid (`InlineRun.ZeroWidthLead.hidden`). Drawing the source
+            // text under it would paint the hidden character.
+            if attributes[kCTRunDelegateAttributeName as NSAttributedString.Key] != nil {
+                result.replaceCharacters(in: local, with: String(repeating: "\u{FFFC}", count: local.length))
+            }
             // Theme-only redraws recolor inherited text, while explicit regex
             // foreground colors remain part of the immutable rule snapshot.
             if attributes[BrowserTextAttributes.preservedForeground] == nil {
@@ -201,6 +207,12 @@ public struct DisplayFillItem {
 
     public var hasVisibleBorder: Bool {
         borderTop.isVisible || borderBottom.isVisible || borderLeft.isVisible || borderRight.isVisible
+    }
+
+    /// Where the item paints: its rect, and past it as far as its host decoration paints.
+    public var inkRect: CGRect {
+        guard let outset = hostDecoration?.inkOutset, outset > 0 else { return rect.rawValue }
+        return rect.rawValue.insetBy(dx: -outset, dy: -outset)
     }
 
     /// This item with its `inset`/`outset` edges resolved to the solid colours

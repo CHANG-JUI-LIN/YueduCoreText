@@ -214,7 +214,7 @@ extension DisplayList {
                 translated.textEmphasis = t.textEmphasis
                 result.append(.text(translated))
             case .fill(let f):
-                guard !filteringItems || f.rect.rawValue.intersects(documentRect) else { continue }
+                guard !filteringItems || f.inkRect.intersects(documentRect) else { continue }
                 var item = DisplayFillItem(
                     rect: PageLocalRect(rawValue: f.rect.rawValue.offsetBy(
                         dx: -documentRect.minX, dy: -documentRect.minY

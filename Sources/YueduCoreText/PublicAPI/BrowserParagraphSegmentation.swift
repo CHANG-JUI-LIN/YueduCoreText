@@ -78,16 +78,22 @@ public struct BrowserParagraphPiece: Equatable, Sendable {
 /// class, so the fill fragments and display items that carry it grow by one pointer.
 public final class BrowserHostDecoration: Hashable, Sendable {
     public let value: any Hashable & Sendable
+    /// How far past the box the client may paint (an avatar beside it, a sticker on its
+    /// corner): a scroll tile or a paint fragment that the box's ink reaches draws it
+    /// (`DisplayFillItem.inkRect`).
+    public let inkOutset: CGFloat
 
-    public init(_ value: any Hashable & Sendable) {
+    public init(_ value: any Hashable & Sendable, inkOutset: CGFloat = 0) {
         self.value = value
+        self.inkOutset = max(0, inkOutset)
     }
 
     public static func == (lhs: BrowserHostDecoration, rhs: BrowserHostDecoration) -> Bool {
-        lhs === rhs || AnyHashable(lhs.value) == AnyHashable(rhs.value)
+        lhs === rhs || (lhs.inkOutset == rhs.inkOutset && AnyHashable(lhs.value) == AnyHashable(rhs.value))
     }
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(AnyHashable(value))
+        hasher.combine(inkOutset)
     }
 }

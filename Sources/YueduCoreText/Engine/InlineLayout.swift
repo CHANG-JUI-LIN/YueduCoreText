@@ -51,7 +51,7 @@ struct InlineRun {
         /// keeps one space between them.
         case collapsedSpace
         /// A character the client hid (`BrowserParagraphSegmentation.hiddenRanges`), alone in
-        /// its run: shaped as a box of no size, measured as a zero-width space.
+        /// its run: shaped and measured as a box of no size, drawn as nothing.
         case hidden
     }
 
@@ -1401,6 +1401,18 @@ enum InlineLayout {
     ) -> NSAttributedString {
         if let isStart = run.decorationEdge {
             return placeholder(width: edgeAdvance(run.style, isStart: isStart, rootFontSize: rootFontSize, percentBase: percentBase))
+        }
+        // As it is shaped: a box of no size, which CJK spacing reads as a box, not as text.
+        if run.zeroWidthLead == .hidden {
+            return placeholder(width: 0)
+        }
+        // In the reader's text styling, when it has run, as `layout` shapes the run.
+        if let source = run.attributedSource, !run.isGeneratedText, !run.isAtomicUnit {
+            let text = NSMutableAttributedString(attributedString: source.attributedSubstring(from: run.sourceRange))
+            if run.zeroWidthLead == .collapsedSpace, text.length > 0 {
+                text.replaceCharacters(in: NSRange(location: 0, length: 1), with: "\u{200B}")
+            }
+            return text
         }
         return NSAttributedString(string: run.shapedText, attributes: textAttributes(for: run.style, resolver: resolver))
     }

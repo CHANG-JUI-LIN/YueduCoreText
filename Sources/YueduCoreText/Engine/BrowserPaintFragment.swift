@@ -124,7 +124,7 @@ extension BrowserScrollDocument {
                 } else { pending.append([text]) }
             case .fill(let fill):
                 flushText()
-                emit([item], bounds: fill.rect.rawValue, node: fill.nodeID, offset: 0, kind: 2, phase: .all)
+                emit([item], bounds: fill.inkRect, node: fill.nodeID, offset: 0, kind: 2, phase: .all)
             case .image(let image):
                 flushText()
                 emit([item], bounds: image.rect.rawValue, node: image.nodeID,
