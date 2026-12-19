@@ -261,10 +261,11 @@ enum TextSupplements {
             let look = cut.look
             let range = cut.unit.range
             var runs = box.inlineRuns
+            // An inside list marker stays: it opens the item, whatever its text.
             let replaced = cut.runs.filter { at in
                 let run = runs[at]
-                return run.decorationEdge == nil && !run.isHardBreak && run.sourceRange.location >= range.location
-                    && NSMaxRange(run.sourceRange) <= NSMaxRange(range)
+                return run.decorationEdge == nil && !run.isHardBreak && !run.isListMarker
+                    && run.sourceRange.location >= range.location && NSMaxRange(run.sourceRange) <= NSMaxRange(range)
             }
             guard let first = replaced.first else { continue }
             // A floated first letter is the unit's too: its characters go first, its box goes.

@@ -228,16 +228,19 @@ struct TextSupplementTests {
         #expect(abs(place.baselineY - firstAdded.baselineY) < 0.5, "\(place.baselineY) vs \(firstAdded.baselineY)")
     }
 
-    @Test("a place anywhere in a replaced unit scrolls to its text's first line, in either scroll document")
-    func placeInReplacedUnitScrollsToItsText() async throws {
+    @Test("a place in a unit or its added text scrolls back to the unit, in either scroll document",
+          arguments: [BrowserTextSupplement.Placement.after, .replace])
+    func placeInUnitOrItsTextScrollsBackToIt(placement: BrowserTextSupplement.Placement) async throws {
         let long = Array(repeating: "The first paragraph, translated.", count: 4).joined(separator: " ")
         var config = BrowserLayoutConfig(
             renderWidth: 300, renderHeight: 600, rootFontSize: 17,
             fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
-        config.textSupplements = { _ in [BrowserTextSupplement(unit: 0, text: long, placement: .replace)] }
+        config.textSupplements = { _ in [BrowserTextSupplement(unit: 0, text: long, placement: placement)] }
+        // The next paragraph starts below the text's end: a place read off the text's last
+        // line that went to the next paragraph would land past it.
         let doc = HTMLLayoutDocument(
             input: .currentCompatibility(html: "<html><body><p>甲乙丙丁戊己庚辛。</p><p>第二段。</p></body></html>",
-                                         cssTexts: ["body { margin: 0; } p { margin: 0; }"]),
+                                         cssTexts: ["body { margin: 0; } p { margin: 0; } p + p { margin-top: 40px; }"]),
             configuration: config)
         // The vertical reader's whole document and the horizontal reader's viewport.
         let whole = try doc.prepareContinuous().makeDocument()
@@ -250,21 +253,32 @@ struct TextSupplementTests {
             ("viewport", viewport, { session.documentY(for: $0) }, { session.sourceOffset(at: $0) }),
         ]
         for (name, document, documentY, sourceOffset) in lookups {
-            let added = document.displayList.items.compactMap { item -> DisplayTextItem? in
-                if case .text(let text) = item, text.renderedTextOverride != nil, text.sourceRange.length == 0 { return text }
+            let texts = document.displayList.items.compactMap { item -> DisplayTextItem? in
+                if case .text(let text) = item { return text }
                 return nil
             }
+            let added = texts.filter(\.isAddedContent)
             let first = try #require(added.first?.rect.rawValue, "\(name): no added text")
             let last = try #require(added.last?.rect.rawValue)
-            #expect(last.minY > first.maxY - 0.5, "\(name): the translation takes one line")
+            #expect(last.minY > first.maxY - 0.5, "\(name): the text takes more than one line")
+            let next = try #require(texts.first { NSLocationInRange(source.range(of: "第二段").location, $0.sourceRange) })
+            let unitStart = try #require(texts.first { NSLocationInRange(unit.location, $0.sourceRange) })
+            let unitTop = placement == .replace ? first.minY : unitStart.rect.minY
             for offset in [unit.location, unit.location + 2, NSMaxRange(unit) - 1] {
-                #expect(abs(documentY(offset) - first.minY) < 1, "\(name) offset \(offset): \(documentY(offset)) vs \(first)")
                 #expect(document.documentPoint(forCharOffset: offset) != nil, "\(name) offset \(offset)")
+                let y = documentY(offset)
+                if placement == .replace {
+                    #expect(abs(y - first.minY) < 1, "\(name) offset \(offset): \(y) vs \(first)")
+                } else {
+                    #expect(y >= unitTop - 0.5 && y < first.minY, "\(name) offset \(offset): \(y)")
+                }
             }
-            // A place read from any line of the text scrolls back into the text.
+            // A place read from any line of the text scrolls back to the unit, before the text's
+            // end: never to the next paragraph.
             for line in added.map(\.rect.rawValue) {
                 let back = documentY(sourceOffset(line.midY))
-                #expect(back >= first.minY - 0.5 && back <= last.maxY, "\(name) line \(line): back to \(back)")
+                #expect(back >= unitTop - 0.5 && back <= line.minY + 0.5, "\(name) line \(line): back to \(back)")
+                #expect(back < next.rect.rawValue.minY - 0.5)
             }
         }
     }
@@ -282,6 +296,54 @@ struct TextSupplementTests {
         #expect(laid.first("第一段") == nil)
         let added = try #require(laid.added.first)
         #expect(abs(added.rect.minX) < 0.5, "\(added.rect)")
+    }
+
+    @Test("a replaced list item keeps its inside number")
+    func replacedItemKeepsInsideMarker() throws {
+        // Admission reports an inside marker, which layout draws (0.45.0).
+        func laidOut(_ supply: (([BrowserTextUnit]) -> [BrowserTextSupplement])?) throws -> (numbers: [String?], drawn: String) {
+            var config = BrowserLayoutConfig(renderWidth: 300, renderHeight: 600, rootFontSize: 17,
+                fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+            config.textSupplements = supply
+            let doc = HTMLLayoutDocument(
+                input: .currentCompatibility(html: "<html><body><ol><li>第一項。</li></ol></body></html>",
+                                             cssTexts: ["body { margin: 0; } ol { margin: 0; list-style-position: inside; }"]),
+                configuration: config)
+            let texts = try doc.prepareContinuous(validateCapabilities: false).makeDocument().displayList.items
+                .compactMap { item -> DisplayTextItem? in
+                    if case .text(let text) = item { return text }
+                    return nil
+                }
+            return (texts.filter(\.isListCounter).map(\.renderedTextOverride),
+                    texts.filter { !$0.isHiddenText }.map { $0.renderedTextOverride ?? $0.text }.joined())
+        }
+        let plain = try laidOut(nil)
+        let replaced = try laidOut { _ in [BrowserTextSupplement(unit: 0, text: "The first.", placement: .replace)] }
+        #expect(!plain.numbers.isEmpty)
+        #expect(replaced.numbers == plain.numbers)
+        #expect(replaced.drawn.contains("The first."))
+        #expect(!replaced.drawn.contains("第一項"), "\(replaced.drawn)")
+    }
+
+    @Test("VoiceOver reads added text after its unit, and a replaced unit as its text alone",
+          arguments: [BrowserTextSupplement.Placement.after, .replace])
+    func spokenTextReadsAddedText(placement: BrowserTextSupplement.Placement) async throws {
+        let laid = try await layout("<p>第一段。</p><p>第二段。</p>") { _ in
+            [BrowserTextSupplement(unit: 0, text: "The first.", placement: placement)]
+        }
+        let ranges = BrowserPageGeometry.buildPageRanges(laid.pages, sourceText: laid.sourceText)
+        let list = DisplayListBuilder.build(for: laid.pages[0], sourceText: laid.sourceText)
+        let spoken = list.spokenText(pageText: (laid.sourceText as NSString).substring(with: ranges[0]),
+                                     pageRange: ranges[0], paragraphRanges: laid.paragraphRanges)
+        let translation = try #require(spoken.range(of: "The first."), "\(spoken)")
+        let second = try #require(spoken.range(of: "第二段"), "\(spoken)")
+        #expect(translation.upperBound <= second.lowerBound, "\(spoken)")
+        if placement == .after {
+            let first = try #require(spoken.range(of: "第一段"), "\(spoken)")
+            #expect(first.upperBound <= translation.lowerBound, "\(spoken)")
+        } else {
+            #expect(!spoken.contains("第一段"), "\(spoken)")
+        }
     }
 
     @Test("a replaced unit's characters take no room, with the reader's letter spacing and bold")

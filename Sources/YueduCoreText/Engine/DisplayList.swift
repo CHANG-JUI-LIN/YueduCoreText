@@ -58,10 +58,29 @@ public struct DisplayTextItem {
     public var paintTransform: PaintTransform? = nil
     /// A list item's counter (`isListMarker`).
     var isListCounter = false
+    /// Text the client added (`BrowserTextSupplement`): it holds no character of the source and
+    /// stands where its unit ends.
+    public internal(set) var isAddedContent = false
     /// CSS text decorations, relative to the baseline and the inline start.
     var textDecorations: [TextDecorationPaint] = []
     /// CSS emphasis marks, relative to the baseline (`TextEmphasisPainter`).
     var textEmphasis: TextEmphasisPaint? = nil
+
+    /// Every character of the item is one the client hid (`InlineRun.ZeroWidthLead.hidden`): a
+    /// box of no size, drawn as nothing.
+    var isHiddenText: Bool {
+        guard sourceRange.length > 0, let ctLine, case .linear(let shaped) = sourceMapping else { return false }
+        var covered = 0
+        for run in CTLineGetGlyphRuns(ctLine) as! [CTRun] {
+            let range = CTRunGetStringRange(run)
+            let overlap = NSIntersectionRange(shaped, NSRange(location: range.location, length: range.length))
+            guard overlap.length > 0 else { continue }
+            let attributes = CTRunGetAttributes(run) as! [NSAttributedString.Key: Any]
+            guard attributes[InlineLayout.hiddenCharacter] as? Bool == true else { return false }
+            covered += overlap.length
+        }
+        return covered == shaped.length
+    }
 
     /// Recover the exact attributes used by shaping instead of discarding
     /// kern, synthetic bold, and regex styles when constructing the draw list.
@@ -348,6 +367,7 @@ public enum DisplayListBuilder {
                         ctLine: text.ctLine, sourceMapping: text.sourceMapping,
                         renderedTextOverride: text.renderedTextOverride)
                     recolored.isListCounter = text.isListCounter
+                    recolored.isAddedContent = text.isAddedContent
                     recolored.textDecorations = text.textDecorations.map {
                         $0.color == oldThemeColor ? $0.recolored(themeTextColor) : $0
                     }
@@ -403,6 +423,7 @@ public enum DisplayListBuilder {
                 )
                 item.paintTransform = t.paintTransform
                 item.isListCounter = t.isListCounter
+                item.isAddedContent = t.isAddedContent
                 item.textDecorations = t.textDecorations
                 item.textEmphasis = t.textEmphasis
                 items.append(.text(item))

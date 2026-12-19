@@ -170,13 +170,23 @@ public struct BrowserScrollDocument {
     public func charOffset(atDocumentY y: CGFloat) -> Int {
         var best: (distance: CGFloat, offset: Int)?
         for item in displayList.items {
-            guard let (range, rect) = Self.sourceGeometry(item) else { continue }
+            guard let (offset, rect) = Self.place(of: item) else { continue }
             let distance = y < rect.minY ? rect.minY - y : max(0, y - rect.maxY)
             if best == nil || distance < best!.distance {
-                best = (distance, range.location)
+                best = (distance, offset)
             }
         }
         return best?.offset ?? 0
+    }
+
+    /// The place in the source an item shows: its first character. Text the client added
+    /// shows the last character of the unit it stands with (`BrowserTextSupplement`), so a
+    /// place read off the text scrolls back to the unit, not past its text to the next unit.
+    private static func place(of item: DisplayItem) -> (Int, CGRect)? {
+        if case .text(let text) = item, text.isAddedContent {
+            return (max(0, text.sourceRange.location - 1), text.rect.rawValue)
+        }
+        return sourceGeometry(item).map { ($0.0.location, $0.1) }
     }
     private static func sourceGeometry(_ item: DisplayItem) -> (NSRange, CGRect)? {
         switch item {
@@ -211,6 +221,7 @@ extension DisplayList {
                 )
                 translated.preparedDrawing = t.preparedDrawing
                 translated.isListCounter = t.isListCounter
+                translated.isAddedContent = t.isAddedContent
                 translated.textDecorations = t.textDecorations
                 translated.textEmphasis = t.textEmphasis
                 result.append(.text(translated))

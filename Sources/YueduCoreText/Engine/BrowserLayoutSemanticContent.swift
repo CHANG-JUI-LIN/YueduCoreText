@@ -325,6 +325,10 @@ extension DisplayList {
     /// - A picture's U+FFFC says nothing, unless `alternatives` names its source:
     ///   then it reads that text. A host passes the alternative texts of what it drew
     ///   (`BrowserExternalRenderRequest.sourceKey` → `altText`), so a formula is read.
+    /// - Text the client added (`BrowserTextSupplement`) is read where it stands,
+    ///   after its unit, on a line of its own — at the end of `pageRange` too,
+    ///   where a unit ending with the page leaves it. What the client hid says
+    ///   nothing: a replaced unit's text, a quotation mark a bubble hides.
     ///
     /// For speech only. Offsets, search and listening (TTS) use the source
     /// text, which this leaves alone.
@@ -359,11 +363,29 @@ extension DisplayList {
                 spokenPictures[offset] = alt
             }
         }
+        // Text the client added is said where it stands, after its unit (`BrowserTextSupplement`);
+        // what the client hid, a replaced unit's text among it, is not said.
+        var addedText: [Int: [String]] = [:]
+        var hiddenEnds: [Int: Int] = [:]
+        for case .text(let text) in items {
+            if text.isAddedContent {
+                let anchor = text.sourceRange.location - pageRange.location
+                guard let drawn = text.renderedTextOverride, !drawn.isEmpty, anchor >= 0, anchor <= page.length
+                else { continue }
+                addedText[anchor, default: []].append(drawn)
+            } else if text.isHiddenText, let start = offset(text.sourceRange.location) {
+                hiddenEnds[start] = max(hiddenEnds[start] ?? start, min(page.length, NSMaxRange(text.sourceRange) - pageRange.location))
+            }
+        }
         var spoken = ""
         var cursor = 0
-        for offset in Set(breaks.keys).union(spokenPictures.keys).sorted() where offset >= cursor {
+        let places = Set(breaks.keys).union(spokenPictures.keys).union(addedText.keys).union(hiddenEnds.keys)
+        for offset in places.sorted() where offset >= cursor {
             spoken += page.substring(with: NSRange(location: cursor, length: offset - cursor))
             cursor = offset
+            if let texts = addedText[offset] {
+                spoken += "\n" + texts.joined(separator: " ") + "\n"
+            }
             if let numbers = breaks[offset] {
                 spoken += "\n" + numbers.map { "\($0) " }.joined(separator: "\n")
             }
@@ -371,6 +393,7 @@ extension DisplayList {
                 spoken += " \(alt) "
                 cursor = offset + 1
             }
+            if let end = hiddenEnds[offset] { cursor = max(cursor, end) }
         }
         spoken += page.substring(from: cursor)
         return spoken.replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)

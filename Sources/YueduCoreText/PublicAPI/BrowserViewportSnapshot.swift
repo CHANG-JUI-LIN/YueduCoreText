@@ -103,7 +103,7 @@ struct BrowserViewportPositions {
         // Preserve the existing zero-height candidate and unresolved result
         // when the nearest inline box does not yet have a layout entry.
         guard let height = g.height else { return 0 }
-        if let line = g.lines.first(where: { $0.end.y + g.originY >= y }) { return line.source.location }
+        if let line = g.lines.first(where: { $0.end.y + g.originY >= y }) { return line.place }
         let fraction = min(1, max(0, (y - g.originY) / max(1, height)))
         return g.range.location + Int(fraction * CGFloat(g.range.length))
     }

@@ -19,6 +19,11 @@ final class BrowserViewportLayoutState {
         let start: InlineLayoutCheckpoint
         let end: InlineLayoutCheckpoint
         let source: NSRange
+        /// The place in the source the line shows: where its source starts. A line of nothing
+        /// but text the client added shows the last character of the unit the text stands with
+        /// (`BrowserTextSupplement`), so a place read off it goes back to the unit, not past
+        /// its text to the next unit.
+        let place: Int
 
         init(start: InlineLayoutCheckpoint, end: InlineLayoutCheckpoint, line: LayoutLine) {
             self.start = start; self.end = end
@@ -26,6 +31,7 @@ final class BrowserViewportLayoutState {
             let lower = ranges.map(\.location).min() ?? 0
             let upper = ranges.map { NSMaxRange($0) }.max() ?? lower
             source = NSRange(location: lower, length: upper - lower)
+            place = upper == lower && line.runs.contains(where: \.isAddedText) ? max(0, lower - 1) : lower
         }
     }
     final class Entry {

@@ -1386,7 +1386,8 @@ struct PageWalker {
     /// the `q`'s and a reading the `rt`'s. A bullet says nothing (`DisplayTextItem.isListMarker`).
     @inline(never)
     private static func isInsideListCounter(_ run: LineRun) -> Bool {
-        guard let text = run.generatedText, !text.isEmpty else { return false }
+        // Text the client added to the item is set in its style, and is not its counter.
+        guard !run.isAddedText, let text = run.generatedText, !text.isEmpty else { return false }
         let style = run.style
         guard style.isListItem, style.listStylePosition == .inside,
               case .counter? = ListMarkerText(type: style.listStyleType, ordinal: 1) else { return false }
