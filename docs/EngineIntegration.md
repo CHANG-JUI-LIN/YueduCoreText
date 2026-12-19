@@ -115,11 +115,14 @@ A host that restyles part of a paragraph as a box of its own (Reader's 對話氣
 it through `BrowserLayoutConfig.paragraphSegmenter`. Once the cascade has run, the engine
 offers each horizontal paragraph of plain text once; each piece the host returns is laid
 out as an anonymous block with the host's declarations, the characters the host hides
-taking no room and drawing nothing while staying in the source text. A piece's
+taking no room and drawing nothing while staying in the source text. The paragraph stays
+one paragraph to selection and speech, keeps its own background over its pieces and takes
+the reader's paragraph spacing once, below its last piece. A piece's
 `BrowserHostDecoration` comes back on its fill items (`DisplayFillItem.hostDecoration`),
 one per page slice, and `DisplayList.draw(in:…hostDecoration:)` hands them to the host to
 paint over the box and under its text; `inkOutset` says how far past the box it paints, so
-scroll tiles and paint fragments the ink reaches draw it.
+scroll tiles and paint fragments the ink reaches draw it, and a scroll document's height
+takes it in.
 
 Package block/inline, float/ruby, line breaking, fragmentation, continuous flow, CSS
 backgrounds/borders/images and source mapping are the only production implementations.

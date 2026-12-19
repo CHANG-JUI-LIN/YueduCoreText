@@ -384,6 +384,10 @@ struct PageWalker {
         /// client split shares its node with its pieces, so the node alone would end the
         /// paragraph's background with its first piece.
         var owner: ObjectIdentifier? = nil
+        /// Where the box's first line ends, and its height (`firstLineKeep`): a box whose
+        /// first line does not fit under its top goes to the next page whole.
+        var firstLineEnd: CGFloat? = nil
+        var firstLineHeight: CGFloat = 0
     }
 
     struct StepFillEnd {
@@ -950,6 +954,7 @@ struct PageWalker {
                 let paintsOwnBackground = !frame.isRoot || RootElementBox.bodyPaintsBackground(frame.box)
                 let backgroundLayer = paintsOwnBackground ? backgroundLayer(for: frame.box.style) : nil
                 let color = paintsOwnBackground ? frame.box.style.backgroundColor : nil
+                let keep = firstLineKeep(at: index)
                 // A box the client paints has its fill whether or not it has a background.
                 if color != nil || backgroundLayer != nil || frame.box.hostDecoration != nil {
                     stack[index].decorationStarted = true
@@ -966,7 +971,8 @@ struct PageWalker {
                         followsTextColor: Self.bordersFollowTextColor(frame.box.style, widths: frame.box.borders),
                         backgroundLayer: backgroundLayer,
                         hostDecoration: frame.box.hostDecoration,
-                        owner: ObjectIdentifier(frame.box)
+                        owner: ObjectIdentifier(frame.box),
+                        firstLineEnd: keep?.end, firstLineHeight: keep?.height ?? 0
                     ))
                 }
                 // A box with a border but no background still emits its full
@@ -986,7 +992,8 @@ struct PageWalker {
                         rotation: frame.rotation,
                         lineSerial: frame.sharedLineSerial,
                         followsTextColor: Self.bordersFollowTextColor(frame.box.style, widths: frame.box.borders),
-                        owner: ObjectIdentifier(frame.box)
+                        owner: ObjectIdentifier(frame.box),
+                        firstLineEnd: keep?.end, firstLineHeight: keep?.height ?? 0
                     ))
                 }
                 continue
@@ -1988,9 +1995,19 @@ struct PageWalker {
             return nil
         }
         discardMarginBeforeChoosingPage(step.rect.minY + flowShift)
-        let shiftedStartY = step.rect.minY + flowShift
-        let target = landingPage(at: shiftedStartY)
-        let flushed = advanceToPage(target)
+        var shiftedStartY = step.rect.minY + flowShift
+        var target = landingPage(at: shiftedStartY)
+        var overflowLineHeight: CGFloat?
+        // A box whose first line fits a page under its top, but not this one, goes to the
+        // next page with that line, as the line alone would (`firstLineKeep`).
+        if let end = step.firstLineEnd, end - step.rect.minY <= pageHeight,
+           shiftedStartY - CGFloat(target) * pageHeight + (end - step.rect.minY) > pageHeight + 0.001 {
+            target += 1
+            flowShift += CGFloat(target) * pageHeight - shiftedStartY
+            shiftedStartY = step.rect.minY + flowShift
+            overflowLineHeight = step.firstLineHeight
+        }
+        let flushed = advanceToPage(target, overflowLineHeight: overflowLineHeight)
         let adjustedStartY = discardMarginAdjoiningBreak(shiftedStartY, target: target)
         let decoration = ActiveDecoration(
             id: nextDecorationID,
@@ -2432,6 +2449,23 @@ struct PageWalker {
         case .image(let image): return .image(image.offsetBy(dy: dy))
         case .group(let children): return .group(children.map { offset($0, dy: dy) })
         }
+    }
+
+    /// Where the first line of the box at `index` ends, and its height, when the box keeps
+    /// its block-start border and padding with that line: no break falls between a box's
+    /// content edge and its first line (CSS Fragmentation §4.1), so a box whose first line
+    /// does not fit under its top goes to the next page whole, as WebKit gives the box the
+    /// line's pagination strut (`RenderBlockFlow::adjustLinePositionForPagination`). A
+    /// table cell, a box out of the flow or in one, an inline-block's content and a box
+    /// beside others keep their own breaking.
+    @inline(never)
+    private func firstLineKeep(at index: Int) -> (end: CGFloat, height: CGFloat)? {
+        guard !isContinuous, sideBySide == nil, besideFloat == nil else { return nil }
+        let frame = stack[index]
+        guard let line = frame.box.lines.first, frame.sharedLineSerial == nil, !frame.isRoot,
+              !stack[...index].contains(where: { $0.box.isOutOfFlow || $0.box.style.display == .tableCell })
+        else { return nil }
+        return (frame.contentOrigin.y + line.top + line.height, line.height)
     }
 
     private static func makeFrame(_ box: BlockBox, contentOrigin: CGPoint, parentRotation: PaintTransform? = nil) -> BoxFrame {
