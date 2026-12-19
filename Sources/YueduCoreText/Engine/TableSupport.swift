@@ -161,11 +161,11 @@ enum TableSupport {
     /// it is never a table part, and CSS's anonymous table boxes leave it where it is.
     static func isPicture(_ node: ComputedStyleNode) -> Bool { pictureTags.contains(node.tag) }
 
-    /// Whether the box tree lays out what `node` holds as flow: anything but a picture, and the
-    /// pictures that fall back to their content when they show nothing (an `object` whose
-    /// picture is missing, a `video` with nothing to play). An `svg` or a `math` draws its own.
+    /// Whether the box tree lays out what `node` holds as flow: anything but a picture, and an
+    /// `object`, which falls back to its content when its picture is missing. An `svg` or a
+    /// `math` draws its own; a `video` shows none of its children.
     private static func laysOutChildrenAsFlow(_ node: ComputedStyleNode) -> Bool {
-        !isPicture(node) || node.tag == "object" || node.tag == "video"
+        !isPicture(node) || node.tag == "object"
     }
 
     /// Whether the box tree lays `node` out as a table: a `display: table` box, or an

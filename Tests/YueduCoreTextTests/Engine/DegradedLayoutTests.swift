@@ -41,8 +41,6 @@ struct DegradedLayoutTests {
         Case(name: "vertical-lr", body: "<div style='writing-mode:vertical-lr'>左から</div>", css: vertical, mode: .verticalRTL),
         Case(name: "vector SVG in vertical text", body: "<p>前</p><svg width='100' height='40'><text x='0' y='20'>向量</text></svg><p>後</p>",
              css: vertical, mode: .verticalRTL),
-        Case(name: "a video with nothing to play in vertical text", body: "<p>前</p><video><p>再生不可</p></video><p>後</p>",
-             css: vertical, mode: .verticalRTL),
         Case(name: "a video in a ruby in vertical text", body: "<p><ruby>映<video src='a.mp4'></video><rt>えい</rt></ruby>後</p>",
              css: vertical, mode: .verticalRTL),
         Case(name: "a ruby that combines upright", body: "<p><ruby style='text-combine-upright:all'>12<rt>じゅうに</rt></ruby>月</p>",
@@ -231,26 +229,22 @@ struct DegradedLayoutTests {
 
     /// A table in an `object`'s fallback content is flow like any other: past the nesting limit,
     /// it is laid out as blocks, so it stands within the stack (`NestingStackTests`).
-    @Test func aTableInAPicturesFallbackIsLaidOutAsBlocksPastTheLimit() throws {
+    @Test func aTableInAnObjectsFallbackIsLaidOutAsBlocksPastTheLimit() throws {
         let tables = String(repeating: "<div style='display:table'>", count: 5) + "<p>x</p>"
             + String(repeating: "</div>", count: 5)
-        for wrapper in ["object data='missing.svg' style='display:block'", "video"] {
-            let tag = String(wrapper.prefix { $0 != " " })
-            var metrics = LayoutMetrics()
-            let result = try CurrentCSSFrontend().buildStyleTree(
-                html: "<html><body><\(wrapper)>\(tables)</\(tag)></body></html>", cssTexts: [],
-                config: BrowserLayoutConfig(), metrics: &metrics)
-            func depth(_ node: ComputedStyleNode) -> Int {
-                let own = node.style.display == .table ? 1 : 0
-                return own + node.children.reduce(0) { deepest, child in
-                    guard case .element(let element) = child else { return deepest }
-                    return max(deepest, depth(element))
-                }
+        var metrics = LayoutMetrics()
+        let result = try CurrentCSSFrontend().buildStyleTree(
+            html: "<html><body><object data='missing.svg' style='display:block'>\(tables)</object></body></html>",
+            cssTexts: [], config: BrowserLayoutConfig(), metrics: &metrics)
+        func depth(_ node: ComputedStyleNode) -> Int {
+            let own = node.style.display == .table ? 1 : 0
+            return own + node.children.reduce(0) { deepest, child in
+                guard case .element(let element) = child else { return deepest }
+                return max(deepest, depth(element))
             }
-            #expect(depth(result.rootNode) == 5, "\(tag)")
-            #expect(depth(TableSupport.flatteningTablesPastLimits(result.rootNode)) == TableSupport.maximumTableNesting,
-                    "\(tag)")
         }
+        #expect(depth(result.rootNode) == 5)
+        #expect(depth(TableSupport.flatteningTablesPastLimits(result.rootNode)) == TableSupport.maximumTableNesting)
     }
 
     /// A picture given a table role is content in an inline-table as in any table: the

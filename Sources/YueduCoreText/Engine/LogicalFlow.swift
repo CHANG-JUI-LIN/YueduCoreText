@@ -250,18 +250,14 @@ enum VerticalTextSupport {
         let image = node.tag == "img"
             || node.semanticElement.map { BoxTreeBuilder.svgWrappedImageSource($0) != nil || $0.svgRenderability == .empty } == true
         let displayed = !node.style.isHidden && node.style.display != .none
-        // A video the media pass does not make a picture (nothing to play, or a host that
-        // plays no video) would lay out its children, where WebKit shows none: still turned
-        // away here. After the pass any video left is one of those.
-        let unplayedVideo = node.tag == "video" && displayed && (mediaPrepared || node.semanticElement.map {
-            EmbeddedContent.videoSource($0, sources: EmbeddedContent.sources(of: node)) == nil } != false)
-        // Before the pass, an embedding element that will be a picture is one already.
+        // Before the pass, an embedding element that will be a picture is one already: a
+        // video with nothing to play is an empty box (`prepareMedia`).
         let embedded = !mediaPrepared && displayed && (["video", "audio", "iframe", "embed", "canvas"].contains(node.tag)
             || (node.tag == "object" && EmbeddedContent.objectIsPicture(node)))
         // A gaiji in a ruby's base or reading is set upright on that line as any inline
         // picture is (`HorizontalRubySupport.isBasePicture`).
         let rubyPicture = inRuby && HorizontalRubySupport.isBasePicture(node)
-        if (node.tag == "svg" && !image) || unplayedVideo || ((image || embedded) && inRuby && !rubyPicture) {
+        if (node.tag == "svg" && !image) || ((image || embedded) && inRuby && !rubyPicture) {
             return false
         }
         let ruby = inRuby || ["ruby", "rb", "rt", "rtc", "rp"].contains(node.tag)

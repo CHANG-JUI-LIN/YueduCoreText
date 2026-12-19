@@ -104,10 +104,9 @@ enum EmbeddedContent {
             if let element = node.semanticElement {
                 switch node.tag {
                 case "video":
-                    if videoSource(element, sources: sources(of: node)) != nil {
-                        kinds.insert(.video)
-                        return
-                    }
+                    // Its children are never laid out (`prepareMedia`).
+                    if videoSource(element, sources: sources(of: node)) != nil { kinds.insert(.video) }
+                    return
                 case "audio":
                     if audioSource(element, sources: sources(of: node)) != nil { kinds.insert(.audio) }
                     return

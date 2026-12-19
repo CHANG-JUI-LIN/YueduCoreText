@@ -178,6 +178,10 @@ enum BrowserLayoutSemanticContent {
                         return card(node, element, media: media, image: MediaPlaceholderRenderer.videoImage(
                             maxWidth: renderWidth, intrinsicSize: size(element)))
                     }
+                    // WebKit lays out none of a video's children: one with nothing to play (no
+                    // source, or a host that plays no video) is an empty box of its `width` and
+                    // `height`, as a canvas is. Measured, WKWebView iOS 27.2 (GAPS S045).
+                    return still(node, element, image: MediaPlaceholderRenderer.emptyImage(size: box(element)))
                 case "audio":
                     // html.css shows an audio only with controls (`ComputedStyleTreeBuilder`
                     // hides the rest): a control bar, never its children.

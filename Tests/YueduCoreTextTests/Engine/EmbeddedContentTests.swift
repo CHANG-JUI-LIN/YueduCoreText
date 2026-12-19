@@ -296,18 +296,32 @@ struct EmbeddedContentTests {
         var vertical = Self.config([.video])
         vertical.writingMode = .verticalRTL
         let silent = try BrowserChapterDocument(input: .currentCompatibility(html: Self.html("<p>甲<video>代替</video>乙</p>"), cssTexts: []))
-        #expect(silent.evaluate(configuration: vertical, writingMode: .verticalRTL).capabilities.unsupportedFeatures == [.verticalWritingMode])
+        #expect(silent.evaluate(configuration: vertical, writingMode: .verticalRTL).capabilities.supported)
         let playing = try BrowserChapterDocument(input: .currentCompatibility(
             html: Self.html("<p>甲<video src=\"clip.mp4\"></video>乙</p>"), cssTexts: []))
         #expect(playing.evaluate(configuration: vertical, writingMode: .verticalRTL).capabilities.supported)
-        // Laid out directly by a host that plays no video, the video is not made a picture:
-        // its content is laid out, as admission reports (`.verticalWritingMode` above).
-        var noVideo = Self.config([])
-        noVideo.writingMode = .verticalRTL
-        let direct = BrowserLayoutDocument(html: Self.html("<p>甲<video src=\"clip.mp4\">代替</video>乙</p>"),
-                                           cssTexts: [], config: noVideo)
-        _ = try await direct.renderPages(containerSize: CGSize(width: 366, height: 700))
-        #expect(direct.lastSourceText == "甲代替乙")
+    }
+
+    /// WebKit lays out none of a video's children. One with nothing to play (no source, or a
+    /// host that plays no video) is an empty box of its `width` and `height`, 300 by 150 by
+    /// default, in either writing mode, and it holds one character of the source as a picture does.
+    @Test(arguments: [ReaderWritingMode.horizontal, .verticalRTL])
+    func aVideoWithNothingToPlayIsAnEmptyBox(mode: ReaderWritingMode) async throws {
+        let cases: [(String, Set<EPUBMediaKind>, CGSize)] = [
+            ("<video><p>代替</p></video>", [.video], CGSize(width: 300, height: 150)),
+            ("<video src=\"clip.mp4\" width=\"200\" height=\"100\">代替</video>", [], CGSize(width: 200, height: 100)),
+        ]
+        for (video, kinds, size) in cases {
+            var config = Self.config(kinds)
+            config.writingMode = mode
+            let doc = BrowserLayoutDocument(html: Self.html("<p>甲</p>\(video)<p>乙</p>"), cssTexts: [], config: config)
+            let pages = try await doc.renderPages(containerSize: CGSize(width: 366, height: 700))
+            #expect(doc.lastSourceText == "甲\u{FFFC}乙", "\(video) \(mode)")
+            let pictures = BrowserLayoutTestSupport.allImageFragments(pages).filter { !$0.isBackgroundPaint }
+            #expect(pictures.map(\.rect.rawValue.size) == [size], "\(video) \(mode)")
+            let pipeline = try doc.makeLayout(containerSize: CGSize(width: 366, height: 700))
+            #expect(pipeline.mediaAttachments.isEmpty, "\(video) \(mode)")
+        }
     }
 
     /// WebKit shows a frame's `srcdoc` whatever its `src`: it is not laid out here, so the
