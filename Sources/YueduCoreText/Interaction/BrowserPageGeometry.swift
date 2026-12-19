@@ -79,13 +79,15 @@ public enum BrowserPageGeometry {
 
     /// For each page, where in the added content it starts when it shows nothing of the source —
     /// a page of nothing but pictures (`BrowserAddedContent`) or text (`BrowserTextSupplement`)
-    /// the client added — and nil for every other page. A page that goes on from added text into
+    /// the client added, its own or beside other added content — and nil for every other page. A page that goes on from added text into
     /// the source after it is found by that source, as before: added text stands where its unit
     /// ends, and a replaced unit keeps its first character, so the page the text starts on holds
     /// the unit's place and the page it ends on the next unit's.
     ///
     /// The place is counted through the added content at its place in the source, in document
-    /// order from 0: a picture counts 1, text its UTF-16 length, as drawn. That names the same
+    /// order from 0: a picture counts 1, text its UTF-16 length, as drawn. A page with added
+    /// content at more than one place (two table cells' translations side by side) counts
+    /// through the first, where its range starts. That names the same
     /// place however the chapter is paginated, which is what lets such a page be a reading
     /// position: a page turn, a restore and the reader's progress resolve `(page range's
     /// location, this index)` back to the page through
@@ -97,19 +99,22 @@ public enum BrowserPageGeometry {
         let ranges = buildPageRanges(pages, sourceText: sourceText)
         return zip(pages, ranges).map { page, range in
             var added: [(location: Int, extent: Int)] = []
+            var showsSource = false
             func walk(_ fragments: [Fragment]) {
                 for fragment in fragments {
                     switch fragment {
                     case .image(let image) where image.isAddedContent: added.append((image.sourceRange.location, 1))
+                    case .image(let image) where !image.isBackgroundPaint && image.sourceRange.length > 0: showsSource = true
                     case .text(let text) where text.isAddedContent:
                         added.append((text.sourceRange.location, (text.renderedTextOverride ?? "").utf16.count))
+                    case .text(let text) where text.sourceRange.length > 0: showsSource = true
                     case .group(let children): walk(children)
                     default: break
                     }
                 }
             }
             walk(page.fragments)
-            let start = range.length == 0 && added.contains(where: { $0.location == range.location })
+            let start = !showsSource && added.contains(where: { $0.location == range.location })
                 ? seen[range.location, default: 0] : nil
             for item in added { seen[item.location, default: 0] += item.extent }
             return start

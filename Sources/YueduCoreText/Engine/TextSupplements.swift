@@ -19,7 +19,6 @@ enum TextSupplements {
         let decoration: BrowserHostDecoration?
     }
 
-    /// The units of the tree under `root`, in document order.
     /// The units of `root`'s boxes, in document order, and the runs of each box `collect` cut at
     /// its line feeds as they were built, for `apply` to put back where it lays out nothing.
     static func collect(_ root: BlockBox) -> (units: [Unit], cut: [(box: BlockBox, runs: [InlineRun])]) {
@@ -28,7 +27,12 @@ enum TextSupplements {
         var letter: Unit?
         walk(root, tag: "", into: &units, letter: &letter, cut: &cut)
         if let letter { units.append(letter) }
-        return (units, cut)
+        // The walk takes a box's text before its children: a float written before the text
+        // beside it is a child of the text's box, and comes after it.
+        let ordered = units.enumerated().sorted {
+            ($0.element.range.location, $0.offset) < ($1.element.range.location, $1.offset)
+        }.map(\.element)
+        return (ordered, cut)
     }
 
     static func publicUnits(_ units: [Unit], sourceText: String) -> [BrowserTextUnit] {
@@ -190,14 +194,15 @@ enum TextSupplements {
             answered[answer.unit] = answer
         }
         guard !answered.isEmpty else { return shrinking }
-        // By the box the unit ends in: a box's additions are laid out together.
+        // By the box the unit ends in: a box's additions are laid out together. Each unit's look
+        // is taken before any is replaced, which changes its box's runs under the others' ranges.
         var cuts: [ObjectIdentifier: (box: BlockBox, cuts: [Cut])] = [:]
         var order: [ObjectIdentifier] = []
         for (index, unit) in units.enumerated() {
             guard let answer = answered[index], let last = unit.parts.last else { continue }
             let key = ObjectIdentifier(last.box)
             if cuts[key] == nil { order.append(key); cuts[key] = (last.box, []) }
-            cuts[key]?.cuts.append(Cut(runs: last.runs, unit: unit, supplement: answer))
+            cuts[key]?.cuts.append(Cut(runs: last.runs, unit: unit, supplement: answer, look: look(of: unit)))
         }
         laidOut = Set(order)
         var result = shrinking
@@ -205,7 +210,7 @@ enum TextSupplements {
             guard let entry = cuts[key] else { continue }
             let ends = replace(in: entry.box, cuts: entry.cuts, config: config)
             let after = zip(entry.cuts, ends).filter { $0.0.supplement.placement == .after }
-                .map { AfterCut(end: $0.1, unit: $0.0.unit, supplement: $0.0.supplement) }
+                .map { AfterCut(end: $0.1, unit: $0.0.unit, supplement: $0.0.supplement, look: $0.0.look) }
             guard !after.isEmpty else { continue }
             if let paragraph = splitParagraph(of: entry.box) {
                 let block = addAfterPiece(entry.box, in: paragraph, cuts: after, config: config)
@@ -222,6 +227,7 @@ enum TextSupplements {
         let runs: Range<Int>
         let unit: Unit
         let supplement: BrowserTextSupplement
+        let look: Look
     }
 
     private struct AfterCut {
@@ -229,6 +235,7 @@ enum TextSupplements {
         let end: Int
         let unit: Unit
         let supplement: BrowserTextSupplement
+        let look: Look
     }
 
     /// The split paragraph `box` is a piece of.
@@ -251,7 +258,7 @@ enum TextSupplements {
         for index in cuts.indices.sorted(by: { cuts[$0].runs.lowerBound > cuts[$1].runs.lowerBound })
         where cuts[index].supplement.placement == .replace {
             let cut = cuts[index]
-            let look = look(of: cut.unit)
+            let look = cut.look
             let range = cut.unit.range
             var runs = box.inlineRuns
             let replaced = cut.runs.filter { at in
@@ -319,8 +326,8 @@ enum TextSupplements {
         for cut in ordered {
             let isFirst = start == 0
             children.append(segment(Array(runs[start..<cut.end]), of: box, ownsFirstLine: isFirst && box.ownsFirstFormattedLine))
-            children.append(added(cut.supplement, unit: cut.unit, under: box, ownsFirstLine: isFirst && box.ownsFirstFormattedLine,
-                                  config: config))
+            children.append(added(cut.supplement, unit: cut.unit, look: cut.look, under: box,
+                                  ownsFirstLine: isFirst && box.ownsFirstFormattedLine, config: config))
             start = cut.end
         }
         if start < runs.count {
@@ -354,7 +361,7 @@ enum TextSupplements {
         guard let first = ordered.first, let last = ordered.last else { return nil }
         var supplement = first.supplement
         supplement.text = ordered.map(\.supplement.text).joined(separator: "\n")
-        let block = added(supplement, unit: first.unit, under: paragraph, ownsFirstLine: true,
+        let block = added(supplement, unit: first.unit, look: first.look, under: paragraph, ownsFirstLine: true,
                           anchor: NSMaxRange(last.unit.range), config: config, style: piece.style)
         paragraph.children.insert(block, at: index + 1)
         return block
@@ -373,7 +380,7 @@ enum TextSupplements {
     /// The block the client's text is laid out in, standing where the unit ends (`anchor`, by
     /// default) with no character of its own.
     @inline(never)
-    private static func added(_ supplement: BrowserTextSupplement, unit: Unit, under box: BlockBox, ownsFirstLine: Bool,
+    private static func added(_ supplement: BrowserTextSupplement, unit: Unit, look: Look, under box: BlockBox, ownsFirstLine: Bool,
                               anchor: Int? = nil, config: BrowserLayoutConfig,
                               style blockStyle: ComputedStyle? = nil) -> BlockBox {
         var style = blockStyle ?? BoxTreeBuilder.anonymousBlockStyle(inheriting: box.style)
@@ -381,7 +388,6 @@ enum TextSupplements {
         ComputedStylePropertyApplier.applyClientDeclarations(supplement.boxDeclarations, to: &style, parent: box.style,
                                                              config: config)
         let anchor = anchor ?? NSMaxRange(unit.range)
-        let look = look(of: unit)
         // The text inside the inline boxes the unit's text is in, edges and all.
         var runs = look.startEdges.map { edge(of: $0, at: anchor) }
         runs.append(text(supplement, look: look, anchor: anchor, box: box, config: config))

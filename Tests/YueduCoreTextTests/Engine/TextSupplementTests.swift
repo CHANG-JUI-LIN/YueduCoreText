@@ -141,6 +141,25 @@ struct TextSupplementTests {
                 "\(lines) \(added)")
     }
 
+    @Test("a box with one line replaced and text added after another keeps each in its look")
+    func replacedAndAddedLinesInOneBox() async throws {
+        let body = "<p>甲<b>乙</b>丙<br/>丁<b>戊</b></p><p>後。</p>"
+        let plain = try await layout(body, supply: { _ in [] })
+        let laid = try await layout(body) { _ in
+            [BrowserTextSupplement(unit: 0, text: "First line.", placement: .replace),
+             BrowserTextSupplement(unit: 1, text: "Second line.", placement: .after)]
+        }
+        #expect(laid.sourceText == plain.sourceText)
+        #expect(laid.first("甲") == nil && laid.first("丁") != nil)
+        let added = laid.added
+        try #require(added.count == 2, "\(added.map(\.renderedTextOverride))")
+        #expect(added.map(\.renderedTextOverride) == ["First line.", "Second line."])
+        let line = try #require(laid.first("丁")?.rect)
+        let after = try #require(laid.first("後")?.rect)
+        #expect(added[0].rect.maxY <= line.minY + 0.5 && abs(added[1].rect.minY - line.maxY) < 1
+                && after.minY >= added[1].rect.maxY - 0.5, "\(added.map(\.rect)) \(line) \(after)")
+    }
+
     @Test("without additions the pages are as they were")
     func noAdditionsNoChange() async throws {
         let body = "<p>第一段。</p><p>一行<br/>二行</p><ul><li>項目</li></ul><pre>甲\n乙</pre>"
@@ -332,6 +351,33 @@ struct TextSupplementTests {
         let firstStarts = inside.filter { ranges[$0].location == firstAnchor }.compactMap { starts[$0] }
         #expect(!firstStarts.isEmpty && firstStarts == firstStarts.sorted() && Set(firstStarts).count == firstStarts.count)
         #expect(inside.contains { ranges[$0].location == lastAnchor }, "\(lastAnchor) \(ranges)")
+    }
+
+    @Test("pages of added text beside added text are each a place of their own")
+    func sideBySideAddedPagesArePlaces() async throws {
+        let long = Array(repeating: "A long translation line.", count: 40).joined(separator: " ")
+        let laid = try await layout("<table><tr><td>左格。</td><td>右格。</td></tr></table><p>後。</p>",
+                                    css: "td { width: 50%; vertical-align: top; } p, td { line-height: 20px; }",
+                                    height: 200) { _ in
+            [BrowserTextSupplement(unit: 0, text: long, placement: .after),
+             BrowserTextSupplement(unit: 1, text: long, placement: .after)]
+        }
+        let ranges = BrowserPageGeometry.buildPageRanges(laid.pages, sourceText: laid.sourceText)
+        let starts = BrowserPageGeometry.buildPageAddedStarts(laid.pages, sourceText: laid.sourceText)
+        let places = ranges.indices.map { "\(ranges[$0].location):\(starts[$0].map(String.init) ?? "-")" }
+        #expect(ranges.count >= 4 && starts.compactMap { $0 }.count >= 2, "\(places)")
+        #expect(Set(places).count == places.count, "\(places)")
+        for page in ranges.indices {
+            let found = BrowserPageGeometry.pageIndex(forCharOffset: ranges[page].location, addedIndex: starts[page],
+                                                      ranges: ranges, addedStarts: starts, sourceText: laid.sourceText)
+            #expect(found == page, "page \(page): \(places)")
+        }
+    }
+
+    @Test("units come in document order, a float's before the text beside it")
+    func unitsInDocumentOrderBesideAFloat() async throws {
+        let laid = try await layout("<div><span style=\"float: left\">甲</span>乙</div><p>丙</p>", supply: { _ in [] })
+        #expect(laid.units.map(\.text) == ["甲", "乙", "丙"], "\(laid.units.map(\.text))")
     }
 
     @Test("a page that goes on from added text is a place of its own, in place of the text too")
