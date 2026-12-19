@@ -47,10 +47,10 @@ public struct BrowserTextSupplement: Equatable, Sendable {
         /// In a block of its own under the unit's text.
         case after
         /// In place of the unit's text, which keeps its characters in the source text and is
-        /// not laid out; a picture among them, or a floated first letter, goes with it. The
-        /// unit's first character stays, with no width (its next when the first is outside the
-        /// BMP), so a place in the unit (a bookmark, a search hit, the scroll position) is on the
-        /// page and the line the text starts on.
+        /// not drawn; a picture among them, or a floated first letter, goes with it. Its
+        /// characters stay before the text, each with no width, so any place in the unit (a
+        /// bookmark, a search hit, the scroll position) is on the page and the line the text
+        /// starts on.
         case replace
     }
 

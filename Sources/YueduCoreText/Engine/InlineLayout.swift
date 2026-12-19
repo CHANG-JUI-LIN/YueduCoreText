@@ -39,8 +39,9 @@ struct InlineRun {
     /// An inside list marker: the group it opens still starts where its source does, so
     /// white space that would lead the group is dropped.
     var isListMarker: Bool { generated == .listMarker }
-    /// The run's first character stays in the source text, which reading positions count,
-    /// and takes no width on its line (`ZeroWidthLead`). One byte, as `generated` is.
+    /// The run's first character (all of it, when `hidden`) stays in the source text, which
+    /// reading positions count, and takes no width on its line (`ZeroWidthLead`). One byte, as
+    /// `generated` is.
     var zeroWidthLead: ZeroWidthLead = .none
     var leadIsZeroWidth: Bool { zeroWidthLead != .none }
 

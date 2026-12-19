@@ -79,10 +79,11 @@ public enum BrowserPageGeometry {
 
     /// For each page, where in the added content it starts when it shows nothing of the source —
     /// a page of nothing but pictures (`BrowserAddedContent`) or text (`BrowserTextSupplement`)
-    /// the client added, its own or beside other added content — and nil for every other page. A page that goes on from added text into
-    /// the source after it is found by that source, as before: added text stands where its unit
-    /// ends, and a replaced unit keeps its first character, so the page the text starts on holds
-    /// the unit's place and the page it ends on the next unit's.
+    /// the client added, its own or beside other added content — and nil for every other page. A
+    /// page that goes on from added text into the source after it is found by that source, as
+    /// before: added text stands where its unit ends, and a replaced unit keeps its characters
+    /// before its text, so the page the text starts on holds the unit's place and the page it
+    /// ends on the next unit's.
     ///
     /// The place is counted through the added content at its place in the source, in document
     /// order from 0: a picture counts 1, text its UTF-16 length, as drawn. A page with added
