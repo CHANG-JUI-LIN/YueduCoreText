@@ -203,17 +203,18 @@ struct TextSupplementTests {
         #expect(laid.sourceText == plain.sourceText)
         #expect(laid.paragraphRanges == plain.paragraphRanges)
         #expect(laid.first("第一段") == nil)
-        // Of the unit only its first character is left, with no width.
+        // Every character of the unit stays, with no width.
         let unit = plain.units[0].sourceRange
         let kept = laid.texts.filter { $0.sourceRange.length > 0 && $0.sourceRange.location < NSMaxRange(unit) }
-        #expect(kept.map(\.sourceRange) == [NSRange(location: unit.location, length: 1)], "\(kept.map(\.sourceRange))")
+        let covered = Set(kept.flatMap { $0.sourceRange.location..<NSMaxRange($0.sourceRange) })
+        #expect(covered == Set(unit.location..<NSMaxRange(unit)), "\(kept.map(\.sourceRange))")
         #expect(kept.allSatisfy { $0.rect.width < 0.5 }, "\(kept.map(\.rect))")
         let added = try #require(laid.added.first)
         #expect(added.renderedTextOverride == "The first.")
         #expect(added.sourceRange == NSRange(location: NSMaxRange(unit), length: 0))
         let second = try #require(laid.first("第二段"))
         #expect(second.rect.minY >= added.rect.maxY - 0.5)
-        // The kept character is where a scroll position reads the text from: a drawn item
+        // The kept characters are where a scroll position reads the text from: drawn items
         // mapped one to one to the source, on the translation's first line.
         let items = DisplayListBuilder.build(for: laid.pages[0], sourceText: laid.sourceText).items
         let texts = items.compactMap { item -> DisplayTextItem? in
@@ -221,22 +222,76 @@ struct TextSupplementTests {
             return nil
         }
         let place = try #require(texts.first { $0.sourceRange.length > 0 }, "no item with source")
-        #expect(place.sourceRange == NSRange(location: unit.location, length: 1))
+        #expect(place.sourceRange.location == unit.location)
         if case .linear = place.sourceMapping {} else { Issue.record("mapped \(place.sourceMapping)") }
         let firstAdded = try #require(texts.first { $0.sourceRange == added.sourceRange })
         #expect(abs(place.baselineY - firstAdded.baselineY) < 0.5, "\(place.baselineY) vs \(firstAdded.baselineY)")
     }
 
-    @Test("a replaced unit that starts outside the BMP keeps its next character")
+    @Test("a place anywhere in a replaced unit scrolls to its text's first line, in either scroll document")
+    func placeInReplacedUnitScrollsToItsText() async throws {
+        let long = Array(repeating: "The first paragraph, translated.", count: 4).joined(separator: " ")
+        var config = BrowserLayoutConfig(
+            renderWidth: 300, renderHeight: 600, rootFontSize: 17,
+            fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.textSupplements = { _ in [BrowserTextSupplement(unit: 0, text: long, placement: .replace)] }
+        let doc = HTMLLayoutDocument(
+            input: .currentCompatibility(html: "<html><body><p>甲乙丙丁戊己庚辛。</p><p>第二段。</p></body></html>",
+                                         cssTexts: ["body { margin: 0; } p { margin: 0; }"]),
+            configuration: config)
+        // The vertical reader's whole document and the horizontal reader's viewport.
+        let whole = try doc.prepareContinuous().makeDocument()
+        let session = try doc.makeViewportSession()
+        let viewport = try session.layout(in: CGRect(x: 0, y: 0, width: 300, height: 100_000))
+        let source = whole.sourceText as NSString
+        let unit = NSRange(location: source.range(of: "甲").location, length: source.range(of: "辛。").location + 2)
+        let lookups: [(String, BrowserScrollDocument, (Int) -> CGFloat, (CGFloat) -> Int)] = [
+            ("whole", whole, { whole.documentY(forCharOffset: $0) }, { whole.charOffset(atDocumentY: $0) }),
+            ("viewport", viewport, { session.documentY(for: $0) }, { session.sourceOffset(at: $0) }),
+        ]
+        for (name, document, documentY, sourceOffset) in lookups {
+            let added = document.displayList.items.compactMap { item -> DisplayTextItem? in
+                if case .text(let text) = item, text.renderedTextOverride != nil, text.sourceRange.length == 0 { return text }
+                return nil
+            }
+            let first = try #require(added.first?.rect.rawValue, "\(name): no added text")
+            let last = try #require(added.last?.rect.rawValue)
+            #expect(last.minY > first.maxY - 0.5, "\(name): the translation takes one line")
+            for offset in [unit.location, unit.location + 2, NSMaxRange(unit) - 1] {
+                #expect(abs(documentY(offset) - first.minY) < 1, "\(name) offset \(offset): \(documentY(offset)) vs \(first)")
+                #expect(document.documentPoint(forCharOffset: offset) != nil, "\(name) offset \(offset)")
+            }
+            // A place read from any line of the text scrolls back into the text.
+            for line in added.map(\.rect.rawValue) {
+                let back = documentY(sourceOffset(line.midY))
+                #expect(back >= first.minY - 0.5 && back <= last.maxY, "\(name) line \(line): back to \(back)")
+            }
+        }
+    }
+
+    @Test("a replaced unit that starts outside the BMP keeps every character, its first too")
     func replacedUnitStartingOutsideTheBMP() async throws {
         let body = "<p>😀第一段。</p><p>第二段。</p>"
         let plain = try await layout(body, supply: { _ in [] })
         let unit = try #require(plain.units.first).sourceRange
         let laid = try await layout(body) { _ in [BrowserTextSupplement(unit: 0, text: "The first.", placement: .replace)] }
         let kept = laid.texts.filter { $0.sourceRange.length > 0 && $0.sourceRange.location < NSMaxRange(unit) }
-        #expect(kept.map(\.sourceRange) == [NSRange(location: unit.location + 2, length: 1)], "\(kept.map(\.sourceRange))")
+        let covered = Set(kept.flatMap { $0.sourceRange.location..<NSMaxRange($0.sourceRange) })
+        #expect(covered == Set(unit.location..<NSMaxRange(unit)), "\(kept.map(\.sourceRange))")
         #expect(kept.allSatisfy { $0.rect.width < 0.5 })
         #expect(laid.first("第一段") == nil)
+        let added = try #require(laid.added.first)
+        #expect(abs(added.rect.minX) < 0.5, "\(added.rect)")
+    }
+
+    @Test("a replaced unit's characters take no room, with the reader's letter spacing and bold")
+    func replacedUnitTakesNoRoomWithSpacing() async throws {
+        let body = "<p>第一段的文字，相當長的一段。</p>"
+        let laid = try await layout(body, css: "p { letter-spacing: 0.3em; font-weight: bold; }") { _ in
+            [BrowserTextSupplement(unit: 0, text: "The first.", placement: .replace)]
+        }
+        let added = try #require(laid.added.first)
+        #expect(abs(added.rect.minX) < 0.5, "\(added.rect)")
     }
 
     @Test("lines of a pre that takes added text keep their look")
@@ -281,7 +336,9 @@ struct TextSupplementTests {
         #expect(kept.rect == letter.rect)
         let replaced = try await layout(body, css: css) { _ in [BrowserTextSupplement(unit: 0, text: "從前。", placement: .replace)] }
         #expect(!replaced.texts.contains { $0.sourceRange.length > 0 && $0.rect.width > 0.5 })
-        #expect(replaced.texts.filter { $0.sourceRange.length > 0 }.map(\.sourceRange) == [letter.sourceRange])
+        let covered = Set(replaced.texts.filter { $0.sourceRange.length > 0 }
+            .flatMap { $0.sourceRange.location..<NSMaxRange($0.sourceRange) })
+        #expect(covered == Set(0..<(replaced.sourceText as NSString).length), "\(covered.sorted())")
         #expect(replaced.added.first?.rect.minX ?? 99 < 1)
     }
 

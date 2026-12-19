@@ -50,8 +50,10 @@ struct InlineRun {
         /// collapses (CSS Text 3 §4.1.1). Measured, WKWebView iOS 27.2: `甲乙 <span> 丙丁</span>`
         /// keeps one space between them.
         case collapsedSpace
-        /// A character the client hid (`BrowserParagraphSegmentation.hiddenRanges`), alone in
-        /// its run: shaped and measured as a box of no size, drawn as nothing.
+        /// Characters the client hid, alone in their run: a quotation mark a bubble hides
+        /// (`BrowserParagraphSegmentation.hiddenRanges`), the text a unit's replacement stands
+        /// in for (`BrowserTextSupplement.Placement.replace`). Each is shaped and measured as a
+        /// box of no size and drawn as nothing.
         case hidden
     }
 
@@ -251,7 +253,7 @@ enum InlineLayout {
             } else {
                 attributed.append(plainText(of: run, attributes: textAttributes(
                     for: run.style, resolver: fontResolver, font: resolveFont(run.style))))
-                let lead = NSRange(location: runAttributedStart[index], length: 1)
+                let whole = NSRange(location: runAttributedStart[index], length: attributed.length - runAttributedStart[index])
                 switch run.zeroWidthLead {
                 case .none, .collapsedSpace:
                     break
@@ -264,9 +266,9 @@ enum InlineLayout {
                     delegateBoxes.append(box)
                     var callbacks = AtomicInlineBox.callbacks
                     let delegate = CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(box).toOpaque())
-                    attributed.replaceCharacters(in: lead, with: "\u{FFFC}")
+                    attributed.replaceCharacters(in: whole, with: String(repeating: "\u{FFFC}", count: whole.length))
                     attributed.addAttributes([kCTRunDelegateAttributeName as NSAttributedString.Key: delegate as Any,
-                                              Self.hiddenCharacter: true], range: lead)
+                                              Self.hiddenCharacter: true], range: whole)
                 }
             }
             // Only genuine text runs shift with the text baseline; replaced

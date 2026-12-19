@@ -98,7 +98,7 @@ enum BoxTreeBuilder {
         let (units, cut) = TextSupplements.collect(box)
         let offered = TextSupplements.publicUnits(units, sourceText: sourceText)
         let shrinking = TextSupplements.apply(units, offered: offered, cut: cut, shrinking: shrinkingPieces,
-                                              config: config)
+                                              sourceText: sourceText, config: config)
         ParagraphSegmentation.measure(shrinking, config: config)
         return offered
     }

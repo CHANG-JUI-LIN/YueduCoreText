@@ -175,7 +175,7 @@ enum TextSupplements {
     /// `shrinking` are the pieces of split paragraphs that shrink to fit; returned are those
     /// and the blocks added beside them, for `ParagraphSegmentation.measure`.
     static func apply(_ units: [Unit], offered: [BrowserTextUnit], cut: [(box: BlockBox, runs: [InlineRun])],
-                      shrinking: [BlockBox], config: BrowserLayoutConfig) -> [BlockBox] {
+                      shrinking: [BlockBox], sourceText: String, config: BrowserLayoutConfig) -> [BlockBox] {
         var laidOut = Set<ObjectIdentifier>()
         // A box `collect` cut at its line feeds and nothing is laid out in lays out as built.
         defer {
@@ -208,7 +208,7 @@ enum TextSupplements {
         var result = shrinking
         for key in order {
             guard let entry = cuts[key] else { continue }
-            let ends = replace(in: entry.box, cuts: entry.cuts, config: config)
+            let ends = replace(in: entry.box, cuts: entry.cuts, sourceText: sourceText as NSString, config: config)
             let after = zip(entry.cuts, ends).filter { $0.0.supplement.placement == .after }
                 .map { AfterCut(end: $0.1, unit: $0.0.unit, supplement: $0.0.supplement, look: $0.0.look) }
             guard !after.isEmpty else { continue }
@@ -245,15 +245,15 @@ enum TextSupplements {
         return paragraph
     }
 
-    /// Lays out the text of each `.replace` cut in place of its unit's text, which keeps its
-    /// characters in the source with nothing drawn. The text stands where the unit ends, as text
-    /// added after it does; the unit's first character stays, with no width, so the page the
-    /// text starts on holds the unit's place in the source: a bookmark, a search hit or an
-    /// anchor in the unit goes to the page its text starts on, and a page that starts partway
+    /// Lays out the text of each `.replace` cut in place of its unit's text. The text stands
+    /// where the unit ends, as text added after it does. The unit's characters stay before it,
+    /// each a box of no size drawn as nothing (`InlineRun.ZeroWidthLead.hidden`), so every place
+    /// in the unit is on the line and the page the text starts on: a bookmark, a search hit, an
+    /// anchor or a scroll position in the unit goes there, and a page that starts partway
     /// through the text is a place of its own (`BrowserPageGeometry.buildPageAddedStarts`). An
     /// inline box's edges stay, around the text. Returns where each cut's runs now end.
     @inline(never)
-    private static func replace(in box: BlockBox, cuts: [Cut], config: BrowserLayoutConfig) -> [Int] {
+    private static func replace(in box: BlockBox, cuts: [Cut], sourceText: NSString, config: BrowserLayoutConfig) -> [Int] {
         var ends = cuts.map(\.runs.upperBound)
         for index in cuts.indices.sorted(by: { cuts[$0].runs.lowerBound > cuts[$1].runs.lowerBound })
         where cuts[index].supplement.placement == .replace {
@@ -267,51 +267,39 @@ enum TextSupplements {
                     && NSMaxRange(run.sourceRange) <= NSMaxRange(range)
             }
             guard let first = replaced.first else { continue }
-            let place = placeholder(of: cut.unit, style: runs[first].style)
+            // A floated first letter is the unit's too: its characters go first, its box goes.
+            let letters = cut.unit.parts.dropLast().filter { $0.box !== box }
+            let hidden = letters.flatMap { part in part.box.inlineRuns[part.runs].compactMap { hiddenRun(of: $0, sourceText: sourceText) } }
+                + replaced.compactMap { hiddenRun(of: runs[$0], sourceText: sourceText) }
             for at in replaced.reversed() { runs.remove(at: at) }
-            let added = [place].compactMap { $0 }
-                + [text(cut.supplement, look: look, anchor: NSMaxRange(range), box: box, config: config)]
+            let added = hidden + [text(cut.supplement, look: look, anchor: NSMaxRange(range), box: box, config: config)]
             runs.insert(contentsOf: added, at: first)
             box.inlineRuns = runs
             let shift = added.count - replaced.count
             for other in cuts.indices where ends[other] > first { ends[other] += shift }
-            // A floated first letter is the unit's too.
-            for part in cut.unit.parts.dropLast() where part.box !== box {
-                part.box.parentBox?.children.removeAll { $0 === part.box }
-            }
+            for part in letters { part.box.parentBox?.children.removeAll { $0 === part.box } }
         }
         return ends
     }
 
-    /// The unit's first character, in `style`, drawn with no width; nil when it is not one
-    /// UTF-16 unit of plain text.
-    private static func placeholder(of unit: Unit, style: ComputedStyle) -> InlineRun? {
-        // The unit's first character of one UTF-16 unit: a hidden character is shaped as one
-        // U+FFFC in its place. A unit that starts outside the BMP (an emoji, a CJK extension-B
-        // character) keeps its next character, still inside it; one of nothing else keeps none,
-        // and the page its text starts on is found by that text alone.
-        for part in unit.parts {
-            for run in part.box.inlineRuns[part.runs] {
-                let units = Array(run.text.utf16)
-                guard units.count == run.sourceRange.length, !run.isGeneratedText, run.zeroWidthLead != .hidden
-                else { continue }
-                var at = max(unit.range.location, run.sourceRange.location)
-                let end = min(NSMaxRange(unit.range), NSMaxRange(run.sourceRange))
-                while at < end {
-                    let code = units[at - run.sourceRange.location]
-                    if UTF16.isLeadSurrogate(code) || UTF16.isTrailSurrogate(code) {
-                        at += 1
-                        continue
-                    }
-                    var place = InlineRun(text: String(decoding: [code], as: UTF16.self), style: style,
-                                          sourceRange: NSRange(location: at, length: 1), nodeID: run.nodeID,
-                                          linkTarget: run.linkTarget)
-                    place.zeroWidthLead = .hidden
-                    return place
-                }
-            }
-        }
-        return nil
+    /// The characters `run` holds of the source, each a box of no size drawn as nothing; nil for
+    /// a run with none (generated text). A picture, an inline block or a ruby stands in as the
+    /// characters it holds: its content is the unit's, which the replacement stands in for.
+    private static func hiddenRun(of run: InlineRun, sourceText: NSString) -> InlineRun? {
+        guard run.sourceRange.length > 0, !run.isGeneratedText, NSMaxRange(run.sourceRange) <= sourceText.length
+        else { return nil }
+        var style = run.style
+        // Nothing that would give a box of no size room after it: spacing (the reader's too, which
+        // an authored 0 wins over) and synthetic bold both widen each glyph's advance.
+        style.letterSpacing = 0
+        style.configBold = false
+        style.fontWeight = min(style.fontWeight, 400)
+        style.textEmphasisStyle = nil
+        style.textCombineUpright = .none
+        var hidden = InlineRun(text: sourceText.substring(with: run.sourceRange), style: style,
+                               sourceRange: run.sourceRange, nodeID: run.nodeID)
+        hidden.zeroWidthLead = .hidden
+        return hidden
     }
 
     /// Splits `box`'s runs after each unit the client adds text to, with the text in a block of
