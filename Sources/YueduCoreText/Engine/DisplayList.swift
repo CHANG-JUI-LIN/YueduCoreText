@@ -102,10 +102,9 @@ public struct DisplayTextItem {
             )
             guard local.length > 0 else { continue }
             var attributes = CTRunGetAttributes(run) as! [NSAttributedString.Key: Any]
-            // A run delegate shaped U+FFFC in place of its source text, which draws nothing: a
-            // character the client hid (`InlineRun.ZeroWidthLead.hidden`). Drawing the source
-            // text under it would paint the hidden character.
-            if attributes[kCTRunDelegateAttributeName as NSAttributedString.Key] != nil {
+            // A character the client hid was shaped as a box of no size, U+FFFC
+            // (`InlineRun.ZeroWidthLead.hidden`): drawing the source text under it would paint it.
+            if attributes[InlineLayout.hiddenCharacter] as? Bool == true {
                 result.replaceCharacters(in: local, with: String(repeating: "\u{FFFC}", count: local.length))
             }
             // Theme-only redraws recolor inherited text, while explicit regex

@@ -247,20 +247,12 @@ enum InlineLayout {
                     .font: resolveFont(run.style),
                 ]))
             } else {
-                if let source = run.attributedSource, !run.isGeneratedText {
-                    attributed.append(source.attributedSubstring(from: run.sourceRange))
-                } else {
-                    attributed.append(NSAttributedString(
-                        string: run.text,
-                        attributes: textAttributes(for: run.style, resolver: fontResolver, font: resolveFont(run.style))
-                    ))
-                }
+                attributed.append(plainText(of: run, attributes: textAttributes(
+                    for: run.style, resolver: fontResolver, font: resolveFont(run.style))))
                 let lead = NSRange(location: runAttributedStart[index], length: 1)
                 switch run.zeroWidthLead {
-                case .none:
+                case .none, .collapsedSpace:
                     break
-                case .collapsedSpace:
-                    attributed.replaceCharacters(in: lead, with: "\u{200B}")
                 case .hidden:
                     // A box of no size, as an inline box's edge is: a glyph run of its own.
                     // A zero-width space joins the glyph before it, and CoreText puts the
@@ -271,8 +263,8 @@ enum InlineLayout {
                     var callbacks = AtomicInlineBox.callbacks
                     let delegate = CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(box).toOpaque())
                     attributed.replaceCharacters(in: lead, with: "\u{FFFC}")
-                    attributed.addAttribute(kCTRunDelegateAttributeName as NSAttributedString.Key,
-                                            value: delegate as Any, range: lead)
+                    attributed.addAttributes([kCTRunDelegateAttributeName as NSAttributedString.Key: delegate as Any,
+                                              Self.hiddenCharacter: true], range: lead)
                 }
             }
             // Only genuine text runs shift with the text baseline; replaced
@@ -1406,15 +1398,28 @@ enum InlineLayout {
         if run.zeroWidthLead == .hidden {
             return placeholder(width: 0)
         }
-        // In the reader's text styling, when it has run, as `layout` shapes the run.
-        if let source = run.attributedSource, !run.isGeneratedText, !run.isAtomicUnit {
-            let text = NSMutableAttributedString(attributedString: source.attributedSubstring(from: run.sourceRange))
-            if run.zeroWidthLead == .collapsedSpace, text.length > 0 {
-                text.replaceCharacters(in: NSRange(location: 0, length: 1), with: "\u{200B}")
-            }
-            return text
+        return plainText(of: run, attributes: textAttributes(for: run.style, resolver: resolver))
+    }
+
+    /// Marks the U+FFFC a hidden character is shaped as (`InlineRun.ZeroWidthLead.hidden`), which
+    /// a display item draws in place of the character (`DisplayTextItem.attributedText`).
+    static let hiddenCharacter = NSAttributedString.Key("YDHiddenCharacter")
+
+    /// The text a run that is plain text is shaped and measured from: the chapter's styled
+    /// snapshot once the reader's text styling has run, else its own text in `attributes`; a
+    /// collapsed leading space as U+200B.
+    static func plainText(of run: InlineRun, attributes: @autoclosure () -> [NSAttributedString.Key: Any])
+        -> NSAttributedString {
+        let text: NSAttributedString
+        if let source = run.attributedSource, !run.isGeneratedText {
+            text = source.attributedSubstring(from: run.sourceRange)
+        } else {
+            text = NSAttributedString(string: run.text, attributes: attributes())
         }
-        return NSAttributedString(string: run.shapedText, attributes: textAttributes(for: run.style, resolver: resolver))
+        guard run.zeroWidthLead == .collapsedSpace, text.length > 0 else { return text }
+        let collapsed = NSMutableAttributedString(attributedString: text)
+        collapsed.replaceCharacters(in: NSRange(location: 0, length: 1), with: "\u{200B}")
+        return collapsed
     }
 
     private static func decorations(for runs: [LineRun], baseline: CGFloat, context: InlineFormattingContext,
