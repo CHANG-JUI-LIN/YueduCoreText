@@ -2,6 +2,22 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.47.0] - 2026-12-20
+
+### Added
+
+- A host can lay out text of its own with a chapter's units of text — a translation, say — without taking any character of the source text (`BrowserLayoutConfig.textSupplements`). Once the boxes are built and the paragraphs split, the engine offers the host the chapter's units (`BrowserTextUnit`): the text of each leaf block, cut at `<br>` and at the line feeds a box keeps (`pre`, `pre-wrap`, `pre-line`). A floated `::first-letter` belongs to the unit it starts, the blocks of an inline-block are units of their own, and so is each piece of a split paragraph. The host answers with a `BrowserTextSupplement` for each unit it adds text to, placed after the unit in a block of its own or in place of the unit's text. The source text, every offset, the paragraph ranges and the pronunciation hints stay the book's, so positions, bookmarks, highlights and speech do not move when the text is turned on or off.
+- Added text stands where its unit ends, set in the look of the unit's main text and inside the inline boxes the unit is in. Text added after a piece of a split paragraph is a block in the piece's box style, drawn with the decoration the host gives. Display text items say whether they are added text (`DisplayTextItem.isAddedContent`). A replaced unit keeps every character before its text, each with no width and drawn as nothing, so any place in the unit — a bookmark, a search hit, a scroll position — is on the page and the line the text starts on. A replaced list item keeps its inside number.
+- A place read off a line of added text is the last character of its unit, in the viewport's positions and in the whole scroll document, so a scroll position saved partway through the text comes back to the unit, not to the next one.
+- A page that shows nothing but added content is a reading position of its own (`BrowserPageGeometry.buildPageAddedStarts`), found by how far into the added content at its place it starts. A picture counts 1 and text counts its UTF-16 length. A page with added content at more than one place — two table cells' translations side by side — counts through the first.
+- VoiceOver's page text (`spokenText`) reads added text where it stands, after its unit, and says nothing of what the host hid: a replaced unit's text, and the quotation marks a bubble hides.
+- The units the host was offered are published: `textUnits` on the page facts, on the viewport facts and on the continuous layout. Without a supplier nothing is collected and the boxes stay as built.
+
+### Changed
+
+- A character a host hides is no longer limited to one per run: a hidden run of any length is shaped as boxes of no size, one per character.
+- Without a supplier nothing changes: 41,523 page layouts of 13,841 test chapters are laid out as in 0.46.1.
+
 ## [0.46.1] - 2026-12-20
 
 ### Fixed
