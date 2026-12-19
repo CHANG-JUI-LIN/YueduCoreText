@@ -66,6 +66,17 @@ struct ParagraphSegmentationTests {
         return Laid(pages: pages, sourceText: doc.lastSourceText, diagnostics: diagnostics, offered: offered)
     }
 
+    /// `body` laid out as one scroll document's layout.
+    private func scrollDocumentLayout(_ body: String,
+                                      segment: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])?) throws
+        -> BrowserContinuousLayout {
+        var config = configuration(height: 400, styling: false)
+        config.paragraphSegmenter = segment
+        let doc = HTMLLayoutDocument(input: .currentCompatibility(html: "<html><body>\(body)</body></html>", cssTexts: []),
+                                     configuration: config, imageLoader: { _ in nil })
+        return try doc.prepareContinuous()
+    }
+
     /// `body` as one scroll document.
     private func scrollDocument(_ body: String, styling: Bool = false,
                                 segment: (([BrowserParagraph]) -> [BrowserParagraphSegmentation])?) throws
@@ -236,6 +247,62 @@ struct ParagraphSegmentationTests {
         let list = try #require(split.lists.first)
         let letter = try #require(list.selectionRects(for: NSRange(location: then.location, length: 1)).first)
         #expect(abs(letter.minX - 8) < 0.5)
+    }
+
+    @Test("a paragraph answered twice keeps the first answer and says so")
+    func secondAnswerIsRefused() async throws {
+        let laid = try await layout("<p>他說：「好的。」</p>") { paragraphs in
+            let split = BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]))
+            return [split, split]
+        }
+        #expect(laid.texts.contains { NSLocationInRange(3, $0.sourceRange) })
+        #expect(laid.texts.contains { NSLocationInRange(0, $0.sourceRange) })
+        #expect(laid.diagnostics.contains { $0.message.contains("answered a paragraph twice") })
+    }
+
+    @Test("a split paragraph keeps its own background across its pieces and pages")
+    func paragraphBackgroundSpansItsPieces() async throws {
+        let long = String(repeating: "很長很長的一句話，", count: 30)
+        let laid = try await layout("<p style=\"background-color: #EEEEEE\">他說：「\(long)」然後走了。</p>",
+                                    height: 200) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「", "然後"]) { index, range in
+                BrowserParagraphPiece(sourceRange: range, decoration: index == 1 ? BrowserHostDecoration("bubble") : nil)
+            })]
+        }
+        let backgrounds = laid.pages.enumerated().compactMap { index, page -> (Int, FillFragment)? in
+            page.fragments.compactMap { fragment -> FillFragment? in
+                guard case .fill(let fill) = fragment, fill.hostDecoration == nil, fill.color != .clear else { return nil }
+                return fill
+            }.first.map { (index, $0) }
+        }
+        // The paragraph's background on every page it is on, down to its last line.
+        #expect(backgrounds.map(\.0) == Array(laid.pages.indices))
+        let lastPage = try #require(laid.pages.indices.last)
+        let lastLine = try #require(laid.texts.filter { NSLocationInRange(laid.sourceText.utf16.count - 2, $0.sourceRange) }.last)
+        let lastBackground = try #require(backgrounds.last?.1)
+        #expect(lastBackground.rect.rawValue.maxY >= lastLine.rect.rawValue.maxY - 0.5)
+        #expect(backgrounds.last?.0 == lastPage)
+    }
+
+    @Test("a split paragraph is still one paragraph to selection and speech")
+    func splitParagraphIsOneParagraph() throws {
+        let document = try scrollDocumentLayout("<p>他說：「好的。」然後走了。</p><p>第二段。</p>") { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「", "然後"]))]
+        }
+        let text = try document.makeDocument().sourceText as NSString
+        #expect(document.paragraphRanges == [NSRange(location: 0, length: text.range(of: "第二段").location),
+                                             text.range(of: "第二段。")],
+                "\(document.paragraphRanges) in \(text.debugDescription)")
+    }
+
+    @Test("a piece's end alignment follows the paragraph's direction")
+    func endAlignmentFollowsDirection() async throws {
+        let laid = try await layout("<p dir=\"rtl\">שלום</p>") { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: [BrowserParagraphPiece(
+                sourceRange: paragraphs[0].sourceRange, boxDeclarations: "text-align: end")])]
+        }
+        let line = try #require(laid.texts.first)
+        #expect(abs(line.rect.rawValue.minX - 8) < 0.5)
     }
 
     @Test("pieces that do not cover the paragraph leave it whole and say so")

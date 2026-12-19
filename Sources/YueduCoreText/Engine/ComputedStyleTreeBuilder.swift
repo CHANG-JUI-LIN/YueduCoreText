@@ -1167,6 +1167,8 @@ extension ComputedStylePropertyApplier {
             default: break
             }
         }
+        // `end` by the paragraph's direction, as the cascade turns it.
+        ComputedStyleTreeBuilder.resolveEndAlignments(&style)
         style.finalizeLineHeight(rootFontSize: config.rootFontSize)
         style.finalizeLetterSpacing(rootFontSize: config.rootFontSize)
         style.finalizeBorderLengths(rootFontSize: config.rootFontSize)

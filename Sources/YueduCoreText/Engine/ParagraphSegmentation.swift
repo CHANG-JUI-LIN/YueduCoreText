@@ -30,8 +30,15 @@ enum ParagraphSegmentation {
         let paragraphs = candidates.map {
             BrowserParagraph(sourceRange: $0.range, text: text.substring(with: $0.range), tag: $0.box.debugTag.lowercased())
         }
+        var answered = Set<Int>()
         for answer in segmenter(paragraphs) where candidates.indices.contains(answer.paragraph) {
             let candidate = candidates[answer.paragraph]
+            guard answered.insert(answer.paragraph).inserted else {
+                config.onDiagnostic?(CSSFrontendDiagnostic(
+                    stage: .style, stylesheet: nil, semanticPath: "node[\(candidate.box.debugNodeID)]",
+                    property: nil, message: "paragraphSegmenter answered a paragraph twice; the first answer kept"))
+                continue
+            }
             guard let pieces = split(candidate.box, range: candidate.range, by: answer, config: config) else {
                 config.onDiagnostic?(CSSFrontendDiagnostic(
                     stage: .style, stylesheet: nil, semanticPath: "node[\(candidate.box.debugNodeID)]",
@@ -113,6 +120,7 @@ enum ParagraphSegmentation {
         }
         box.inlineRuns = []
         box.children = pieces
+        box.isSplitParagraph = true
         return shrinking
     }
 

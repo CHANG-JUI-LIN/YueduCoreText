@@ -380,6 +380,10 @@ struct PageWalker {
         var backgroundLayer: BoxBackgroundLayer? = nil
         /// What the client paints for the box (`FillFragment.hostDecoration`).
         var hostDecoration: BrowserHostDecoration? = nil
+        /// The box whose own fill this is, which its `StepFillEnd` ends. A paragraph the
+        /// client split shares its node with its pieces, so the node alone would end the
+        /// paragraph's background with its first piece.
+        var owner: ObjectIdentifier? = nil
     }
 
     struct StepFillEnd {
@@ -388,6 +392,8 @@ struct PageWalker {
         /// The box is absolutely positioned, or inside one: out of the flow the
         /// page cursor follows.
         var isOutOfFlow = false
+        /// The box that ends (`StepFill.owner`).
+        var owner: ObjectIdentifier? = nil
     }
 
     struct StepImage {
@@ -906,7 +912,8 @@ struct PageWalker {
                     writingMode: writingMode,
                     rotation: frame.rotation,
                     lineSerial: frame.sharedLineSerial,
-                    backgroundLayer: backgroundLayer(for: style)
+                    backgroundLayer: backgroundLayer(for: style),
+                    owner: ObjectIdentifier(frame.box)
                 ))
             }
             if !stack[index].fillsEmitted {
@@ -958,7 +965,8 @@ struct PageWalker {
                         lineSerial: frame.sharedLineSerial,
                         followsTextColor: Self.bordersFollowTextColor(frame.box.style, widths: frame.box.borders),
                         backgroundLayer: backgroundLayer,
-                        hostDecoration: frame.box.hostDecoration
+                        hostDecoration: frame.box.hostDecoration,
+                        owner: ObjectIdentifier(frame.box)
                     ))
                 }
                 // A box with a border but no background still emits its full
@@ -977,7 +985,8 @@ struct PageWalker {
                         writingMode: writingMode,
                         rotation: frame.rotation,
                         lineSerial: frame.sharedLineSerial,
-                        followsTextColor: Self.bordersFollowTextColor(frame.box.style, widths: frame.box.borders)
+                        followsTextColor: Self.bordersFollowTextColor(frame.box.style, widths: frame.box.borders),
+                        owner: ObjectIdentifier(frame.box)
                     ))
                 }
                 continue
@@ -1289,7 +1298,8 @@ struct PageWalker {
                 return .fillEnd(StepFillEnd(
                     nodeID: frame.box.debugNodeID,
                     originalEndY: frame.borderY + frame.box.frame.height,
-                    isOutOfFlow: stack[...index].contains { $0.box.isAbsolutelyPositioned }
+                    isOutOfFlow: stack[...index].contains { $0.box.isAbsolutelyPositioned },
+                    owner: ObjectIdentifier(frame.box)
                 ))
             }
             if let float = besideFloat?.inside, float == ObjectIdentifier(stack[index].box) {
@@ -2000,7 +2010,10 @@ struct PageWalker {
 
     private mutating func placeFillEnd(_ step: StepFillEnd) -> PageFragments? {
         guard !isContinuous else { return nil }
-        let decorations = activeDecorations.filter { $0.step.nodeID == step.nodeID }
+        let ends = { (decoration: ActiveDecoration) in
+            step.owner.map { decoration.step.owner == $0 } ?? (decoration.step.nodeID == step.nodeID)
+        }
+        let decorations = activeDecorations.filter(ends)
         guard !decorations.isEmpty else {
             return nil
         }
@@ -2021,7 +2034,7 @@ struct PageWalker {
                 pageIndex: currentIndex
             )
         }
-        activeDecorations.removeAll { $0.step.nodeID == step.nodeID }
+        activeDecorations.removeAll(where: ends)
         return flushed
     }
 

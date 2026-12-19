@@ -16,10 +16,13 @@ enum BrowserLayoutSemanticContent {
         var ranges: [NSRange] = []
         func walk(_ box: BlockBox) {
             // A paragraph is the text selection reaches; a picture's character is not text.
-            let content = box.inlineRuns.filter { $0.atomic == nil }.map(\.sourceRange).filter { $0.length > 0 }
+            // One the client split is still one, its pieces' runs together.
+            let runs = box.isSplitParagraph ? box.children.flatMap(\.inlineRuns) : box.inlineRuns
+            let content = runs.filter { $0.atomic == nil }.map(\.sourceRange).filter { $0.length > 0 }
             if let start = content.map(\.location).min(), let end = content.map(NSMaxRange).max() {
                 ranges.append(NSRange(location: start, length: end - start))
             }
+            guard !box.isSplitParagraph else { return }
             for child in box.children { walk(child) }
         }
         walk(root)

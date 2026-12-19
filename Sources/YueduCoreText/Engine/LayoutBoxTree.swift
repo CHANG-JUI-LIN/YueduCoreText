@@ -304,6 +304,9 @@ final class BlockBox {
     /// What the client paints for this box (`BrowserParagraphPiece.decoration`): its fill
     /// comes out of layout whether or not the box has a background.
     var hostDecoration: BrowserHostDecoration? = nil
+    /// A paragraph the client split into pieces (`ParagraphSegmentation`): still one
+    /// paragraph to selection and speech (`BrowserLayoutSemanticContent.paragraphRanges`).
+    var isSplitParagraph = false
 
     /// On the root box: the `<html>` element's style, on the canonical axes,
     /// when that element gives itself a box (`RootElementBox`).

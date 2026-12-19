@@ -111,6 +111,16 @@ gestures, annotations and playback. It receives package fragments/display items 
 package source/geometry queries. Its optional regex text transform changes attributes only;
 its decoration closure draws Reader-specific effects, never a whole document/page.
 
+A host that restyles part of a paragraph as a box of its own (Reader's 對話氣泡) splits
+it through `BrowserLayoutConfig.paragraphSegmenter`. Once the cascade has run, the engine
+offers each horizontal paragraph of plain text once; each piece the host returns is laid
+out as an anonymous block with the host's declarations, the characters the host hides
+taking no room and drawing nothing while staying in the source text. A piece's
+`BrowserHostDecoration` comes back on its fill items (`DisplayFillItem.hostDecoration`),
+one per page slice, and `DisplayList.draw(in:…hostDecoration:)` hands them to the host to
+paint over the box and under its text; `inkOutset` says how far past the box it paints, so
+scroll tiles and paint fragments the ink reaches draw it.
+
 Package block/inline, float/ruby, line breaking, fragmentation, continuous flow, CSS
 backgrounds/borders/images and source mapping are the only production implementations.
 Lexbor remains experimental in the Reader test target; it is not a package dependency.

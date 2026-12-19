@@ -312,6 +312,7 @@ public struct DisplayList {
                     && a.nodeID == b.nodeID && a.writingMode == b.writingMode
                     && a.fragmentPosition == b.fragmentPosition && a.isBackgroundPaint == b.isBackgroundPaint
                     && a.followsTextColor == b.followsTextColor && a.paintTransform == b.paintTransform
+                    && a.hostDecoration == b.hostDecoration
             case (.image(let a), .image(let b)):
                 return a.image === b.image && a.source == b.source && sameRect(a.rect, b.rect)
                     && a.sourceRange == b.sourceRange && a.nodeID == b.nodeID && a.linkTarget == b.linkTarget
