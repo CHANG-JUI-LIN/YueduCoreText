@@ -2,6 +2,33 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.45.0] - 2026-12-19
+
+### Changed
+
+- Layout lays out every chapter that has a body; admission's report is a diagnostic. What admission reports — a construct the engine sets with less than its CSS asks — is laid out by the closest rule the engine has, every character of the source drawn and in order, so a host need not hand the chapter to another renderer. `makeLayout` and `renderPages` no longer throw `BrowserLayoutFailure.unsupportedVerticalFeatures`, `.exceedsLayoutLimits`, `.unsupportedRuby` or `.unsupportedTextIndent`; the cases stay for source compatibility. A CSS frontend injected for evaluation that reports gaps still stops layout with `.unsupportedFrontendCapabilities`; the package's own frontend reports none. In particular:
+  - a table past the nesting limit (`TableSupport.maximumTableNesting`) or the grid budget is one block holding its cells and captions as blocks, in source order; its rows give way to what they hold and its columns show nothing, so it stands no deeper than the elements it is written with;
+  - a root (`body`) of a table role is a block, its content laid out as a block's;
+  - a positioned box the engine does not place stays where it stands in the flow;
+  - a ruby the engine does not set as ruby runs on the line: its base is the source text, an `rp` shows nothing and a reading follows its base in its own small type, holding no source text, whatever the reading's `display`;
+  - `text-indent` values outside the subset are laid out as no indent;
+  - in vertical text, what the vertical path does not set as WKWebView does (a box of the other writing mode, a vector picture) is laid out by that path all the same.
+- An inside list marker (`list-style-position: inside`) opens its item's first line as generated text: the counter and its suffix, or a bullet and a space. It was not drawn. White space that would lead the item's text is dropped after it as before an outside marker, so the source text is the same whatever the marker's position.
+- Admission judges a horizontal chapter's writing mode by what the cascade leaves: a vertical declaration that loses the cascade is no longer reported; a vertical element still is.
+- `margin` and `padding` take `calc()` on their left and right sides (two, three or four values), as the longhands do.
+
+### Fixed
+
+- Measured against WKWebView iOS 27.2 (the app's fidelity scorer 6, reference extractor 5): the app's ten test books of what admission reports, 130 chapters, all on this engine, where 41 were on the legacy renderer before: horizontal blocks in vertical text from 38.1 to 48.4, vertical blocks in horizontal text from 53.6 to 59.1 and their column length from 47.8 to 51.9 (the orthogonal flow itself is not done); positioned boxes from 87.0 to 88.2; grid and reversed flex from 74.2 to 81.9; math functions from 76.4 to 84.7; floats in floats, `text-indent` keywords and inside markers from 78.5 to 93.6; ruby outside the subset from 71.7 to 87.7; the rest of vertical text from 67.1 to 85.7 (the video chapter from 60.6 to 93.3); table limits and anonymous boxes from 58.6 to 87.1. Three chapters stay a little under the legacy renderer, the degraded constructs they test: a fixed box (1.5), a box positioned among a paragraph's lines (3.1) and `clamp()` (1.9). Across the app's corpus of 567 chapters only one changes, by 1.27 up, the `background` shorthand above; a census of 13,841 chapters at three page sizes keeps 41,522 of 41,523 layouts page for page, the other a page break 3.75 points lower beside the same background.
+- Content a table, row group or row holds that is not a part of it — text, an inline or a block, as a `display: table` box may hold — gets the anonymous cell and row CSS 2.1 §17.2.1 puts there, and rows, row groups, captions and columns outside a table get an anonymous table. Such content was dropped. A `colspan` of 0 is 1, as HTML says.
+- A picture given a table role is no table part, in a table or an inline-table: it keeps its picture and its place in the source. A ruby's `rt` or `rp` given a table role stays its reading, holding no source text. A no-break or ideographic space, or a line feed `pre-line` keeps, between table parts is content, not white space an anonymous table passes by.
+- A table in an `object`'s fallback content counts the tables around it and is laid out as blocks past the limit, as anywhere else.
+- A `video` with nothing to play — no source, or a host that plays no video — is an empty box of its `width` and `height`, 300 by 150 by default, in either writing mode, as WKWebView shows it. Its fallback content was laid out. The box holds one character of the source text, as a picture does.
+- A box pinned in a box the layout puts in the flow goes in the flow too, rather than out of it over what follows.
+- VoiceOver reads an inside list counter where its item starts, as an outside one; an inside bullet, a `q`'s marks and a ruby's reading laid out on the line say nothing.
+- A shorthand (`margin`, `padding`, `gap`, `border-spacing`, `flex`, `border-width`, `background`) keeps a function's arguments in one value; `margin: 0 calc(10% + 2px)` was split at its spaces, and `background: rgba(255, 255, 255, 0.8)` painted nothing.
+- A page of nothing but generated text (a list marker, a ruby's reading laid out as text, a `q`'s marks) starts where that text stands, not at the chapter's end, so the page after it does not start before it.
+
 ## [0.44.0] - 2026-12-19
 
 ### Added
