@@ -2,6 +2,23 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.48.0] - 2026-12-20
+
+### Added
+
+- Paragraphs with inline pictures and ruby are offered to the paragraph segmenter (`BrowserLayoutConfig.paragraphSegmenter`), not only paragraphs of plain text. A picture or a ruby is a unit no piece edge cuts: it goes whole into the piece holding its character (a ruby's base), and a picture the host added, which has no character, goes with the character before it. An edge inside a ruby's base leaves the paragraph whole, and a hidden range over a picture or a ruby's base leaves it shown; both are reported through `onDiagnostic`. The offered range runs from the paragraph's first character of text to its last, and what lies beyond at either end — a picture, a ruby over nothing but a picture, a space a missing picture would drop — goes with the piece beside it, so whether a picture loads changes nothing the host is asked. A piece's text declarations restyle a ruby's base as any text; its reading takes the colour, family and weight and keeps its size against the base piece it stands over.
+- `DisplayTextItem.isCombinedUpright` says a text item is a 縦中横 cell: horizontal text standing upright in a vertical column.
+- `BrowserTextConversion.textRuns(under:)` gives the runs of text nodes a text conversion reads — joined across inline elements, split at every other element, a ruby's reading apart — so a host that rewrites a chapter's text itself reads it across the same context. The package's conversion uses the same function.
+
+### Changed
+
+- A 縦中横 cell is selected, highlighted and hit as one character of its column: its selection rects, hit testing and carets use the column's width, where they used the cell's glyphs, a short piece in the middle of the column. A scroll tile the column reaches holds the cell, and `DisplayList.hasSameContents` compares the column.
+- Without a segmenter or the host's text styling nothing is laid out differently: 41,523 page layouts of 13,841 test chapters are laid out as in 0.47.0; one chapter reports another of its missing pictures first, as it already varied.
+
+### Fixed
+
+- A box that shrinks to fit its content — a float, an inline-block, a table cell, a split paragraph's piece — measures a ruby in the host's text styling (`BrowserLayoutConfig.textTransform`), as its line shapes it. Measured in the book's own style, a base the styling made larger left the box too narrow, and its last character wrapped.
+
 ## [0.47.0] - 2026-12-20
 
 ### Added
