@@ -287,6 +287,8 @@ enum InlineLayout {
             attributedCursor += runShapedLength[index]
         }
 
+        keepAddedPicturesWithText(in: attributed, runs: runs, starts: runAttributedStart, lengths: runShapedLength)
+
         // The runs `range` meets, in order. A line reads only its own runs: walking
         // the whole paragraph's for every line is quadratic in a block of thousands
         // of rubies (1323 of the Aozora corpus spent most of its layout there).
@@ -544,10 +546,15 @@ enum InlineLayout {
             let paragraph = context.paragraphStyle ?? runs.first?.style
             let terminal = (attributed.string as NSString).character(at: max(0, lineEnd - 1))
             let isLast = lineEnd == attributed.length || [10, 13, 0x2028, 0x2029].contains(Int(terminal))
-            let alignment = (isLast ? paragraph?.textAlignLast : nil) ?? paragraph?.textAlign ?? .natural
+            // A line a kept picture left short is set as a paragraph's last line is: spreading
+            // its text across the room the picture's character left was the Reader app's
+            // feedback #30 (2026-10-20).
+            let setsAsLast = isLast || breakInfo.leftShortByKeptPicture
+            let alignment = (setsAsLast ? paragraph?.textAlignLast : nil) ?? paragraph?.textAlign ?? .natural
             let shapedLine = alignment == .justified
+                && !(breakInfo.leftShortByKeptPicture && paragraph?.textAlignLast != .justified)
                 ? justifiedLine(breakInfo, attributed: attributed, width: interval.lineWidth,
-                    forceLast: isLast && paragraph?.textAlignLast == .justified,
+                    forceLast: setsAsLast && paragraph?.textAlignLast == .justified,
                     reuseMeasuredLine: context.fontCache != nil)
                 : breakInfo.line
             // A newly spaced line is shaped from its own substring; retain that
@@ -707,7 +714,8 @@ enum InlineLayout {
             return line
         }
 
-        let breaker = CoreTextLineBreaker()
+        let breaker = CoreTextLineBreaker(
+            compressionStyle: context.writingMode.isVertical ? nil : context.cjkTypographyStyle)
         let noExclusion = context.baseInterval
         let needsPerLineIntervals = context.firstLineConstraint.isActive
             || context.floatContext?.activeFloats.isEmpty == false
@@ -1407,6 +1415,110 @@ enum InlineLayout {
             return placeholder(width: 0)
         }
         return plainText(of: run, attributes: textAttributes(for: run.style, resolver: resolver))
+    }
+
+    /// Keeps each inline picture the client added (`BrowserAddedContent`) on the line of the
+    /// character before it, so that a badge after a paragraph's last character never starts a
+    /// line alone. Both carry `noWrap`: a line with no room for the picture takes that
+    /// character down with it, as the Reader app's own engine did (`textSizedImageGlue`), in
+    /// vertical text too. They also carry `keepsWithText`, the picture's offset here, with which
+    /// the breaker shortens a horizontal line's punctuation to keep them up instead
+    /// (`CoreTextLineBreaker.keptPictureBreak`).
+    ///
+    /// The character before is the last one before the picture that takes room on the line: an
+    /// inline box's edges, hidden characters and spaces between them go with it, as do the edges
+    /// that close after the picture. An atomic unit there (a picture of the book, ruby, a 縦中横
+    /// cell, an inline-block) is kept whole. A character of a word with no break inside it
+    /// (`Hello`, `end.`, `2026`) brings its whole word, so the word is never split to keep the
+    /// picture. After a forced break nothing is kept: the picture starts its line. Pictures added
+    /// one after another are one stretch with the text before the first.
+    ///
+    /// `keepsWithText` holds where the picture's own part of the stretch starts: the picture, or
+    /// the first edge of the inline boxes it opens in, which go to a line with it.
+    @inline(never)
+    static func keepAddedPicturesWithText(in attributed: NSMutableAttributedString, runs: [InlineRun],
+                                          starts: [Int], lengths: [Int]) {
+        let string = attributed.string as NSString
+        // Each added picture's stretch so far: where its kept text starts, where its own part does.
+        var stretches: [Int: (kept: Int, own: Int)] = [:]
+        // Indices, not copies: an `InlineRun` carries its whole style.
+        for index in runs.indices where runs[index].atomic != nil && runs[index].sourceRange.length == 0 {
+            var own = starts[index]
+            var opening = index - 1
+            while opening >= 0, runs[opening].decorationEdge == true {
+                own = starts[opening]
+                opening -= 1
+            }
+            var kept: Int?
+            var keptRun = 0
+            var previous = index - 1
+            search: while previous >= 0 {
+                if runs[previous].isHardBreak { break }
+                if runs[previous].decorationEdge != nil || runs[previous].zeroWidthLead == .hidden {
+                    previous -= 1
+                    continue
+                }
+                if runs[previous].isAtomicUnit {
+                    if let stretch = stretches[previous] {
+                        (kept, own) = (stretch.kept, stretch.own)
+                    } else {
+                        kept = starts[previous]
+                    }
+                    keptRun = previous
+                    break
+                }
+                var end = starts[previous] + lengths[previous]
+                while end > starts[previous] {
+                    switch string.character(at: end - 1) {
+                    case 0x0A, 0x0D, 0x2028, 0x2029:
+                        break search
+                    case 0x20, 0x09, 0x200B:
+                        end -= 1
+                    default:
+                        kept = string.rangeOfComposedCharacterSequence(at: end - 1).location
+                        keptRun = previous
+                        break search
+                    }
+                }
+                previous -= 1
+            }
+            guard var kept else { continue }
+            if !runs[keptRun].isAtomicUnit, Self.isInWord(string.character(at: kept)) {
+                // Back to the word's first character, through the edges of inline boxes in it.
+                var run = keptRun
+                word: while true {
+                    while kept > starts[run], Self.isInWord(string.character(at: kept - 1)) { kept -= 1 }
+                    guard kept == starts[run] else { break }
+                    var before = run - 1
+                    while before >= 0, runs[before].decorationEdge != nil { before -= 1 }
+                    guard before >= 0, !runs[before].isHardBreak, !runs[before].isAtomicUnit,
+                          runs[before].zeroWidthLead != .hidden, lengths[before] > 0,
+                          Self.isInWord(string.character(at: starts[before] + lengths[before] - 1))
+                    else { break word }
+                    kept = starts[before] + lengths[before]
+                    run = before
+                }
+            }
+            var stretchEnd = starts[index] + lengths[index]
+            var next = index + 1
+            while next < runs.count, runs[next].decorationEdge == false {
+                stretchEnd = starts[next] + lengths[next]
+                next += 1
+            }
+            stretches[index] = (kept, own)
+            attributed.addAttributes([TextBreakingAttributes.noWrap: true,
+                                      TextBreakingAttributes.keepsWithText: own],
+                                     range: NSRange(location: kept, length: stretchEnd - kept))
+        }
+    }
+
+    /// A unit of a word with no line break opportunity inside it: anything below the CJK blocks
+    /// but spaces and dashes, after which a line may break.
+    private static func isInWord(_ unit: unichar) -> Bool {
+        switch unit {
+        case 0x09, 0x0A, 0x0D, 0x20, 0x2D, 0x200B, 0x2010, 0x2013, 0x2014, 0x2028, 0x2029: false
+        default: unit < 0x2E80
+        }
     }
 
     /// Marks the U+FFFC a hidden character is shaped as (`InlineRun.ZeroWidthLead.hidden`), which
