@@ -330,6 +330,9 @@ public struct DisplayList {
                     && a.text == b.text && a.sourceMapping == b.sourceMapping
                     && a.renderedTextOverride == b.renderedTextOverride
                     && a.paintTransform == b.paintTransform
+                    && (a.columnOfCell == nil) == (b.columnOfCell == nil)
+                    && sameRect(PageLocalRect(rawValue: a.columnOfCell ?? .zero),
+                                PageLocalRect(rawValue: b.columnOfCell ?? .zero))
             case (.fill(let a), .fill(let b)):
                 return sameRect(a.rect, b.rect) && a.color == b.color && a.cornerRadius == b.cornerRadius
                     && a.borderTop == b.borderTop && a.borderBottom == b.borderBottom

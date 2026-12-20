@@ -189,6 +189,24 @@ struct ParagraphSegmentationTests {
         #expect(line(of: images[2]) < second.rect.rawValue.maxY && line(of: images[2]) > second.rect.rawValue.minY)
     }
 
+    @Test("what lies past the text at either end changes nothing the client is asked, loaded or not",
+          arguments: [true, false])
+    func edgesPastTheTextAreTheSameLoadedOrNot(loads: Bool) async throws {
+        // A ruby over a picture leaves no ruby when the picture is missing; a space before a
+        // missing picture at a paragraph's end is dropped.
+        let body = #"<p><ruby><img src="a.png"><rt>注</rt></ruby>甲說：「好。」</p><p><b>乙說：「是。」</b> <img src="b.png"></p>"#
+        let laid = try await layout(body, loadsPictures: loads) { paragraphs in
+            paragraphs.indices.map {
+                BrowserParagraphSegmentation(paragraph: $0, pieces: cut(paragraphs[$0], before: ["「"]))
+            }
+        }
+        let text = laid.sourceText as NSString
+        #expect(laid.offered.map(\.text) == ["甲說：「好。」", "乙說：「是。」"])
+        #expect(laid.offered.map(\.sourceRange.location) == [text.range(of: "甲").location, text.range(of: "乙").location])
+        #expect(laid.diagnostics.allSatisfy { !$0.message.hasPrefix("paragraphSegmenter") })
+        #expect(BrowserLayoutTestSupport.allImageFragments(laid.pages).count == (loads ? 2 : 0))
+    }
+
     @Test("a picture the client added goes with the character before it")
     func addedPictureFollowsTheCharacterBeforeIt() async throws {
         let body = #"<p>甲說：<img data-added-content src="x.png">「好。」<img data-added-content src="y.png"></p>"#
@@ -232,6 +250,21 @@ struct ParagraphSegmentationTests {
         }
         let narration = try #require(laid.text(at: 0))
         #expect(base.rect.rawValue.minY > narration.rect.rawValue.maxY - 0.5)
+    }
+
+    @Test("a ruby's reading keeps its size against its own base, which may be sized apart from the ruby")
+    func readingScalesWithItsOwnBase() async throws {
+        let body = #"<p>甲說：「<ruby><span style="font-size: 34px">漢</span><rt style="font-size: 8.5px">かん</rt></ruby>好。」</p>"#
+        let whole = try await layout(body, segment: nil)
+        let laid = try await layout(body) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]) { index, range in
+                BrowserParagraphPiece(sourceRange: range, textDeclarations: index == 1 ? "font-size: 34px" : "")
+            })]
+        }
+        let wholeReading = try #require(whole.texts.first(where: isReading))
+        let splitReading = try #require(laid.texts.first(where: isReading))
+        #expect(abs(wholeReading.font.pointSize - 8.5) < 0.01)
+        #expect(abs(splitReading.font.pointSize - wholeReading.font.pointSize) < 0.01)
     }
 
     @Test("an edge inside a ruby's base leaves the paragraph whole and says so")
@@ -545,6 +578,31 @@ struct ParagraphSegmentationTests {
         let right = try #require(speech.map(\.rect.rawValue.maxX).max())
         #expect(abs(left - (fill.rect.rawValue.minX + 8)) < 0.5)
         #expect(abs(right - (fill.rect.rawValue.maxX - 8)) < 1)
+    }
+
+    @Test("a bubble with a ruby is measured in the reader's styling, as its line is shaped")
+    func shrinkMeasuresARubyInTheReadersStyling() async throws {
+        let enlarge: (NSMutableAttributedString) -> Void = { attributed in
+            let text = attributed.string as NSString
+            let open = text.range(of: "「")
+            let close = text.range(of: "」")
+            guard open.location != NSNotFound, close.location != NSNotFound else { return }
+            attributed.addAttribute(.font, value: UIFont(name: "PingFangSC-Regular", size: 22) as Any,
+                                    range: NSRange(location: open.location, length: NSMaxRange(close) - open.location))
+        }
+        let laid = try await layout("<p>他說：「<ruby>漢字<rt>かんじ</rt></ruby>好的。」</p>", styling: true,
+                                    transform: enlarge) { paragraphs in
+            [BrowserParagraphSegmentation(paragraph: 0, pieces: cut(paragraphs[0], before: ["「"]) { index, range in
+                index == 0 ? BrowserParagraphPiece(sourceRange: range) : BrowserParagraphPiece(
+                    sourceRange: range, boxDeclarations: "padding: 4px 8px; margin-right: auto",
+                    shrinksToFit: true, decoration: BrowserHostDecoration("bubble"))
+            })]
+        }
+        let fill = try #require(laid.decoratedFills.first)
+        let speech = laid.texts.filter { $0.sourceRange.location >= 3 && !isReading($0) }
+        #expect(Set(speech.map(\.baselineY)).count == 1, "\(speech.map { ($0.sourceRange, $0.baselineY) })")
+        let right = try #require(speech.map(\.rect.rawValue.maxX).max())
+        #expect(right <= fill.rect.rawValue.maxX - 8 + 1)
     }
 
     @Test("a bubble narrower than its text wraps inside its max-width")

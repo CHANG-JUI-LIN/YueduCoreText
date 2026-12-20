@@ -207,7 +207,8 @@ extension DisplayList {
         for item in items {
             switch item {
             case .text(let t):
-                guard !filteringItems || t.rect.rawValue.intersects(documentRect) else { continue }
+                // A 縦中横 cell is selected over its column: a tile its column reaches holds it.
+                guard !filteringItems || t.hitRect.intersects(documentRect) else { continue }
                 var translated = DisplayTextItem(
                     sourceRange: t.sourceRange, nodeID: t.nodeID, linkTarget: t.linkTarget,
                     writingMode: t.writingMode,

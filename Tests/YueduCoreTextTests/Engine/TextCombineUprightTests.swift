@@ -99,6 +99,33 @@ struct TextCombineUprightTests {
         #expect(abs(end.x - column.minX) < 0.5)
     }
 
+    @Test("A scroll tile the cell's column reaches holds the cell, and a list tells a cell from plain text")
+    func cellColumnInTilesAndComparisons() async throws {
+        let (list, source, _) = try await layout("第<span class='tcy'>12</span>回")
+        let items = texts(list)
+        let cell = try #require(items.first { $0.isCombinedUpright })
+        let before = try #require(items.first { $0.writingMode == .verticalRTL && $0.text.hasSuffix("第") })
+        let digits = (source as NSString).range(of: "12")
+        // A tile over the column's edge beside the cell, short of its glyphs.
+        let gap = cell.rect.rawValue.minX - before.rect.rawValue.minX
+        #expect(gap > 2)
+        let edge = CGRect(x: before.rect.rawValue.minX, y: cell.rect.rawValue.minY, width: gap - 1,
+                          height: cell.rect.rawValue.height)
+        let tile = list.items(in: edge)
+        #expect(texts(tile).contains { $0.isCombinedUpright })
+        let rect = try #require(tile.selectionRects(for: digits).first)
+        #expect(abs(rect.minX) < 0.5 && abs(rect.width - before.rect.rawValue.width) < 0.5, "\(rect)")
+        // The same line and rect without the column selects differently: not the same contents.
+        var plain = cell
+        plain.combinedUpright = nil
+        let replaced = DisplayList(items: list.items.map { item in
+            if case .text(let text) = item, text.isCombinedUpright { return .text(plain) }
+            return item
+        })
+        #expect(list.hasSameContents(as: list))
+        #expect(!list.hasSameContents(as: replaced))
+    }
+
     @Test("A value it does not know is ignored, and the one before it stands")
     func unknownValueIgnored() async throws {
         // WKWebView iOS 27.2: `all` then `digits 5` combines; `digits 5` alone does not.

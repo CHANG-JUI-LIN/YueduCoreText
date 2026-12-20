@@ -591,9 +591,10 @@ enum BoxTreeBuilder {
                 }
                 prefer(&unit.annotation)
                 for index in unit.inner.indices { prefer(&unit.inner[index].annotation) }
+                // In the reader's text styling, as the line shapes it (`InlineLayout`).
                 segment.append(InlineLayout.placeholder(width: RubyInlineLayout.measure(
-                    unit: unit, fontResolver: config.fontResolver, writingMode: config.writingMode,
-                    cjkTypographyStyle: config.cjkTypographyStyle).advance))
+                    unit: unit, fontResolver: config.fontResolver, attributedSource: run.attributedSource,
+                    writingMode: config.writingMode, cjkTypographyStyle: config.cjkTypographyStyle).advance))
                 continue
             }
             segment.append(InlineLayout.measuredText(of: run, rootFontSize: config.rootFontSize,

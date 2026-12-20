@@ -119,13 +119,13 @@ public enum BrowserTextGeometry {
     }
 }
 
-private extension DisplayTextItem {
+extension DisplayTextItem {
     /// A 縦中横 cell's column (`CombinedUprightColumn`); nil for any other text.
     var columnOfCell: CGRect? {
         guard let rect = combinedUpright?.rect, !rect.isNull else { return nil }
         return rect
     }
 
-    /// Where a finger finds the text: a 縦中横 cell's column, the text's rect otherwise.
+    /// Where the text is found and selected: a 縦中横 cell's column, the text's rect otherwise.
     var hitRect: CGRect { columnOfCell ?? rect.rawValue }
 }
