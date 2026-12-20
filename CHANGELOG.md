@@ -2,6 +2,17 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.50.0] - 2026-12-20
+
+### Added
+
+- `CSSFrontendInput.userStylesheet` is the host's user stylesheet, the CSS user origin (CSS Cascade 4 §6.1): a reading app's own defaults for a document whose styling it leaves to the author. Its declarations come after the UA's and before the HTML presentational hints and every author rule, so whatever the document declares wins over them — a `*` rule, or a type selector against the host's class — and a value the author sets on an ancestor wins by inheritance only where the user sheet declares nothing on the element. It takes plain rules with normal declarations: a rule inside `@media`, a `::first-letter` rule and `!important` are left out, each reported through `onDiagnostic`, and so is a normal declaration of a property its rule also declares `!important`. It comes with a four-argument initializer; the three-argument one is kept. Its rules do not decide an element's `direction`, and admission does not scan them for CSS it cannot lay out.
+- Known limits of the user origin, for a host that puts more in it than layout defaults: an author's `display` other than `none` does not show again an element the user sheet hid, an author's `color: inherit` does not undo a user `color`, an author's `revert` goes back to the initial value rather than the user sheet's, and the box tree admission looks at has the user sheet's declarations in it (a user `list-style-position: inside` reports a list marker).
+
+### Changed
+
+- Without a user stylesheet nothing is laid out differently: of 41,523 page layouts of 13,841 test chapters, none changes (one chapter reports another of its missing pictures first, as it already varied), and the render fidelity measurement (36 books, 56 gap chapters) scores exactly as 0.49.0.
+
 ## [0.49.0] - 2026-12-20
 
 ### Added
