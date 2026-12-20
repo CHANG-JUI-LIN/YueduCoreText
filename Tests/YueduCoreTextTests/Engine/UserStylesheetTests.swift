@@ -21,7 +21,7 @@ struct UserStylesheetTests {
                              currentCompatibilityOnly: false, media: nil, isAlternate: false),
         ]
         let input = CSSFrontendInput(html: "<html><head></head><body>\(body)</body></html>", stylesheets: sheets,
-                                     userStylesheet: user)
+                                     diagnostics: [], userStylesheet: user)
         var metrics = LayoutMetrics()
         let result = try CurrentCSSFrontend().buildStyleTree(input: input, config: BrowserLayoutConfig(rootFontSize: 20),
                                                              metrics: &metrics)
@@ -101,7 +101,7 @@ struct UserStylesheetTests {
                 AuthorStylesheet(source: .inline(nodeOrdinal: 0), text: author, sourceOrder: 0,
                                  currentCompatibilityOrder: nil, currentCompatibilityOnly: false, media: nil,
                                  isAlternate: false),
-            ], userStylesheet: user)
+            ], diagnostics: [], userStylesheet: user)
         }
         var metrics = LayoutMetrics()
         let without = try CurrentCSSFrontend.parse(input: input(nil), metrics: &metrics)
@@ -124,7 +124,7 @@ struct UserStylesheetTests {
                     AuthorStylesheet(source: .inline(nodeOrdinal: 0), text: "body { margin: 0 } " + author,
                                      sourceOrder: 0, currentCompatibilityOrder: nil, currentCompatibilityOnly: false,
                                      media: nil, isAlternate: false),
-                ], userStylesheet: user)
+                ], diagnostics: [], userStylesheet: user)
             let session = try HTMLLayoutDocument(input: input, configuration: config, imageLoader: { _ in picture })
                 .makePageSession()
             try await session.finish()

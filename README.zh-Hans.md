@@ -124,6 +124,7 @@ public func drawFirstViewport(of document: BrowserScrollDocument, in context: CG
 - 便捷 initializer 接受有序的外部 CSS 字符串与图片字典；HTML 中的 inline style 与 `<style>` 由包解析。它不会替你下载 `<link>` 样式表或展开远程 `@import`。
 - 图片先按原始 `src` 查找。如果提供 `baseURL`，也会使用解析后的绝对 URL 查找字典。这个便捷参数只用于图片 key，不是通用的样式表或链接重写服务。
 - 需要样式表来源、顺序与加载失败信息时，使用 `CSSFrontendInput`、`AuthorStylesheet`，并通过 `imageLoader` 提供明确的资源查找。导入样式表及相对于 CSS 的资源 URL 应先由宿主处理。元素的 `background-image` 也从同一个 `imageLoader` 取图：`BrowserChapterEvaluation.backgroundImageSources` 列出章节用到的每个来源，创建排版会话前先加载。
+- 阅读 App 对“样式交给作者”的文档的默认样式，放进 `CSSFrontendInput.userStylesheet`，即 CSS 的用户层：作者的任何规则都优先于它，连 `*` 规则也是。只收普通声明的普通规则；`@media`、`::first-letter` 与 `!important` 会被略过，并通过 `onDiagnostic` 报告。
 - 自定义或内嵌字体由宿主注册；CSS family 需要映射时，提供 `BrowserLayoutConfig.fontResolver`。引擎不会自动下载或注册字体文件。
 
 ## 文字、链接与选区

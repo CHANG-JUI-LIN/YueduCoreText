@@ -22,11 +22,17 @@ public struct CSSFrontendInput: Sendable {
     /// the document declares wins, even a `*` rule, and so does an inherited author value only
     /// where the user sheet declares nothing on the element. Normal declarations of plain
     /// rules only: a rule inside `@media`, a `::first-letter` rule and `!important` are left
-    /// out, with a diagnostic. Admission does not judge it: the host vouches for its own sheet.
+    /// out, with a diagnostic, and so is a normal declaration of a property its rule also
+    /// declares `!important`. Its `direction` does not decide an element's direction.
+    /// Admission does not judge it: the host vouches for its own sheet.
     public let userStylesheet: String?
 
-    public init(html: String, stylesheets: [AuthorStylesheet], diagnostics: [CSSFrontendDiagnostic] = [],
-                userStylesheet: String? = nil) {
+    public init(html: String, stylesheets: [AuthorStylesheet], diagnostics: [CSSFrontendDiagnostic] = []) {
+        self.init(html: html, stylesheets: stylesheets, diagnostics: diagnostics, userStylesheet: nil)
+    }
+
+    public init(html: String, stylesheets: [AuthorStylesheet], diagnostics: [CSSFrontendDiagnostic],
+                userStylesheet: String?) {
         self.html = html
         self.stylesheets = stylesheets
         self.diagnostics = diagnostics
