@@ -287,13 +287,16 @@ public struct BrowserLayoutConfig {
 /// Turns the DOM `<body>` subtree + CSS rule list into a `ComputedStyleNode`
 /// tree. Reruns the full cascade per element, mirroring the proven order in
 /// `HTMLAttributedStringBuilder.resolvedStyle`:
-/// base(inheritance+UA) → normal author rules → normal inline → important
-/// author rules → important inline. Selector matching reuses the existing
+/// base(inheritance+UA) → the host's user rules → presentational hints → normal author
+/// rules → normal inline → important author rules → important inline. Selector matching reuses the existing
 /// `CSSParser`/`CSSSelector` so behavior stays identical to the legacy renderer.
 final class ComputedStyleTreeBuilder {
 
     private let rules: [CSSRule]
     private let firstLetterRules: [CSSRule]
+    /// The host's user stylesheet (`CSSFrontendInput.userStylesheet`): normal declarations
+    /// between the UA's and the presentational hints.
+    private let userRules: [CSSRule]
     private var rootFontSize: CGFloat
     private let textColor: PlatformColor
     private let backgroundColor: PlatformColor
@@ -319,8 +322,9 @@ final class ComputedStyleTreeBuilder {
     /// empty without a conversion.
     private var convertedText: [ObjectIdentifier: String] = [:]
 
-    init(rules: [CSSRule], config: BrowserLayoutConfig, firstLetterRules: [CSSRule] = []) {
+    init(rules: [CSSRule], config: BrowserLayoutConfig, firstLetterRules: [CSSRule] = [], userRules: [CSSRule] = []) {
         self.firstLetterRules = firstLetterRules
+        self.userRules = userRules
         self.readerConfig = config
         self.rules = rules
         self.rootFontSize = config.rootFontSize
@@ -899,6 +903,19 @@ final class ComputedStyleTreeBuilder {
         ComputedStylePropertyApplier.apply(key: "vertical-align", value: raw, to: &style, ctx: ctx)
     }
 
+    /// The user origin (CSS Cascade 4 §6.1): the host's rules that match `element`, by
+    /// specificity then order, after the UA's declarations and before every author's. Kept
+    /// out of `resolvedStyle`'s frame, which recursion makes the deepest.
+    @inline(never)
+    private func applyUserRules(to style: inout ComputedStyle, element: Element, parentElement: Element?,
+                                ctx: ApplyContext) {
+        let matched = userRules.filter { $0.selector.matches(element: element, parent: parentElement) }
+            .sorted { $0.specificity == $1.specificity ? $0.order < $1.order : $0.specificity < $1.specificity }
+        for rule in matched {
+            cascadeApply(rule.declarations, order: rule.declarationOrder, to: &style, ctx: ctx)
+        }
+    }
+
     /// mathml.css: `math[display="block" i] { display: block }`, a default the author's CSS
     /// overrides. A prefixed `<m:math>` is the same element.
     @inline(never)
@@ -961,6 +978,9 @@ final class ComputedStyleTreeBuilder {
             writingMode: readerConfig.writingMode)
         for (property, value) in UserAgentStyle.declarations(for: tag, nestedInList: nestedInList) {
             ComputedStylePropertyApplier.apply(key: property, value: value, to: &style, ctx: ctx)
+        }
+        if !userRules.isEmpty {
+            applyUserRules(to: &style, element: element, parentElement: parentElement, ctx: ctx)
         }
 
         // HTML presentational hints form their own cascade origin between UA
