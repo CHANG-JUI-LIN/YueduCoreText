@@ -2,6 +2,16 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.52.0] - 2026-12-22
+
+### Added
+
+- `text-indent` lays out a `calc()` sum of lengths and percentages (`calc(2em + 6px)`), the terms `CSSLengthResolver.parseCalc` reads. Its `em` and `rem` terms resolve against the declaring element's font size before the value inherits, as a plain `em` indent does; a percentage term resolves against the line's width. A host that spaces every character by a letter spacing of its own (`BrowserLayoutConfig.letterSpacing`) indents N characters with `calc(Nem + N×spacing px)`, which keeps the first line on the grid of the lines below it. Before, any `calc()` in `text-indent` was reported as unsupported and indented nothing.
+
+### Changed
+
+- A `text-indent` without `calc()` is laid out exactly as in 0.51.0.
+
 ## [0.51.0] - 2026-12-21
 
 ### Fixed
