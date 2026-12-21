@@ -2,6 +2,17 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.50.1] - 2026-12-21
+
+### Fixed
+
+- An `id` on an element that holds no text before a block now resolves (`anchorOffsets`, `charOffset(forSpine:fragment:)`) to where the next content starts: a block whose content is all in child blocks (`<div class="chapter" id="…"><p>…</p></div>`, as Project Gutenberg marks its sections), an empty block, and an empty inline element (`<p><a id="…"></a></p><h2>…`). These ids were missing from the map, so a table of contents entry, link or note back-reference that named one went to the top of its chapter. An id with nothing after it in the chapter resolves to the end of the source text.
+- `BrowserScrollDocument.documentY(forCharOffset:)` for an offset past the chapter's last item, such as the end of the source text, is the last line's position instead of 0, the top of the chapter.
+
+### Changed
+
+- Nothing is laid out differently: the first fix adds entries to the anchor map and the second changes only the value `documentY(forCharOffset:)` returns.
+
 ## [0.50.0] - 2026-12-20
 
 ### Added
