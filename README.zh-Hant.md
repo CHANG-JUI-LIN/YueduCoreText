@@ -180,6 +180,7 @@ EPUB ZIP／OPF／spine 管理、網路載入、閱讀控制項、手勢、筆記
 `BrowserLayoutConfig` 提供內容尺寸／留白、基本字級／字型、顏色、間距、預設對齊、可選的字型 resolver 及可選的文字轉換（`BrowserTextConversion`，0.34 起：繁簡轉換，排版前套用，所有位移不變）。Viewport、資源或設定改變後，請建立新的 document／session；結果不會自動觀察 App 設定。
 
 - 增量 session 只能在單一序列執行器上使用；非同步取頁 API 在呼叫者的 actor 上執行，不代表會在背景執行。要離開主執行緒排版，把 evaluation 交給 `BrowserPageLayoutOwner`：它在自己的 actor 上執行每一步，回傳 Sendable 的頁面。
+- 排版每層巢狀遞迴一次，正式版一層最多要幾十 KB 堆疊。解析時把 `<body>` 以下的標記限制在 64 層（更深的子樹攤平重建，文字和圖片都保留）；從 0.51.0 起 `BrowserChapterDocument.parse`／`evaluate` 和兩個排版擁有者都在 8 MB 堆疊的執行緒上執行。同步入口（`HTMLLayoutDocument`、`prepareContinuous`、`makeDocument`、建立 `BrowserViewportLayoutOwner`）要放進 `LayoutStack.run(_:_:)` 或 `perform(_:_:)` 裡呼叫：在 512 KB 的執行緒上，巢狀十幾層的章節就會溢位。
 - 連續排版在呼叫端的 serial executor 同步執行。Document、Core Text 物件與繪製應留在其所屬 executor；結果刻意不宣告為 `Sendable`。
 - 圖片／字型 resolver 必須回傳已準備好的資源，不得阻塞等待非同步 I/O。套件沒有自動網路載入器或全域文件引擎。
 - `cancel()` 會阻止後續取頁並釋放尚未完成的 session 狀態；已產生頁面仍由使用端持有。宿主 generation 改變後，要丟棄過時結果。

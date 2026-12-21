@@ -50,14 +50,14 @@ public final class BrowserChapterDocument {
         parsed = try CurrentCSSFrontend.parse(input: input, metrics: &metrics)
     }
 
-    /// Parses `input` on the global concurrent executor and hands the document to the
+    /// Parses `input` on a layout thread (`LayoutStack`) and hands the document to the
     /// caller's isolation domain. Same result as `init(input:)`, without blocking the
     /// caller's actor.
     public static func parse(input: CSSFrontendInput) async throws -> sending BrowserChapterDocument {
-        try BrowserChapterDocument(input: input)
+        try await LayoutStack.run(input) { try BrowserChapterDocument(input: $0) }
     }
 
-    /// Evaluates `document` on the global concurrent executor and hands the evaluation
+    /// Evaluates `document` on a layout thread (`LayoutStack`) and hands the evaluation
     /// to the caller's isolation domain. Same result as `document.evaluate(…)`.
     ///
     /// The document and the configuration move into the evaluation (it keeps both), so
@@ -67,7 +67,9 @@ public final class BrowserChapterDocument {
     public static func evaluate(_ document: sending BrowserChapterDocument,
                                 configuration: sending BrowserLayoutConfig,
                                 writingMode: ReaderWritingMode? = nil) async -> sending BrowserChapterEvaluation {
-        document.evaluate(configuration: configuration, writingMode: writingMode)
+        await LayoutStack.perform((document, configuration)) {
+            $0.0.evaluate(configuration: $0.1, writingMode: writingMode)
+        }
     }
 
     /// Styles the chapter for `configuration` and judges it for the browser engine.

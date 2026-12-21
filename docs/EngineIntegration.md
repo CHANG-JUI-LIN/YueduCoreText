@@ -29,7 +29,15 @@ To use the published release in your own consumer, declare the GitHub URL with
   actor. It prepares the core tree once and walks page boundaries incrementally. Its
   generation token belongs to the consumer. `BrowserPageLayoutOwner` runs a session on its
   own actor and returns Sendable chapter facts and pages, so a host can keep layout off
-  the main thread.
+  the main thread. The owner's actor runs on a layout thread of its own (`LayoutStack`).
+- Layout recurses once per level of nesting, up to tens of KB of stack a level in a
+  release build, so it runs on layout threads with an 8 MB stack (`LayoutStack`), and the
+  parse bounds markup at 64 levels below `<body>`: a deeper subtree is rebuilt flat, in
+  document order, keeping its text and pictures. The
+  asynchronous entry points and both layout owners run there; call the synchronous ones
+  (`HTMLLayoutDocument`, `prepareContinuous`, `makeDocument`, creating a
+  `BrowserViewportLayoutOwner`) inside `LayoutStack.run(_:_:)` or `perform(_:_:)`. On a
+  Swift concurrency thread (512 KB) a chapter nested about a dozen levels deep overflows.
 - Continuous preparation runs synchronously on the caller's serial executor. Layout,
   CTLine artifacts and drawing must stay on their owning executor; its results are not
   Sendable. Finished pages (`PageFragments`) are the exception: immutable values whose
@@ -37,7 +45,8 @@ To use the published release in your own consumer, declare the GitHub URL with
   Batch internal async APIs explicitly inherit their caller actor using Swift 6 isolation.
 - CTLine/CTFrame/CTFramesetter values are created and retained by their layout operation
   and result owners. Only finished pages cross actors, from a layout owner to their
-  consumer. No new background queue is started. Drawing uses retained layout/geometry; it does not run parsing or pagination.
+  consumer. The only threads the engine starts are its layout threads, one for each layout
+  owner and each `LayoutStack` call, each ended once it is released. Drawing uses retained layout/geometry; it does not run parsing or pagination.
 - cancel() makes subsequent page calls throw cancellation and releases unfinished pipeline
   state. A step in a cancelled task stops at its next block or page and ends the session. Already emitted pages remain valid until their consumers release them. Dropping
   the session releases its completed-page cache. Reader additionally guards async commits
@@ -67,8 +76,8 @@ SwiftSoup indexes while it is read, so two threads must never read it at once; t
 evaluation holds the document and the configuration's closures, which belong to the
 host. Use them on one executor at a time and drop them once the layout has taken them.
 They move between isolation domains as `sending` values: `BrowserChapterDocument.parse(input:)`
-and `BrowserChapterDocument.evaluate(_:configuration:writingMode:)` run on the global
-concurrent executor and hand the result to the caller, so a main-actor host needs no
+and `BrowserChapterDocument.evaluate(_:configuration:writingMode:)` run on a layout
+thread (`LayoutStack`) and hand the result to the caller, so a main-actor host needs no
 wrapper to parse and evaluate off the main thread.
 
 `evaluate` takes the configuration as `sending` too, so the configuration must be

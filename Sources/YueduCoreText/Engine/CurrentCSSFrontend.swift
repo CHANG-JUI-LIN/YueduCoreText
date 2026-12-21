@@ -22,7 +22,7 @@ final class CurrentCSSFrontend: CSSFrontend {
         var parseMetrics = LayoutMetrics()
         defer { metrics.add(parseMetrics) }
         let document = try parseMetrics.time("htmlParse") {
-            try SwiftSoup.parse(input.html)
+            try HTMLNestingLimit.parse(input.html)
         }
         let fullCSS = parseMetrics.time("cssCollect") {
             input.productionStylesheetTexts

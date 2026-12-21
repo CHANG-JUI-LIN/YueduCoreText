@@ -3,8 +3,10 @@ import Testing
 import UIKit
 @testable import YueduCoreText
 
-/// Layout recurses once per level of nesting, and the app lays chapters out on threads with
-/// a 512 KB stack. An unoptimized build copies a whole `ComputedStyle` (a kilobyte) for every
+/// Layout recurses once per level of nesting. It runs on `LayoutStack`'s 8 MB threads, and
+/// the parse bounds markup at `HTMLNestingLimit.maximumDepth` levels, so a level has to stay
+/// small enough for that many to fit: these depths on a 512 KB thread, the size of the Swift
+/// concurrency threads layout ran on before, keep it so. An unoptimized build copies a whole `ComputedStyle` (a kilobyte) for every
 /// `node.style.x` it reads and a whole `InlineRun` (2.4 KB) for every run it touches. Measured
 /// on Xcode 27, the innermost block's lines take about 190 KB and each level of nesting 20 KB
 /// more (the box-tree builder took 57 KB a level until its style reads moved out of it); the
