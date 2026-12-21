@@ -183,6 +183,7 @@ enum BoxTreeBuilder {
                         into: &kids,
                         assignedFirstInlineContext: &assignedFirstInlineContext
                     )
+                    registerAnchors(&anchorStack, anchors: &anchors, at: sourceText.currentOffset)
                     kids.append(buildOwnBox(
                         for: elementNode, config: config,
                         containerWidth: containerWidth,
@@ -240,6 +241,9 @@ enum BoxTreeBuilder {
                 assignedFirstInlineContext: &assignedFirstInlineContext
             )
         }
+        // An id with no content after it in this block — an empty `<div id>`, a trailing
+        // `<a id></a>` — resolves to where the block ends, where the next content starts.
+        registerAnchors(&anchorStack, anchors: &anchors, at: sourceText.currentOffset)
         return finishBlock(for: node, kids: kids, pendingInline: pendingInline,
                            assignedFirstInlineContext: assignedFirstInlineContext,
                            contentStart: contentStart, containerWidth: containerWidth, config: config)
@@ -1344,6 +1348,11 @@ enum BoxTreeBuilder {
                 }
             }
         }
+        // Ids still pending — this element's own when it holds no text, an empty `<a id>` —
+        // register at the next content, as an ancestor's do. `localStack` began as the
+        // ancestors' stack and was cleared each time it registered, so it is exactly what is
+        // still pending.
+        anchorStack = localStack
     }
 
     /// A reading of a ruby the layout cannot set as ruby, as text on the line after its base:

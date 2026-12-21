@@ -156,12 +156,20 @@ public struct BrowserScrollDocument {
     /// jump and a link target all land here.
     public func documentY(forCharOffset charOffset: Int) -> CGFloat {
         var best: CGFloat?
+        var last: (end: Int, y: CGFloat)?
         for item in displayList.items {
             guard let (range, rect) = Self.sourceGeometry(item) else { continue }
             if NSLocationInRange(charOffset, range) || (range.length == 0 && range.location == charOffset) { return rect.minY }
-            if range.location >= charOffset { best = min(best ?? rect.minY, rect.minY) }
+            if range.location >= charOffset {
+                best = min(best ?? rect.minY, rect.minY)
+            } else if NSMaxRange(range) > last?.end ?? -1 {
+                last = (NSMaxRange(range), rect.minY)
+            }
         }
-        return best ?? 0
+        // Past every item — the chapter's end, where an id with nothing after it sits — is
+        // shown where the last character is: the first item that ends last, as the search
+        // above finds for that character (a ruby's base, not its reading under it).
+        return best ?? last?.y ?? 0
     }
 
     /// The source offset at a document-space y — the inverse of
