@@ -2,6 +2,21 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.53.0] - 2026-12-22
+
+### Added
+
+- Author page breaks: with `BrowserLayoutConfig.honorsPageBreaks`, a box in the flow of the page with `break-before: page` (also `always`, `left`, `right`, `recto`, `verso`, or the CSS 2.1 `page-break-before: always`, `left`, `right`) starts a new page when content is on the page in progress. Its own block-start margin stays above it on the new page, and the margins before the break go with the page left (CSS Fragmentation §5.2); with paragraphs that have no margin of their own, its first line sits where the first line after a full page does.
+  - A break never ends a page with nothing on it: one before the chapter's first content, one right after another and one with nothing after it end no page, nor does an empty box's background. The page a break ends is not stretched by 底部對齊.
+  - The break is the box's own: a break before a box's first child is the box's too (CSS Fragmentation §3.1), so its background, borders and list marker go to the new page with the child; a box that starts its parent, both breaking, breaks once; the boxes the engine makes inside it (a paragraph split around a block or a 對話氣泡) do not break again; a table breaks with its caption.
+  - Only in the flow of the page: a box in a float, a positioned box, a flex container, a table or an inline-block, or beside a float taller than a page or inside a box's overflow, breaks no page. A box below such a float or overflow does.
+  - Paged layout only, horizontal and vertical; scroll layout ignores it. Off, the default, the property is read and lays out nothing.
+  - Not yet: `break-after`; a chapter `centersSinglePage` centres is centred as one page on each page its breaks make; a kept margin that leaves the box's first line no room on the new page carries the line to the page after; a positioned box after a break inside its containing block moves with the break.
+
+### Changed
+
+- Nothing is laid out differently with `honorsPageBreaks` off: of 41,523 page layouts of 13,841 test chapters, measured on 0.51.0 with this change, none changes (one chapter reports another of its missing pictures first, as it already varied). The computed style holds the new property out of line, as `caption-side`.
+
 ## [0.52.0] - 2026-12-22
 
 ### Added
