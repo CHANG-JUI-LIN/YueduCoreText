@@ -1021,15 +1021,7 @@ final class ComputedStyleTreeBuilder {
             style.isHidden = true
         }
         if closedDialog, style.display == .none { style.isHidden = true }
-        if case .length(let length) = style.textIndent {
-            switch length {
-            case .em, .rem, .pt:
-                if let pixels = CSSLengthResolver.resolve(length, emBase: style.fontSize, remBase: rootFontSize, percentBase: 0) {
-                    style.textIndent = .length(.px(pixels))
-                }
-            default: break
-            }
-        }
+        style.textIndent = style.textIndent.resolvedAtElement(fontSize: style.fontSize, rootFontSize: rootFontSize)
         style.finalizeLineHeight(rootFontSize: rootFontSize)
         style.finalizeLetterSpacing(rootFontSize: rootFontSize)
         style.finalizeBorderLengths(rootFontSize: rootFontSize)
@@ -1199,16 +1191,7 @@ extension ComputedStylePropertyApplier {
                 apply(key: key, value: value, to: &style, ctx: ctx)
             }
         }
-        if case .length(let length) = style.textIndent {
-            switch length {
-            case .em, .rem, .pt:
-                if let pixels = CSSLengthResolver.resolve(length, emBase: style.fontSize, remBase: config.rootFontSize,
-                                                          percentBase: 0) {
-                    style.textIndent = .length(.px(pixels))
-                }
-            default: break
-            }
-        }
+        style.textIndent = style.textIndent.resolvedAtElement(fontSize: style.fontSize, rootFontSize: config.rootFontSize)
         // `end` by the paragraph's direction, as the cascade turns it.
         ComputedStyleTreeBuilder.resolveEndAlignments(&style)
         style.finalizeLineHeight(rootFontSize: config.rootFontSize)
