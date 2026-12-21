@@ -762,9 +762,12 @@ enum BoxTreeBuilder {
         wrapperStyle.marginBottom = style.marginBottom; wrapperStyle.marginLeft = style.marginLeft
         table.style.marginTop = .px(0); table.style.marginRight = .px(0)
         table.style.marginBottom = .px(0); table.style.marginLeft = .px(0)
-        // Where the box goes is the wrapper's too.
+        // Where the box goes is the wrapper's too, and the page break before it: a caption
+        // above the table goes with it.
         wrapperStyle.cssFloat = style.cssFloat; wrapperStyle.cssClear = style.cssClear
         table.style.cssFloat = .none; table.style.cssClear = .none
+        wrapperStyle.breaksPageBefore = style.breaksPageBefore
+        table.style.breaksPageBefore = false
         // A table is at least as wide as its captions' narrowest (WebKit
         // `RenderTable::computePreferredLogicalWidths`): S025's two one-letter
         // cells under a long caption widen to its longest word, sharing the
@@ -2097,6 +2100,9 @@ enum BoxTreeBuilder {
         // The parent's rotation already turns this box with it; keeping the
         // declaration would rotate the wrapper a second time about its own center.
         style.transformRotate = nil
+        // A page break goes before the box that asked for it: a second box made in it (the
+        // words after a 對話氣泡 split off its paragraph) broke the page again.
+        style.breaksPageBefore = false
         return style
     }
 

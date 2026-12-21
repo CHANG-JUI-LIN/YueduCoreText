@@ -221,6 +221,16 @@ public struct BrowserLayoutConfig {
     /// chapter longer than a page lays out as without it. Paged layout only; scroll
     /// layout ignores it. Geometry, not a cascade input.
     public var centersSinglePage: Bool = false
+    /// Author page breaks (`break-before: page`, `page-break-before: always`): a box that asks
+    /// for one starts a new page when content is on the page before it, its own block-start
+    /// margin kept above it (CSS Fragmentation §5.2). A break never ends a page with nothing
+    /// on it: one before the chapter's first content, after another break or at its end ends
+    /// no page. Only in the flow of the page: not in a float, a positioned box, a flex
+    /// container, a table or an inline-block. Paged layout only; scroll layout ignores it.
+    /// Not combined with `centersSinglePage` yet: a chapter it centres is centred on every
+    /// page its breaks make. Off, the property is read and laid out as nothing. Geometry,
+    /// not a cascade input.
+    public var honorsPageBreaks: Bool = false
     /// What the host draws into pictures before layout (`BrowserExternalEmbedKind`):
     /// admission accepts a chapter with these, and the chapter's evaluation lists each
     /// one to draw (`BrowserChapterEvaluation.externalRenderRequests`). Empty turns
@@ -253,6 +263,7 @@ public struct BrowserLayoutConfig {
         cjkTypographyStyle: CJKTypographyStyle? = nil,
         bottomJustify: Bool = false,
         centersSinglePage: Bool = false,
+        honorsPageBreaks: Bool = false,
         onDiagnostic: ((CSSFrontendDiagnostic) -> Void)? = nil
     ) {
         self.renderWidth = renderWidth
@@ -274,6 +285,7 @@ public struct BrowserLayoutConfig {
         self.cjkTypographyStyle = cjkTypographyStyle
         self.bottomJustify = bottomJustify
         self.centersSinglePage = centersSinglePage
+        self.honorsPageBreaks = honorsPageBreaks
         self.onDiagnostic = onDiagnostic
     }
 
@@ -1243,6 +1255,21 @@ enum ComputedStylePropertyApplier {
         }
     }
 
+    /// `break-before` and its CSS 2.1 spelling `page-break-before`, kept out of `apply` as
+    /// `applyCaptionSide` is: a value that forces a page break sets it, one that does not
+    /// (`auto`, `avoid`, a column or region break) clears it. A value it does not know is
+    /// dropped, and the one before it stands.
+    @inline(never)
+    fileprivate static func applyBreakBefore(_ value: String, to style: inout ComputedStyle, ctx: ApplyContext) {
+        switch value {
+        case "page", "always", "left", "right", "recto", "verso": style.breaksPageBefore = true
+        case "auto", "avoid", "avoid-page", "avoid-column", "column", "avoid-region", "region", "initial", "unset":
+            style.breaksPageBefore = false
+        case "inherit": style.breaksPageBefore = ctx.parent.breaksPageBefore
+        default: break
+        }
+    }
+
     /// `text-orientation`, kept out of `apply` as `applyCaptionSide` is. A value it does
     /// not know is dropped, and the one before it stands.
     @inline(never)
@@ -1493,6 +1520,8 @@ enum ComputedStylePropertyApplier {
             }
         case "caption-side":
             applyCaptionSide(value, to: &style, ctx: ctx)
+        case "break-before", "page-break-before":
+            applyBreakBefore(value, to: &style, ctx: ctx)
         case "text-orientation", "-webkit-text-orientation", "-epub-text-orientation":
             applyTextOrientation(value, prefixed: key != "text-orientation", to: &style, ctx: ctx)
         case "object-fit":

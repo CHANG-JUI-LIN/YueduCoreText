@@ -446,6 +446,7 @@ extension BlockBox {
     var isRowOfSeveralCells: Bool { children.count > 1 && style.display == .tableRow }
     var styleIsListItem: Bool { style.isListItem }
     var styleClear: CSSClear { style.cssClear }
+    var styleBreaksPageBefore: Bool { style.breaksPageBefore }
     var styleFloat: CSSFloat { style.cssFloat }
     var styleTextIndent: CSSTextIndent { style.textIndent }
     var styleFontSize: CGFloat { style.fontSize }

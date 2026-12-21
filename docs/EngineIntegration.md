@@ -114,9 +114,9 @@ so the compiler moves them as one value.
 
 ## Adapter and drawing boundary
 
-Reader retains chapter/spine management, CoreTextPageEngine fallback, browserAuto policy,
-fixed-layout EPUB, legacy vertical/TXT/online paths, bars/background preferences, navigation,
-gestures, annotations and playback. It receives package fragments/display items and uses
+Reader retains chapter/spine management, browserAuto policy, fixed-layout EPUB, each
+format's resource adapter (EPUB, TXT, Markdown, online chapters), bars/background preferences,
+navigation, gestures, annotations and playback. It receives package fragments/display items and uses
 package source/geometry queries. Its optional regex text transform changes attributes only;
 its decoration closure draws Reader-specific effects, never a whole document/page.
 

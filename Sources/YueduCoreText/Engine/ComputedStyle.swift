@@ -345,6 +345,7 @@ struct Positioning: Equatable {
     var textAlignLastIsEnd = false
     var paragraphIsRightToLeft = false
     var textOrientation: CSSTextOrientation = .mixed
+    var breaksPageBefore = false
 }
 
 struct ComputedStyle: Equatable {
@@ -443,6 +444,13 @@ struct ComputedStyle: Equatable {
 
     /// Table `border-collapse`; layout only ever runs on `.separate`.
     var borderCollapse: CSSBorderCollapse = .separate
+    /// `break-before` (or `page-break-before`) forces a page break before the box: `page`,
+    /// `always`, `left`, `right`, `recto`, `verso`. Not inherited. Honoured only where the host
+    /// asks for it (`BrowserLayoutConfig.honorsPageBreaks`). Out of line (`positioningStorage`).
+    var breaksPageBefore: Bool {
+        get { positioning.breaksPageBefore }
+        set { positioning.breaksPageBefore = newValue }
+    }
     /// `caption-side: bottom`. Inherited. Out of line (`positioningStorage`).
     var captionSideBottom: Bool {
         get { positioning.captionSideBottom }

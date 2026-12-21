@@ -145,6 +145,8 @@ public func drawFirstViewport(of document: BrowserScrollDocument, in context: CG
 
 ## 支持范围
 
+0.52.0 能按作者的换页分页：开启 `BrowserLayoutConfig.honorsPageBreaks` 后，写了 `break-before: page`（或 `page-break-before: always`）的盒子，在它前面那页已经有内容时从新的一页开始，自己的上边距留在上面。换页不会结束一张没有内容的页；浮动、flex 容器、表格和 inline-block 里的盒子不换页；滚动排版不理会。
+
 0.17.0 会排基字里除了文字还有 ruby 的 ruby（青空文库在一段词上标读音、其中一字另有注记时就这样写），并公开 `VerticalAlignShift`：WebKit 把 `super` 与 `sub` 移多远。0.16.0 会排竖排里的图片，行内与区块都行：图片直立，行内图片照 WebKit 的位置居中在它那一栏。0.15.0 会排在基字下方的注音（`ruby-position: under`）与两侧都有读音的嵌套 ruby（青空文库就这样写），注音与行高都照 WebKit 的位置。0.14.0 会画 `text-emphasis` 着重号（青空文库的傍点就是），横排竖排都画，行会长高容纳它们。0.13.0 会画列表符号，区块边距、标题、`hr`、行内元素、文字装饰线和 `q` 都按 WebKit 的默认样式表，大部分章节的版面会变（见 [changelog](CHANGELOG.md)）。0.12.0 新增 `BrowserChapterDocument.principalWritingMode`，宿主可以让每份文档用它自己的书写方向排版。0.11.0 让每张图片在 sourceText 里占一个 U+FFFC，整页图片的页面因此有自己的位置。图片之后的偏移各往后移一；对照 0.10 存下的偏移请用 `BrowserPictureOffsets.migrated(_:)` 换算一次（见[更新记录](CHANGELOG.md)）。这一版也把 inline-block 排成单一方块、支持分隔边框表格，并读取 viewport 单位、`letter-spacing`、`vertical-align: super/sub` 与 `rotate()`。
 
 0.10.0 让章节的解析与评估结果跨隔离域移交：`BrowserChapterDocument.parse(input:)` 与 `BrowserChapterDocument.evaluate(_:configuration:writingMode:)` 不在调用方的 actor 上执行，并以 `sending` 交回 document 与 evaluation。两个类型仍不是 Sendable，因为它们持有章节的 DOM 与宿主配置里的闭包。0.10.1 的文档补充：交给 `evaluate` 的配置必须是 disconnected 的值，请在 nonisolated 函数里创建，不要在 actor 隔离的方法里创建。

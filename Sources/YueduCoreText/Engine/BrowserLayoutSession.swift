@@ -432,7 +432,8 @@ public final class BrowserLayoutSession {
             box: result.rootBox,
             pageSize: pageSize,
             contentInsets: LogicalFlow.pageInsets(config, pageSize: pageSize, root: result.rootBox),
-            bottomJustify: config.pagesBottomJustify
+            bottomJustify: config.pagesBottomJustify,
+            honorsPageBreaks: config.honorsPageBreaks
         )
         #if DEBUG
         BrowserLayoutDeviceDiagnostic.summary("🔬 BROWSER_DEVICE sessionEnsure walkerCreated spine=\(diagnosticSpine) pageSize=\(canvasSize) rootLines=\(result.rootBox.lines.count) rootChildren=\(result.rootBox.children.count)")

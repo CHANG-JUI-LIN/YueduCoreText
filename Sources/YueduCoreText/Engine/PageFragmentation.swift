@@ -546,9 +546,8 @@ struct PageWalker {
     /// - `forcedBreak`: an author break (`break-before`/`page-break-before`).
     ///   The margin AFTER the break is retained.
     ///
-    /// The engine does not parse `break-before`/`break-after` yet, so nothing
-    /// produces `forcedBreak` today. The case is modeled rather than assumed so
-    /// that adding forced breaks cannot silently start eating their margins.
+    /// Produced by `breakPage(before:)`, where the host honours them
+    /// (`honorsPageBreaks`).
     private enum FragmentainerEntry {
         case flowStart
         case flowStartWithoutLeadingMargin
@@ -556,6 +555,25 @@ struct PageWalker {
         case forcedBreak
     }
     private var pageEntry: FragmentainerEntry
+
+    /// `BrowserLayoutConfig.honorsPageBreaks`; false in a scroll column.
+    let honorsPageBreaks: Bool
+    /// An author page break before the box last entered (`break-before: page`): where the
+    /// box's margin box starts, in walker document coordinates (before `flowShift`). Taken
+    /// by the next step placed that is not a box's end (`place`), so a break with nothing
+    /// after it ends no page.
+    private var pendingForcedBreak: CGFloat?
+    /// An author page break before a box entered while the walk was gathered (`nextStep`),
+    /// and the walk (`stepBudget`) that entered it. Taken only if that walk's step ends the
+    /// gathering: the box starts below what was gathered, as after a tall float or a box's
+    /// overflow. A box beside them or inside them breaks no page.
+    private var gatheredForcedBreak: (top: CGFloat, walk: Int)?
+    /// The walk that gave the last step gathered.
+    private var lastGatheredWalk = 0
+    /// Whether the gathering ended on a step below what it gathered, not at the walk's end.
+    private var gatheringLeftItsBoxes = false
+    /// The break the last of the gathered steps takes when it is placed.
+    private var forcedBreakBeforeLastGathered: CGFloat?
 
     /// 底部對齊 (legado `textBottomJustify`): when a page ends because the next
     /// text line no longer fits, the leftover space below its last line is spread
@@ -636,6 +654,7 @@ struct PageWalker {
         contentInsets: PlatformEdgeInsets = .zero,
         isContinuous: Bool = false,
         bottomJustify: Bool = false,
+        honorsPageBreaks: Bool = false,
         keepsLeadingMargin: Bool = true
     ) {
         // Phase 2C: the canvas is the actual page viewport, not the content
@@ -648,6 +667,7 @@ struct PageWalker {
         // A scroll column has no page bottom. The paged callers walk in logical
         // coordinates, so they decide the writing mode (`BrowserLayoutConfig`).
         self.bottomJustify = bottomJustify && !isContinuous
+        self.honorsPageBreaks = honorsPageBreaks && !isContinuous
         self.pageHeight = max(1, pageSize.height - contentInsets.top - contentInsets.bottom)
         self.pageRect = PageLocalRect(rawValue: CGRect(origin: .zero, size: pageSize))
         self.contentInsets = contentInsets
@@ -733,10 +753,18 @@ struct PageWalker {
     /// together.
     mutating func nextStep() -> Step? {
         // Held in reverse: the next step is the last.
-        if let next = sideBySideSteps.popLast() { return next }
+        if let next = sideBySideSteps.popLast() {
+            if sideBySideSteps.isEmpty, let top = forcedBreakBeforeLastGathered {
+                forcedBreakBeforeLastGathered = nil
+                if pendingForcedBreak == nil { pendingForcedBreak = top }
+            }
+            return next
+        }
         let step = walkToNextStep()
         guard sideBySide != nil || besideFloat != nil || overflowEnd != nil else { return step }
         var gathered = step.map { [$0] } ?? []
+        lastGatheredWalk = stepBudget
+        gatheringLeftItsBoxes = false
         var sortTops: [Int: CGFloat] = [:]
         if overflowEnd != nil {
             gatherOverflow(into: &gathered)
@@ -753,8 +781,14 @@ struct PageWalker {
             }
             return (top, index, step)
         }
-        sideBySideSteps = keyed.sorted { $0.top != $1.top ? $0.top < $1.top : $0.index < $1.index }
-            .reversed().map(\.step)
+        let sorted = keyed.sorted { $0.top != $1.top ? $0.top < $1.top : $0.index < $1.index }
+        if let noted = gatheredForcedBreak {
+            gatheredForcedBreak = nil
+            if gatheringLeftItsBoxes, noted.walk == lastGatheredWalk, sorted.last?.index == gathered.count - 1 {
+                forcedBreakBeforeLastGathered = noted.top
+            }
+        }
+        sideBySideSteps = sorted.reversed().map(\.step)
         return nextStep()
     }
 
@@ -784,7 +818,11 @@ struct PageWalker {
                 floatAwaitingPiece = gathered.count
             }
             gathered.append(next)
-            if let float = besideFloat, float.inside == nil, next.blockStart >= float.bottom - 0.001 { break }
+            lastGatheredWalk = stepBudget
+            if let float = besideFloat, float.inside == nil, next.blockStart >= float.bottom - 0.001 {
+                gatheringLeftItsBoxes = true
+                break
+            }
         }
         besideFloat = nil
         return sortTops
@@ -798,7 +836,10 @@ struct PageWalker {
     private mutating func gatherOverflow(into gathered: inout [Step]) {
         while true {
             if sideBySide == nil, besideFloat == nil, overflowOpen == 0, let end = overflowEnd,
-               let last = gathered.last, last.blockStart >= end - 0.001 { break }
+               let last = gathered.last, last.blockStart >= end - 0.001 {
+                gatheringLeftItsBoxes = true
+                break
+            }
             let wasSideBySide = sideBySide != nil
             guard let next = walkToNextStep() else {
                 // The end of a line side by side, or of the walk.
@@ -806,6 +847,7 @@ struct PageWalker {
                 break
             }
             gathered.append(next)
+            lastGatheredWalk = stepBudget
             if let float = besideFloat, float.inside == nil, next.blockStart >= float.bottom - 0.001 {
                 besideFloat = nil
             }
@@ -1072,6 +1114,7 @@ struct PageWalker {
                     }
                 }
                 childFrame.sharedLineSerial = parent.sharedLineSerial
+                if honorsPageBreaks { noteForcedBreak(before: child, at: childFrame) }
                 if !isContinuous, !child.isAbsolutelyPositioned, child.holdsOverflow, let end = child.overflowBlockEnd,
                    overflowEnd != nil || (sideBySide == nil && besideFloat == nil) {
                     overflowEnd = max(overflowEnd ?? -.infinity, childFrame.borderY + end)
@@ -1465,6 +1508,16 @@ struct PageWalker {
         // forever — a chapter laid out and evicted leaked fragmentCount * 60
         // bytes of *accounting*, which is exactly the monotonic growth
         // MemoryTracker exists to disprove. One owner per artifact type.
+        guard let top = pendingForcedBreak, step.takesForcedBreak else { return placeStep(step) }
+        pendingForcedBreak = nil
+        guard let ended = breakPage(before: top) else { return placeStep(step) }
+        // The step lands on the page the break began; should it end that page too (a picture
+        // taller than the page), its pages come after the one the break ended.
+        if let placed = placeStep(step) { undeliveredPages.insert(placed, at: undeliveredHead) }
+        return ended
+    }
+
+    private mutating func placeStep(_ step: Step) -> PageFragments? {
         switch step {
         case .inlineLineStart(let line):
             return placeInlineLineStart(line)
@@ -1481,6 +1534,66 @@ struct PageWalker {
         case .image(let frag):
             return placeImage(frag)
         }
+    }
+
+    /// Notes an author page break before `child`, entered at `frame`, for the next step placed.
+    /// Only in the flow of the page (`carriesForcedBreaks`): in a float, a flex container, a
+    /// table or an inline-block, what sits beside the box stays on the page before. While the
+    /// walk is gathered (`nextStep`), the steps placed next are not the box's, so the break
+    /// waits for the gathering to end (`gatheredForcedBreak`); of the boxes one walk enters,
+    /// the outermost's. A box that starts its parent, both breaking, breaks once, before the
+    /// parent's margin box.
+    @inline(never)
+    private mutating func noteForcedBreak(before child: BlockBox, at frame: BoxFrame) {
+        guard frame.sharedLineSerial == nil, Self.canBreakBefore(child), Self.breaksPageBefore(child),
+              stack.allSatisfy({ Self.carriesForcedBreaks($0.box) }) else { return }
+        let top = frame.borderY - LogicalGeometry.blockStart(edge: child.margins, mode: writingMode)
+        if sideBySide == nil, besideFloat == nil, overflowEnd == nil {
+            if pendingForcedBreak == nil { pendingForcedBreak = top }
+        } else if gatheredForcedBreak?.walk != stepBudget {
+            gatheredForcedBreak = (top, stepBudget)
+        }
+    }
+
+    /// Whether a page break goes before `box`: its own, or its first child's, which is the box's
+    /// too (CSS Fragmentation §3.1): the box's background, borders and list marker go to the new
+    /// page with the child, not left at the foot of the page before.
+    private static func breaksPageBefore(_ box: BlockBox) -> Bool {
+        var box = box
+        while !box.styleBreaksPageBefore {
+            guard carriesForcedBreaks(box), let first = box.children.first, canBreakBefore(first) else { return false }
+            box = first
+        }
+        return true
+    }
+
+    /// Whether a box can take a page break before it: in the flow, and not laid beside others.
+    private static func canBreakBefore(_ box: BlockBox) -> Bool {
+        !box.isOutOfFlow && box.flexItem == nil && !box.style.display.isTableInternal
+            && box.style.display != .tableCaption
+    }
+
+    /// Whether an author page break before a box inside `box` is honoured: `box` is in the
+    /// flow, and neither lays its children side by side nor is laid beside others.
+    private static func carriesForcedBreaks(_ box: BlockBox) -> Bool {
+        canBreakBefore(box) && !box.style.isFlexContainer && box.style.display != .table
+    }
+
+    /// Ends the page in progress for an author break before content whose margin box starts
+    /// at `top` (walker document coordinates, before `flowShift`): that content starts the next
+    /// page with its own block-start margin above it, and what lay between it and the content
+    /// before goes with the page left (CSS Fragmentation §5.2). The page left is not stretched
+    /// by 底部對齊: no line ran out of room on it. A page with nothing on it yet is not ended,
+    /// so a break never leaves a page without a position to turn to.
+    @inline(never)
+    private mutating func breakPage(before top: CGFloat) -> PageFragments? {
+        guard currentPageHasInk else { return nil }
+        let target = currentIndex + 1
+        flowShift += CGFloat(target) * pageHeight - (top + flowShift)
+        let ended = advanceToPage(target)
+        pageEntry = .forcedBreak
+        forgetAdjoiningMargin()
+        return ended
     }
 
     /// A float that fits a full fragmentainer is atomic. The structural marker
@@ -1558,7 +1671,8 @@ struct PageWalker {
                 var withoutMargin = PageWalker(
                     box: rootBox, pageSize: pageRect.rawValue.size, writingMode: writingMode,
                     contentInsets: contentInsets, isContinuous: isContinuous,
-                    bottomJustify: bottomJustify, keepsLeadingMargin: false
+                    bottomJustify: bottomJustify, honorsPageBreaks: honorsPageBreaks,
+                    keepsLeadingMargin: false
                 )
                 if let first = withoutMargin.layoutNextPage(), Self.hasInk(first.fragments) {
                     self = withoutMargin
@@ -1628,9 +1742,8 @@ struct PageWalker {
             currentPage = []
             currentPageLineSerials = []
             appendActiveDecorationFragmentsForCurrentPage()
-            // Pagination itself ran out of room: an UNFORCED break. Author
-            // breaks would set `.forcedBreak` instead, and the engine does not
-            // parse them yet.
+            // Pagination itself ran out of room: an UNFORCED break. An author
+            // break sets `.forcedBreak` after this (`breakPage(before:)`).
             pageEntry = .unforcedBreak
         }
         return flushed
@@ -2603,11 +2716,13 @@ enum PageFragmentation {
         pageSize: CGSize,
         writingMode: ReaderWritingMode = .horizontal,
         contentInsets: PlatformEdgeInsets = .zero,
-        bottomJustify: Bool = false
+        bottomJustify: Bool = false,
+        honorsPageBreaks: Bool = false
     ) -> [PageFragments] {
         var walker = PageWalker(
             box: box, pageSize: pageSize, writingMode: writingMode,
-            contentInsets: contentInsets, bottomJustify: bottomJustify
+            contentInsets: contentInsets, bottomJustify: bottomJustify,
+            honorsPageBreaks: honorsPageBreaks
         )
         while walker.layoutNextPage() != nil {}
         return walker.completedPages
@@ -2717,6 +2832,17 @@ extension PageWalker.Step {
         case .ruby(let ruby): return ruby.placementRect.maxY
         case .monolith(let box): return box.marginRect.height > 0 && !box.isFloatTallerThanPage ? box.marginRect.maxY : nil
         case .fill, .fillEnd, .text: return nil
+        }
+    }
+
+    /// Whether placing the step takes an author break noted before it (`place`): anything but
+    /// a box's end, which the content before the break draws, and the background of a box
+    /// with no extent, which draws nothing.
+    var takesForcedBreak: Bool {
+        switch self {
+        case .fillEnd: return false
+        case .fill(let fill): return fill.rect.height > 0
+        default: return true
         }
     }
 

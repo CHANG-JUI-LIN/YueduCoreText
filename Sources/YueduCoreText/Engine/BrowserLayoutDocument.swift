@@ -395,7 +395,8 @@ final class BrowserLayoutDocument {
                     box: pipeline.rootBox,
                     pageSize: pageSize,
                     contentInsets: LogicalFlow.pageInsets(config, pageSize: pageSize, root: pipeline.rootBox),
-                    bottomJustify: config.pagesBottomJustify
+                    bottomJustify: config.pagesBottomJustify,
+                    honorsPageBreaks: config.honorsPageBreaks
                 )
             }
         }
