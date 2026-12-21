@@ -2,6 +2,27 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.51.0] - 2026-12-21
+
+### Fixed
+
+- A chapter whose markup nests deeply no longer overflows the stack of the thread that lays it out. Styling, the box tree and layout recurse once per level of nesting, and in a release build a level costs up to 33 KB of stack (an unclosed `<font>` per paragraph). The Swift concurrency threads layout ran on have 512 KB, so about a dozen such levels killed the process, and markup that never closes an element nests one level deeper per paragraph; the deepest chapter of the 36-book fidelity corpus nests 10.
+  - The parse bounds the tree at 64 levels below `<body>` (`HTMLNestingLimit`): a deeper subtree is rebuilt flat, in document order, each run of text and pictures in a copy of its element (tag and attributes). What is lost is inheritance between the levels past the limit.
+  - Layout runs on threads with an 8 MB stack (`LayoutStack`): `BrowserChapterDocument.parse(input:)` and `evaluate(_:configuration:writingMode:)`, and every step of `BrowserPageLayoutOwner` and `BrowserViewportLayoutOwner`, whose actors run on a layout thread of their own. A task that awaits them keeps its cancellation, its task-local values and its priority.
+
+### Added
+
+- `LayoutStack.run(_:_:)` and `perform(_:_:)` run work on a layout thread and hand the result back to the caller, for the synchronous entry points: `HTMLLayoutDocument(evaluation:)` with `prepareContinuous`, `BrowserContinuousLayout.makeDocument`, and a `BrowserViewportLayoutOwner`'s creation.
+
+### Changed
+
+- No chapter nested within the limit is laid out differently: of 41,523 page layouts of 13,841 test chapters, none changes (one chapter reports another of its missing pictures first, as it already varied), and the render fidelity measurement (36 books, 567 chapters) scores exactly as 0.50.1.
+- An owner's layout thread starts with its first step and ends when the owner is released; each `LayoutStack` call has a thread of its own for as long as it runs.
+
+### Migration
+
+- A host that calls the synchronous entry points from a Swift concurrency thread or the main thread moves those calls into `LayoutStack.run(_:_:)` or `perform(_:_:)`. Called outside them they still recurse on the caller's stack, which a chapter nested about a dozen levels deep overflows.
+
 ## [0.50.1] - 2026-12-21
 
 ### Fixed
