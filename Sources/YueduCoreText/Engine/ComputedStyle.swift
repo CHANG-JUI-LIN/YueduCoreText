@@ -720,6 +720,13 @@ extension ComputedStyle {
         pendingLetterSpacingLength = nil
     }
 
+    /// After `finalizeLetterSpacing`: only text in the host's spacing indents by it.
+    mutating func finalizeTextIndent(rootFontSize: CGFloat, countsLetterSpacing: Bool) {
+        textIndent = textIndent.resolvedAtElement(
+            fontSize: fontSize, rootFontSize: rootFontSize,
+            characterSpacing: countsLetterSpacing && letterSpacing == nil ? configLetterSpacing : 0)
+    }
+
     mutating func finalizeBorderLengths(rootFontSize: CGFloat) {
         func resolved(_ length: CSSLength?) -> CGFloat? {
             guard let length else { return nil }

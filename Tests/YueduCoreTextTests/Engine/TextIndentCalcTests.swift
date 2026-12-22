@@ -55,11 +55,13 @@ struct TextIndentCalcTests {
     }
 
     /// Every character's rect, grouped into lines along the flow.
-    private static func lines(css: String, writingMode: ReaderWritingMode, letterSpacing: CGFloat) async throws -> [[CGRect]] {
+    private static func lines(css: String, writingMode: ReaderWritingMode, letterSpacing: CGFloat,
+                              letterSpacesTextIndent: Bool = false) async throws -> [[CGRect]] {
         let text = String(repeating: "永", count: 40)
-        let config = BrowserLayoutConfig(renderWidth: 220, renderHeight: 220, rootFontSize: 20,
+        var config = BrowserLayoutConfig(renderWidth: 220, renderHeight: 220, rootFontSize: 20,
                                          fontFamilies: ["PingFangSC-Regular"], letterSpacing: letterSpacing,
                                          writingMode: writingMode)
+        config.letterSpacesTextIndent = letterSpacesTextIndent
         let doc = HTMLLayoutDocument(html: "<p>\(text)</p>", css: [css], configuration: config)
         let session = try doc.makePageSession()
         try await session.finish()
@@ -96,5 +98,60 @@ struct TextIndentCalcTests {
                                          writingMode: writingMode, letterSpacing: spacing)
         try #require(plain.count >= 2 && plain[0].count >= 2 && plain[1].count >= 4)
         #expect(abs(along(plain[1][3]) - along(plain[0][1]) - 2 * spacing) < 0.01)
+    }
+
+    // MARK: - letterSpacesTextIndent
+
+    private static func spacedIndent(_ author: String, body: String = "<p>A</p>", spacing: CGFloat = 3,
+                                     on: Bool = true) throws -> CSSTextIndent {
+        var config = BrowserLayoutConfig(rootFontSize: 20, letterSpacing: spacing)
+        config.letterSpacesTextIndent = on
+        let input = CSSFrontendInput.currentCompatibility(html: "<html><head></head><body>\(body)</body></html>",
+                                                          cssTexts: [author])
+        var metrics = LayoutMetrics()
+        let result = try CurrentCSSFrontend().buildStyleTree(input: input, config: config, metrics: &metrics)
+        return try #require(nodes(result.rootNode).first { $0.tag == "p" }).style.textIndent
+    }
+
+    @Test("asked to, an indent of characters takes the host's letter spacing of each")
+    func countsTheSpacingOfItsCharacters() throws {
+        #expect(try Self.spacedIndent("p { text-indent: 2em }") == .length(.px(46)))
+        #expect(try Self.spacedIndent("p { text-indent: 2em; font-size: 30px }") == .length(.px(66)))
+        #expect(try Self.spacedIndent("p { text-indent: 2rem }") == .length(.px(46)))
+        #expect(try Self.spacedIndent("p { text-indent: calc(2em + 5px) }") == .length(.px(51)))
+        #expect(try Self.spacedIndent("p { text-indent: 2em }", spacing: -1) == .length(.px(38)))
+        // Counted once, where it is declared, however deep it inherits.
+        #expect(try Self.spacedIndent("body { text-indent: 2em }", body: "<div><p>A</p></div>") == .length(.px(46)))
+        #expect(try Self.spacedIndent("", body: "<p style='text-indent: 2em'>A</p>") == .length(.px(46)))
+    }
+
+    @Test("what is not an indent of characters in the host's spacing is laid out as written")
+    func leavesOtherIndents() throws {
+        #expect(try Self.spacedIndent("p { text-indent: 2em }", on: false) == .length(.px(40)))
+        #expect(try Self.spacedIndent("p { text-indent: 2em }", spacing: 0) == .length(.px(40)))
+        #expect(try Self.spacedIndent("p { text-indent: 40px }") == .length(.px(40)))
+        #expect(try Self.spacedIndent("p { text-indent: 10% }") == .length(.percent(0.1)))
+        #expect(try Self.spacedIndent("p { text-indent: 0 }") == .length(.px(0)))
+        #expect(try Self.spacedIndent("p { text-indent: -2em; padding-left: 2em }") == .length(.px(-40)),
+                "a hanging indent would leave its box")
+        #expect(try Self.spacedIndent("p { text-indent: 2em; letter-spacing: 1px }") == .length(.px(40)))
+    }
+
+    @Test("a book's 2em sits on the next line's third character",
+          arguments: [ReaderWritingMode.horizontal, .verticalRTL])
+    func bookIndentMeetsTheGrid(writingMode: ReaderWritingMode) async throws {
+        let lines = try await Self.lines(css: "body { margin: 0 } p { margin: 0; text-align: left; text-indent: 2em }",
+                                         writingMode: writingMode, letterSpacing: 3, letterSpacesTextIndent: true)
+        try #require(lines.count >= 2 && lines[0].count >= 2 && lines[1].count >= 4)
+        let along: (CGRect) -> CGFloat = { writingMode == .horizontal ? $0.minX : $0.minY }
+        #expect(abs(along(lines[0][1]) - along(lines[1][3])) < 0.01)
+    }
+
+    @Test("a chapter evaluated one way is cascaded again for the other")
+    func isACascadeInput() {
+        let off = BrowserLayoutConfig(letterSpacing: 3)
+        var on = off
+        on.letterSpacesTextIndent = true
+        #expect(off.cascadeInputs != on.cascadeInputs)
     }
 }

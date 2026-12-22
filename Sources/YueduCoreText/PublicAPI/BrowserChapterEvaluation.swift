@@ -183,6 +183,7 @@ extension BrowserLayoutConfig {
         let lineSpacing: CGFloat
         let paragraphSpacing: CGFloat
         let letterSpacing: CGFloat
+        let letterSpacesTextIndent: Bool
         let isBold: Bool
         let defaultTextAlignment: NSTextAlignment
         /// Logical properties resolve to physical sides by writing mode.
@@ -198,7 +199,8 @@ extension BrowserLayoutConfig {
     var cascadeInputs: CascadeInputs {
         CascadeInputs(rootFontSize: rootFontSize, fontFamilies: fontFamilies, textColor: textColor,
                       backgroundColor: backgroundColor, lineHeight: lineHeight, lineSpacing: lineSpacing,
-                      paragraphSpacing: paragraphSpacing, letterSpacing: letterSpacing, isBold: isBold,
+                      paragraphSpacing: paragraphSpacing, letterSpacing: letterSpacing,
+                      letterSpacesTextIndent: letterSpacesTextIndent, isBold: isBold,
                       defaultTextAlignment: defaultTextAlignment, writingMode: writingMode,
                       textConversion: textConversion?.identifier,
                       supportedExternalEmbeds: supportedExternalEmbeds,

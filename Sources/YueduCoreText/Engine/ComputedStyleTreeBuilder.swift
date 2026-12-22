@@ -179,6 +179,12 @@ public struct BrowserLayoutConfig {
     public var lineSpacing: CGFloat = 0
     public var paragraphSpacing: CGFloat = 0
     public var letterSpacing: CGFloat = 0
+    /// Counts `letterSpacing` in a `text-indent` of characters: each `em` (or `rem`) of a
+    /// positive indent, the book's or the host's, takes the spacing of a character with it,
+    /// so an indent of two characters stays on the grid of the lines below. Where the author
+    /// sets a `letter-spacing` of its own, a hanging (negative) indent, and px and percentage
+    /// indents are laid out as written. Off by default: CSS adds nothing to an `em`.
+    public var letterSpacesTextIndent: Bool = false
     public var isBold: Bool = false
     /// Reader default; an authored text-align declaration still wins in the cascade.
     public var defaultTextAlignment: NSTextAlignment = .natural
@@ -1033,9 +1039,9 @@ final class ComputedStyleTreeBuilder {
             style.isHidden = true
         }
         if closedDialog, style.display == .none { style.isHidden = true }
-        style.textIndent = style.textIndent.resolvedAtElement(fontSize: style.fontSize, rootFontSize: rootFontSize)
         style.finalizeLineHeight(rootFontSize: rootFontSize)
         style.finalizeLetterSpacing(rootFontSize: rootFontSize)
+        style.finalizeTextIndent(rootFontSize: rootFontSize, countsLetterSpacing: readerConfig.letterSpacesTextIndent)
         style.finalizeBorderLengths(rootFontSize: rootFontSize)
         // An absolutely positioned box is a block container whatever it was
         // (CSS 2.1 §9.7): `inline-flex` on a positioned label lays out as `flex`.
@@ -1203,11 +1209,11 @@ extension ComputedStylePropertyApplier {
                 apply(key: key, value: value, to: &style, ctx: ctx)
             }
         }
-        style.textIndent = style.textIndent.resolvedAtElement(fontSize: style.fontSize, rootFontSize: config.rootFontSize)
         // `end` by the paragraph's direction, as the cascade turns it.
         ComputedStyleTreeBuilder.resolveEndAlignments(&style)
         style.finalizeLineHeight(rootFontSize: config.rootFontSize)
         style.finalizeLetterSpacing(rootFontSize: config.rootFontSize)
+        style.finalizeTextIndent(rootFontSize: config.rootFontSize, countsLetterSpacing: config.letterSpacesTextIndent)
         style.finalizeBorderLengths(rootFontSize: config.rootFontSize)
     }
 }

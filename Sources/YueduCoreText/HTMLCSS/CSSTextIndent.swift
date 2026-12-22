@@ -111,20 +111,30 @@ extension CSSTextIndent {
     /// The computed value: `em`, `rem` and `pt` become px against the declaring element's font
     /// size, as CSS computes a length before it inherits; in a `calc()` sum a percentage stays
     /// for layout, which knows the line's width.
-    func resolvedAtElement(fontSize: CGFloat, rootFontSize: CGFloat) -> CSSTextIndent {
+    ///
+    /// `characterSpacing` is the host's letter spacing when the indent counts it
+    /// (`BrowserLayoutConfig.letterSpacesTextIndent`), else 0: each character of a positive
+    /// indent then advances its em plus the spacing.
+    func resolvedAtElement(fontSize: CGFloat, rootFontSize: CGFloat, characterSpacing: CGFloat = 0) -> CSSTextIndent {
         guard case .length(let length) = self else { return self }
+        func spacing(over characters: CGFloat) -> CGFloat {
+            characters > 0 && fontSize > 0 ? characters * characterSpacing : 0
+        }
+        let clamp = { (value: CGFloat) in
+            min(max(value, -CSSLengthResolver.maximumLength), CSSLengthResolver.maximumLength)
+        }
         switch length {
         case .em, .rem, .pt:
             guard let pixels = CSSLengthResolver.resolve(length, emBase: fontSize, remBase: rootFontSize,
                                                          percentBase: 0) else { return self }
-            return .length(.px(pixels))
+            if case .pt = length { return .length(.px(pixels)) }
+            return .length(.px(clamp(pixels + spacing(over: pixels / fontSize))))
         case .calc(var sum):
-            sum.px += sum.em * fontSize + sum.rem * rootFontSize
+            let characters = sum.em * fontSize + sum.rem * rootFontSize
+            sum.px += characters + spacing(over: characters / fontSize)
             sum.em = 0
             sum.rem = 0
-            if sum.percent == 0, sum.vh == 0, sum.vw == 0 {
-                return .length(.px(min(max(sum.px, -CSSLengthResolver.maximumLength), CSSLengthResolver.maximumLength)))
-            }
+            if sum.percent == 0, sum.vh == 0, sum.vw == 0 { return .length(.px(clamp(sum.px))) }
             return .length(.calc(sum))
         default:
             return self
