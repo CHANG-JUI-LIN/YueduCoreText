@@ -2,6 +2,20 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.54.0] - 2026-12-22
+
+### Added
+
+- `BrowserLayoutConfig.letterSpacesTextIndent` counts the host's `letterSpacing` in a `text-indent` of characters: each `em` or `rem` of a positive indent, the book's own or the host's, takes the spacing of one character with it, so an indent of two characters sits on the third character of the lines below. It is counted once, on the element that declares the indent, before the value inherits. An element with a `letter-spacing` of the author's, a hanging (negative) indent, and `px`, `pt` and percentage indents are laid out as written.
+
+### Changed
+
+- Nothing is laid out differently with `letterSpacesTextIndent` off, the default, or with a `letterSpacing` of 0.
+
+### Migration
+
+- A host that sums its spacing into its own indent (`calc(2em + 6px)`, 0.52.0) goes back to the plain `em` when it turns the option on, or the spacing counts twice.
+
 ## [0.53.0] - 2026-12-22
 
 ### Added
