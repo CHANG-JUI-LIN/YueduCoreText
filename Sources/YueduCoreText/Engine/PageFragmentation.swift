@@ -543,8 +543,9 @@ struct PageWalker {
     ///   (`layoutNextPage`). They are discarded, as after an unforced break.
     /// - `unforcedBreak`: pagination ran out of room. The block-start margin
     ///   adjoining the break is discarded.
-    /// - `forcedBreak`: an author break (`break-before`/`page-break-before`).
-    ///   The margin AFTER the break is retained.
+    /// - `forcedBreak`: an author break (`break-before`, `break-after` and their
+    ///   CSS 2.1 spellings). The margin AFTER the break is retained, while the
+    ///   content it goes before still starts on the page.
     ///
     /// Produced by `breakPage(before:)`, where the host honours them
     /// (`honorsPageBreaks`).
@@ -558,10 +559,10 @@ struct PageWalker {
 
     /// `BrowserLayoutConfig.honorsPageBreaks`; false in a scroll column.
     let honorsPageBreaks: Bool
-    /// An author page break before the box last entered (`break-before: page`): where the
-    /// box's margin box starts, in walker document coordinates (before `flowShift`). Taken
-    /// by the next step placed that is not a box's end (`place`), so a break with nothing
-    /// after it ends no page.
+    /// An author page break before the box last entered (`break-before: page`, or the box
+    /// before it `break-after: page`): where the box's margin box starts, in walker document
+    /// coordinates (before `flowShift`). Taken by the next step placed that is not a box's end
+    /// (`place`), so a break with nothing after it ends no page.
     private var pendingForcedBreak: CGFloat?
     /// An author page break before a box entered while the walk was gathered (`nextStep`),
     /// and the walk (`stepBudget`) that entered it. Taken only if that walk's step ends the
@@ -1536,18 +1537,50 @@ struct PageWalker {
         }
     }
 
-    /// Notes an author page break before `child`, entered at `frame`, for the next step placed.
-    /// Only in the flow of the page (`carriesForcedBreaks`): in a float, a flex container, a
-    /// table or an inline-block, what sits beside the box stays on the page before. While the
-    /// walk is gathered (`nextStep`), the steps placed next are not the box's, so the break
-    /// waits for the gathering to end (`gatheredForcedBreak`); of the boxes one walk enters,
-    /// the outermost's. A box that starts its parent, both breaking, breaks once, before the
-    /// parent's margin box.
+    /// Notes an author page break before `child`, about to be entered at `frame` as the next
+    /// child of the box on top of the stack, for the next step placed: the box's own, or one
+    /// after the box before it. Only in the flow of the page (`carriesForcedBreaks`): in a
+    /// float, a flex container, a table or an inline-block, what sits beside the box stays on
+    /// the page before. While the walk is gathered (`nextStep`), the steps placed next are not
+    /// the box's, so the break waits for the gathering to end (`gatheredForcedBreak`); of the
+    /// boxes one walk enters, the outermost's. A box that starts its parent, both breaking,
+    /// breaks once, before the parent's margin box.
     @inline(never)
     private mutating func noteForcedBreak(before child: BlockBox, at frame: BoxFrame) {
-        guard frame.sharedLineSerial == nil, Self.canBreakBefore(child), Self.breaksPageBefore(child),
-              stack.allSatisfy({ Self.carriesForcedBreaks($0.box) }) else { return }
-        let top = frame.borderY - LogicalGeometry.blockStart(edge: child.margins, mode: writingMode)
+        guard let parent = stack.last, parent.sharedLineSerial == nil, !child.isAbsolutelyPositioned else { return }
+        let siblings = parent.box.children
+        let index = parent.childIndex - 1
+        // A break before the first box in its parent is the parent's, noted when that was
+        // entered, or the chapter's start: a positioned box before it does not make a second.
+        guard let previous = siblings[..<index].last(where: { !$0.isAbsolutelyPositioned }) else { return }
+        // A float after the box that breaks goes to the next page too, with the box that
+        // follows it: the break is before whichever of them starts higher.
+        var last = index
+        if Self.breaksPageAfter(previous) {
+            last = siblings[index...].firstIndex { !$0.isOutOfFlow } ?? index
+        } else {
+            guard Self.canBreak(child), Self.breaksPageBefore(child) else { return }
+            // Below such a float the box is past that break already, its own the same one.
+            if previous.isFloated, let above = siblings[..<index].last(where: { !$0.isOutOfFlow }),
+               Self.breaksPageAfter(above) { return }
+        }
+        guard stack.allSatisfy({ Self.carriesForcedBreaks($0.box) }) else { return }
+        let contentStart = frame.borderY - child.frame.minY
+        var top = CGFloat.infinity
+        for box in siblings[index...last] where !box.isAbsolutelyPositioned {
+            // A negative margin would leave the box's top above the page it starts.
+            let margin = max(0, LogicalGeometry.blockStart(edge: box.margins, mode: writingMode))
+            top = min(top, contentStart + box.frame.minY - margin)
+        }
+        // The margin after the break is kept while the content it goes before still starts on
+        // the page. Kept over content it left no room for, it carried that content on to the
+        // page after, and the page the break began was left with nothing on it.
+        if let first = Self.firstPiece(in: siblings[index...], contentStart: contentStart) {
+            let end = first.end - first.edge <= pageHeight ? first.end : first.edge + 1
+            if end - top > pageHeight + 0.001 {
+                top = last == index ? first.edge : min(first.edge, contentStart + siblings[last].frame.minY)
+            }
+        }
         if sideBySide == nil, besideFloat == nil, overflowEnd == nil {
             if pendingForcedBreak == nil { pendingForcedBreak = top }
         } else if gatheredForcedBreak?.walk != stepBudget {
@@ -1561,22 +1594,58 @@ struct PageWalker {
     private static func breaksPageBefore(_ box: BlockBox) -> Bool {
         var box = box
         while !box.styleBreaksPageBefore {
-            guard carriesForcedBreaks(box), let first = box.children.first, canBreakBefore(first) else { return false }
+            guard carriesForcedBreaks(box), let first = box.children.first(where: { !$0.isAbsolutelyPositioned }),
+                  canBreak(first) else { return false }
             box = first
         }
         return true
     }
 
-    /// Whether a box can take a page break before it: in the flow, and not laid beside others.
-    private static func canBreakBefore(_ box: BlockBox) -> Bool {
+    /// Whether a page break goes after `box`: its own, or its last child's, which is the box's
+    /// too (CSS Fragmentation §3.1), so it ends the page after the box's padding and border.
+    private static func breaksPageAfter(_ box: BlockBox) -> Bool {
+        var box = box
+        while canBreak(box) {
+            if box.styleBreaksPageAfter { return true }
+            guard carriesForcedBreaks(box),
+                  let last = box.children.last(where: { !$0.isAbsolutelyPositioned }) else { return false }
+            box = last
+        }
+        return false
+    }
+
+    /// The first of `boxes` with anything in it, in a content box starting at `contentStart`:
+    /// where its border box starts, and where the first piece of it pages cannot divide ends
+    /// (its first line, or a float, a flex line or a band of table rows whole, as the walk
+    /// places them).
+    private static func firstPiece(
+        in boxes: ArraySlice<BlockBox>, contentStart: CGFloat
+    ) -> (edge: CGFloat, end: CGFloat)? {
+        for box in boxes where !box.isAbsolutelyPositioned {
+            let edge = contentStart + box.frame.minY
+            if let line = box.flexItem?.lineRect { return (edge, contentStart + line.maxY) }
+            if box.isFloated { return (edge, edge + box.frame.height + box.margins.bottom) }
+            if box.tableBandRows > 1 { return (edge, edge + box.tableBandHeight) }
+            if box.isRowOfSeveralCells { return (edge, edge + box.frame.height) }
+            let inside = edge + box.borders.top + box.padding.top
+            if let line = box.lines.first { return (edge, inside + line.top + line.height) }
+            if let piece = firstPiece(in: box.children[...], contentStart: inside) { return (edge, piece.end) }
+            if box.frame.height > 0 { return (edge, edge + box.frame.height) }
+        }
+        return nil
+    }
+
+    /// Whether a box can take a page break before or after it: in the flow, and not laid beside
+    /// others.
+    private static func canBreak(_ box: BlockBox) -> Bool {
         !box.isOutOfFlow && box.flexItem == nil && !box.style.display.isTableInternal
             && box.style.display != .tableCaption
     }
 
-    /// Whether an author page break before a box inside `box` is honoured: `box` is in the
+    /// Whether an author page break between the boxes inside `box` is honoured: `box` is in the
     /// flow, and neither lays its children side by side nor is laid beside others.
     private static func carriesForcedBreaks(_ box: BlockBox) -> Bool {
-        canBreakBefore(box) && !box.style.isFlexContainer && box.style.display != .table
+        canBreak(box) && !box.style.isFlexContainer && box.style.display != .table
     }
 
     /// Ends the page in progress for an author break before content whose margin box starts

@@ -447,6 +447,7 @@ extension BlockBox {
     var styleIsListItem: Bool { style.isListItem }
     var styleClear: CSSClear { style.cssClear }
     var styleBreaksPageBefore: Bool { style.breaksPageBefore }
+    var styleBreaksPageAfter: Bool { style.breaksPageAfter }
     var styleFloat: CSSFloat { style.cssFloat }
     var styleTextIndent: CSSTextIndent { style.textIndent }
     var styleFontSize: CGFloat { style.fontSize }

@@ -346,6 +346,7 @@ struct Positioning: Equatable {
     var paragraphIsRightToLeft = false
     var textOrientation: CSSTextOrientation = .mixed
     var breaksPageBefore = false
+    var breaksPageAfter = false
 }
 
 struct ComputedStyle: Equatable {
@@ -450,6 +451,12 @@ struct ComputedStyle: Equatable {
     var breaksPageBefore: Bool {
         get { positioning.breaksPageBefore }
         set { positioning.breaksPageBefore = newValue }
+    }
+    /// `break-after` (or `page-break-after`) forces a page break after the box, as
+    /// `breaksPageBefore` does before it.
+    var breaksPageAfter: Bool {
+        get { positioning.breaksPageAfter }
+        set { positioning.breaksPageAfter = newValue }
     }
     /// `caption-side: bottom`. Inherited. Out of line (`positioningStorage`).
     var captionSideBottom: Bool {

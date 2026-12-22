@@ -90,6 +90,12 @@ enum LogicalFlow {
         let available = pageSize.height - result.top - result.bottom
         let room = available - documentExtent(root)
         guard room > 0 else { return result }
+        // An author page break makes a chapter this short more than a page: whether one ends a
+        // page is the walk's to say.
+        if config.honorsPageBreaks {
+            var walk = PageWalker(box: root, pageSize: pageSize, contentInsets: result, honorsPageBreaks: true)
+            if walk.layoutNextPage() != nil, walk.layoutNextPage() != nil { return result }
+        }
         let shift = min(room, (available - (painted.end - painted.start)) / 2 - painted.start)
         // Under a point the page would not visibly move.
         if shift >= 1 { result.top += shift }
