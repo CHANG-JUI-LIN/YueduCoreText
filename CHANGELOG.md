@@ -2,6 +2,24 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.55.0] - 2026-12-22
+
+### Added
+
+- Author page breaks after a box: with `BrowserLayoutConfig.honorsPageBreaks`, the box that follows one with `break-after: page` (the values `break-before` takes, and `page-break-after`) starts a new page, as one with `break-before` does, its own block-start margin kept. A break after a box's last child is the box's too (CSS Fragmentation §3.1): its padding and border end on the page the child ends. A break after one box and before the next ends one page; one after a box nothing follows ends none. An empty box breaks (`<div style="page-break-after: always"></div>`), and a table breaks after its bottom caption.
+
+### Fixed
+
+- With `honorsPageBreaks`:
+  - A block-start margin that leaves what follows the break no room on the new page is dropped, as after an unforced break. Kept, it carried the content to the page after and left a page with nothing on it (a title lowered by a share of the page's width, on a page wider than tall).
+  - `centersSinglePage` leaves a chapter that a break divides at the page's top, as it does one longer than a page. It was centred as one page on each page its breaks made.
+  - A break before a box's first child is the box's too when an absolutely positioned box comes before that child.
+  - Not yet: a margin about as tall as the page still leaves a page with nothing on it when what it goes before is a float its box starts with, a paragraph whose own margin padding keeps from its box's, or a box outside the parent whose last boxes after the break are empty; a chapter that ends with a break and then an empty float inside a box with a background gets a page of that background.
+
+### Changed
+
+- Nothing is laid out differently with `honorsPageBreaks` off: of 41,523 page layouts of 13,841 test chapters, measured on 0.53.0 with this change, none changes. On, of the 16,011 page layouts of chapters whose markup or styles write a page break, 281 in 95 chapters change, and none gains a page a break left with nothing on it.
+
 ## [0.54.0] - 2026-12-22
 
 ### Added
