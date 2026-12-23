@@ -33,8 +33,10 @@ enum BrowserLayoutSemanticContent {
             guard !box.isSplitParagraph else { return }
             var pending: NSRange?
             for (index, child) in box.children.enumerated() where child !== opening {
-                // Beside a block, the text is an anonymous box after the float.
-                if index + 1 < box.children.count, box.children[index + 1].boxType == .anonymous,
+                // Beside a block, the text is an anonymous box after the float; one before it
+                // too, and the float is in the middle of a paragraph.
+                if index == 0 || box.children[index - 1].boxType != .anonymous,
+                   index + 1 < box.children.count, box.children[index + 1].boxType == .anonymous,
                    let next = textRange(of: box.children[index + 1]), opensParagraph(child, at: next) {
                     pending = textRange(of: child)
                     continue
@@ -61,10 +63,12 @@ enum BrowserLayoutSemanticContent {
     /// and `text` goes on right after it.
     @inline(never)
     private static func opensParagraph(_ box: BlockBox, at text: NSRange) -> Bool {
-        guard box.isFloated, box.children.isEmpty, box.inlineRuns.allSatisfy({ $0.atomic == nil }),
+        // What the host added (`BrowserAddedContent`) takes no source text and does not count.
+        let runs = box.inlineRuns.filter { $0.sourceRange.length > 0 }
+        guard box.isFloated, box.children.isEmpty, runs.allSatisfy({ $0.atomic == nil }),
               let letter = textRange(of: box), NSMaxRange(letter) == text.location else { return false }
         var letters = 0
-        for character in box.inlineRuns.lazy.flatMap(\.text) {
+        for character in runs.lazy.flatMap(\.text) {
             if character.isLetter || character.isNumber {
                 letters += 1
             } else if !character.isPunctuation, !character.isWhitespace {

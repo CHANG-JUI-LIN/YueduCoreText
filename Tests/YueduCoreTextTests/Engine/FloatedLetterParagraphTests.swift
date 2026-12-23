@@ -1,21 +1,25 @@
 import CoreGraphics
 import Foundation
 import Testing
+import UIKit
 @testable import YueduCoreText
 
 /// A drop cap's box is a float of its own, but what a reader selects, and what is read aloud,
 /// is the paragraph it opens (`BrowserLayoutSemanticContent.paragraphRanges`).
 @Suite("Floated first letter and its paragraph")
+@MainActor
 struct FloatedLetterParagraphTests {
-    static let float = "style='float:left;font-size:3em'"
+    nonisolated static let float = "style='float:left;font-size:3em'"
 
-    private func paragraphs(_ body: String, css: [String] = []) throws -> [String] {
+    private static let badge = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 10, height: 10), color: .gray)
+
+    private func paragraphs(_ body: String, css: [String] = [], loads: Bool = false) throws -> [String] {
         let config = BrowserLayoutConfig(
             renderWidth: 300, renderHeight: 400, rootFontSize: 17,
             fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white
         )
         let document = BrowserLayoutDocument(html: "<html><body>\(body)</body></html>", cssTexts: css,
-                                             config: config, imageLoader: { _ in nil })
+                                             config: config, imageLoader: { _ in loads ? Self.badge : nil })
         let result = try document.makeLayout(containerSize: CGSize(width: 300, height: 400))
         let source = result.sourceText as NSString
         return BrowserLayoutSemanticContent.paragraphRanges(in: result.rootBox).map { source.substring(with: $0) }
@@ -52,11 +56,18 @@ struct FloatedLetterParagraphTests {
         ("<p><span \(float)>旁註</span>前有一座山。</p>", ["旁註", "前有一座山。"]),
         ("<p><span \(float)>¥5</span>前有一座山。</p>", ["¥5", "前有一座山。"]),
         ("<p><span \(float)>甲</span><span \(float)>從</span>前有一座山。</p>", ["甲", "從前有一座山。"]),
+        ("<p>前文<span \(float)>[1]</span>後文</p>", ["前文", "[1]", "後文"]),
         ("<div><div \(float)><p>從</p></div>前有一座山。</div>", ["從", "前有一座山。"]),
         ("<span \(float)>從</span><p>前有一座山。</p>", ["從", "前有一座山。"]),
         ("<h1>從</h1><p>前有一座山。</p>", ["從", "前有一座山。"]),
     ])
     func otherFloats(body: String, expected: [String]) throws {
         #expect(try paragraphs(body) == expected)
+    }
+
+    @Test("a badge the host adds to the letter changes no paragraph", arguments: [true, false])
+    func addedContent(loads: Bool) throws {
+        let badge = "<img data-added-content src='badge'>"
+        #expect(try paragraphs("<p><span \(Self.float)>A\(badge)</span>bc</p>", loads: loads) == ["Abc"])
     }
 }
