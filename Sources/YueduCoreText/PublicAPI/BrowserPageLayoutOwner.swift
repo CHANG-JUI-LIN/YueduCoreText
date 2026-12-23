@@ -11,9 +11,9 @@ import YueduCoreTextTypography
 /// Every session step runs on this actor: the chapter pipeline (box tree and
 /// block layout, the expensive part: seconds for a chapter of a few MB) and
 /// each page. A host never touches the session; it reads the chapter facts
-/// `prepare()` returns and the pages the other steps return. The actor runs on a
-/// layout thread of its own (`LayoutStack`), whose stack holds a chapter nested
-/// as deeply as markup is allowed to reach.
+/// `prepare()` returns and the pages the other steps return. The steps run on
+/// layout threads (`LayoutStack`), whose stack holds a chapter nested as deeply as
+/// markup is allowed to reach; between steps the owner has no thread.
 ///
 /// Cancelling the task that awaits a step stops it: a page step at its next
 /// page, `prepare()` at its next block, and the owner is finished from then on.

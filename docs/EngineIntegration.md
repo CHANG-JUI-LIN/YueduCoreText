@@ -29,7 +29,7 @@ To use the published release in your own consumer, declare the GitHub URL with
   actor. It prepares the core tree once and walks page boundaries incrementally. Its
   generation token belongs to the consumer. `BrowserPageLayoutOwner` runs a session on its
   own actor and returns Sendable chapter facts and pages, so a host can keep layout off
-  the main thread. The owner's actor runs on a layout thread of its own (`LayoutStack`).
+  the main thread. The owner's steps run on layout threads (`LayoutStack`).
 - Layout recurses once per level of nesting, up to tens of KB of stack a level in a
   release build, so it runs on layout threads with an 8 MB stack (`LayoutStack`), and the
   parse bounds markup at 64 levels below `<body>`: a deeper subtree is rebuilt flat, in
@@ -45,8 +45,9 @@ To use the published release in your own consumer, declare the GitHub URL with
   Batch internal async APIs explicitly inherit their caller actor using Swift 6 isolation.
 - CTLine/CTFrame/CTFramesetter values are created and retained by their layout operation
   and result owners. Only finished pages cross actors, from a layout owner to their
-  consumer. The only threads the engine starts are its layout threads, one for each layout
-  owner and each `LayoutStack` call, each ended once it is released. Drawing uses retained layout/geometry; it does not run parsing or pagination.
+  consumer. The only threads the engine starts are its layout threads: a layout owner has
+  one while a step of it runs and none between steps, and each `LayoutStack` call has one
+  while it runs. Drawing uses retained layout/geometry; it does not run parsing or pagination.
 - cancel() makes subsequent page calls throw cancellation and releases unfinished pipeline
   state. A step in a cancelled task stops at its next block or page and ends the session. Already emitted pages remain valid until their consumers release them. Dropping
   the session releases its completed-page cache. Reader additionally guards async commits

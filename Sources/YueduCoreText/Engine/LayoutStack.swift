@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Where the engine lays out: threads whose stack holds a chapter nested as deeply as
 /// `HTMLNestingLimit.maximumDepth` lets markup reach.
@@ -61,20 +62,25 @@ actor LayoutStackWorker {
     }
 }
 
-/// One layout thread as a serial executor: an actor that names it as its executor runs on it.
+/// Layout threads as a serial executor: an actor that names it as its executor runs on them.
 ///
-/// The thread starts with the first job, runs the jobs enqueued, one at a time, in order, at
-/// each job's own priority, and ends once `stop()` is called and the jobs enqueued before
-/// have run. The actor that owns the executor calls `stop()` from its `deinit`; no job of that
-/// actor can arrive after. An actor whose initializer throws runs no `deinit`, but it has
-/// enqueued nothing either, so no thread was started and the executor goes with it.
-final class LayoutStackExecutor: SerialExecutor, @unchecked Sendable {
+/// The jobs enqueued run one at a time, in order, each at its own priority. A job that finds
+/// no thread at work starts one, which ends when it finds no job left. An executor lives as
+/// long as the actor that owns it, and a host keeps one for every chapter of a book it has
+/// scrolled through: a thread waiting in each would hold memory, and once the system has none
+/// left to give, `Thread.start()` reports nothing and the job never runs.
+///
+/// The actor that owns the executor calls `stop()` from its `deinit`; no job of that actor
+/// can arrive after.
+final class LayoutStackExecutor: SerialExecutor {
+    private struct Queue {
+        var jobs: [UnownedJob] = []
+        /// A thread is at work, or about to start: it runs whatever is enqueued.
+        var hasThread = false
+    }
+
     private let stackSize: Int
-    private let condition = NSCondition()
-    // Guarded by `condition`.
-    private var jobs: [UnownedJob] = []
-    private var stopping = false
-    private var started = false
+    private let queue = OSAllocatedUnfairLock(initialState: Queue())
 
     init(stackSize: Int = LayoutStack.stackSize) {
         self.stackSize = stackSize
@@ -82,12 +88,11 @@ final class LayoutStackExecutor: SerialExecutor, @unchecked Sendable {
 
     func enqueue(_ job: consuming ExecutorJob) {
         let job = UnownedJob(job)
-        condition.lock()
-        jobs.append(job)
-        let starts = !started
-        started = true
-        condition.signal()
-        condition.unlock()
+        let starts = queue.withLock { queue in
+            queue.jobs.append(job)
+            defer { queue.hasThread = true }
+            return !queue.hasThread
+        }
         if starts {
             // The thread holds the executor until it ends.
             let thread = Thread { [self] in drain() }
@@ -98,24 +103,13 @@ final class LayoutStackExecutor: SerialExecutor, @unchecked Sendable {
         }
     }
 
-    func stop() {
-        condition.lock()
-        stopping = true
-        condition.signal()
-        condition.unlock()
-    }
+    /// The owner is going. The jobs enqueued before still run, and their thread ends after
+    /// them as it does whenever none is left, so there is nothing to do.
+    func stop() {}
 
     private func drain() {
         var runningClass = QOS_CLASS_USER_INITIATED
-        while true {
-            condition.lock()
-            while jobs.isEmpty, !stopping { condition.wait() }
-            guard !jobs.isEmpty else {
-                condition.unlock()
-                return
-            }
-            let job = jobs.removeFirst()
-            condition.unlock()
+        while let job = nextJob() {
             // A chapter a host lays out ahead of the reader asks for less than the one on
             // screen; on the shared concurrency threads its priority said so.
             let jobClass = Self.qosClass(for: job.priority)
@@ -123,6 +117,20 @@ final class LayoutStackExecutor: SerialExecutor, @unchecked Sendable {
                 runningClass = jobClass
             }
             job.runSynchronously(on: asUnownedSerialExecutor())
+        }
+    }
+
+    /// The next job, or nil when none is left. The thread given nil runs no more jobs, and
+    /// the one enqueued next starts another: finding the queue empty and giving up the thread
+    /// are one step under the lock, or a job enqueued between them would wait for a thread
+    /// that has gone.
+    private func nextJob() -> UnownedJob? {
+        queue.withLock { queue in
+            guard !queue.jobs.isEmpty else {
+                queue.hasThread = false
+                return nil
+            }
+            return queue.jobs.removeFirst()
         }
     }
 
