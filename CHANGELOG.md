@@ -2,6 +2,12 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.55.2] - 2026-12-24
+
+### Fixed
+
+- A floated first letter belongs to the paragraph it opens in `paragraphRanges`: a drop cap was a paragraph of its own, so selecting the paragraph left it out, and VoiceOver and a host that reads aloud by paragraph said the letter apart from its word. It is a float of one letter, with the punctuation about it, that the text beside it follows directly: a `::first-letter` or an element. Any other float is still a paragraph of its own. Layout and the source text are unchanged.
+
 ## [0.55.1] - 2026-12-23
 
 ### Fixed
