@@ -12,21 +12,66 @@ enum BrowserLayoutSemanticContent {
     /// Inline formatting contexts retain paragraph boundaries independently of
     /// the collapsed source text. Never insert separators into persisted offsets
     /// just to let NSString discover paragraphs for selection.
+    ///
+    /// A floated first letter (a drop cap) is the start of the paragraph it opens, though its
+    /// box is its own. Any other float is a paragraph of its own: a note beside the text.
     static func paragraphRanges(in root: BlockBox) -> [NSRange] {
         var ranges: [NSRange] = []
-        func walk(_ box: BlockBox) {
-            // A paragraph is the text selection reaches; a picture's character is not text.
-            // One the client split is still one, its pieces' runs together.
-            let runs = box.isSplitParagraph ? box.children.flatMap(\.inlineRuns) : box.inlineRuns
-            let content = runs.filter { $0.atomic == nil }.map(\.sourceRange).filter { $0.length > 0 }
-            if let start = content.map(\.location).min(), let end = content.map(NSMaxRange).max() {
-                ranges.append(NSRange(location: start, length: end - start))
+        func walk(_ box: BlockBox, letter: NSRange?) {
+            var letter = letter
+            var opening: BlockBox?
+            let text = textRange(of: box)
+            if let text {
+                // A float beside the box's own text is a child of the box.
+                if letter == nil, !box.isSplitParagraph,
+                   let child = box.children.first(where: { opensParagraph($0, at: text) }) {
+                    opening = child
+                    letter = textRange(of: child)
+                }
+                ranges.append(letter.map { NSUnionRange($0, text) } ?? text)
             }
             guard !box.isSplitParagraph else { return }
-            for child in box.children { walk(child) }
+            var pending: NSRange?
+            for (index, child) in box.children.enumerated() where child !== opening {
+                // Beside a block, the text is an anonymous box after the float.
+                if index + 1 < box.children.count, box.children[index + 1].boxType == .anonymous,
+                   let next = textRange(of: box.children[index + 1]), opensParagraph(child, at: next) {
+                    pending = textRange(of: child)
+                    continue
+                }
+                walk(child, letter: pending)
+                pending = nil
+            }
         }
-        walk(root)
+        walk(root, letter: nil)
         return ranges.sorted { $0.location < $1.location }
+    }
+
+    /// A paragraph is the text selection reaches; a picture's character is not text.
+    /// One the client split is still one, its pieces' runs together.
+    @inline(never)
+    private static func textRange(of box: BlockBox) -> NSRange? {
+        let runs = box.isSplitParagraph ? box.children.flatMap(\.inlineRuns) : box.inlineRuns
+        let content = runs.filter { $0.atomic == nil }.map(\.sourceRange).filter { $0.length > 0 }
+        guard let start = content.map(\.location).min(), let end = content.map(NSMaxRange).max() else { return nil }
+        return NSRange(location: start, length: end - start)
+    }
+
+    /// Whether `box` is a float of one letter and nothing else but the punctuation about it,
+    /// and `text` goes on right after it.
+    @inline(never)
+    private static func opensParagraph(_ box: BlockBox, at text: NSRange) -> Bool {
+        guard box.isFloated, box.children.isEmpty, box.inlineRuns.allSatisfy({ $0.atomic == nil }),
+              let letter = textRange(of: box), NSMaxRange(letter) == text.location else { return false }
+        var letters = 0
+        for character in box.inlineRuns.lazy.flatMap(\.text) {
+            if character.isLetter || character.isNumber {
+                letters += 1
+            } else if !character.isPunctuation, !character.isWhitespace {
+                return false
+            }
+        }
+        return letters == 1
     }
 
     struct MediaTree {
