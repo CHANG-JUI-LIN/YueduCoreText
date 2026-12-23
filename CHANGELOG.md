@@ -2,6 +2,16 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.55.1] - 2026-12-23
+
+### Fixed
+
+- A layout owner holds no thread between steps. The layout thread of a `BrowserPageLayoutOwner` or `BrowserViewportLayoutOwner` waited for the next step until the owner was released, so a host that keeps an owner for every chapter it has scrolled through kept a thread for each: 212 threads in a process with 200 chapters, now 10 to 17. Where the system has no thread left to give, a new chapter's layout never started. The thread now ends when the owner has no step left to run, and the next step starts another. Steps still run one at a time, in order, at their task's priority, on an 8 MB stack.
+
+### Changed
+
+- A step that starts a thread costs its caller about 0.01 ms more (Xcode 27.3, release build, iPhone 18 Pro simulator). Layout itself is unchanged.
+
 ## [0.55.0] - 2026-12-22
 
 ### Added
