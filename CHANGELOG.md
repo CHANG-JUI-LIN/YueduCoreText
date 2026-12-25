@@ -2,6 +2,17 @@
 
 All notable changes to YueduCoreText are documented in this file.
 
+## [0.55.3] - 2026-12-25
+
+### Fixed
+
+- A justified line keeps each of its characters whole. Its gaps grew by a kern on a character's last UTF-16 unit, which split a character of several: 𠮷 (U+20BB7) and an emoji before a Han character drew as two missing glyphs, a variation selector or the last of a joined emoji as two more after its character, and the line ran past its end by their width. The kern goes on the whole character, in both writing modes; half-width ｶﾞ, one character of two glyphs, still takes it once. か゚ (U+304B U+309A) and ❤️ (U+2764 U+FE0F) had lost the kern, which left their line short.
+- A line that ends with such a character, set with letter spacing or in vertical writing, reaches its end: the character was split to be measured, and the line was left ragged.
+
+### Changed
+
+- Line and page breaks are unchanged. Where a justified line held a character of several units, its characters are placed anew.
+
 ## [0.55.2] - 2026-12-24
 
 ### Fixed
