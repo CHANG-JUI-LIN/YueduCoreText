@@ -1307,9 +1307,11 @@ enum InlineLayout {
             clusters.removeLast()
         }
         guard clusters.count > 1, let last = clusters.last else { return info.line }
-        let tail = NSMaxRange(last) - 1
-        let removesKern = slice.attribute(.kern, at: tail, effectiveRange: nil) != nil
-        slice.removeAttribute(.kern, range: NSRange(location: tail, length: 1))
+        var removesKern = false
+        slice.enumerateAttribute(.kern, in: last) { value, _, _ in
+            if value != nil { removesKern = true }
+        }
+        slice.removeAttribute(.kern, range: last)
         let measuredRange = CTLineGetStringRange(info.line)
         // The viewport breaker already shaped this exact range. When removing
         // terminal kern changes no attributes, reuse its natural measurement
@@ -1360,11 +1362,25 @@ enum InlineLayout {
         guard !targets.isEmpty else { return info.line }
         let extra = residual / CGFloat(targets.count)
         for cluster in targets {
-            let tail = NSRange(location: NSMaxRange(cluster) - 1, length: 1)
-            let existing = (slice.attribute(.kern, at: tail.location, effectiveRange: nil) as? NSNumber)?.doubleValue ?? 0
-            slice.addAttribute(.kern, value: CGFloat(existing) + extra, range: tail)
+            let kerned = kernedPart(of: cluster, in: text)
+            let existing = (slice.attribute(.kern, at: kerned.location, effectiveRange: nil) as? NSNumber)?.doubleValue ?? 0
+            slice.addAttribute(.kern, value: CGFloat(existing) + extra, range: kerned)
         }
         return CTLineCreateWithAttributedString(slice)
+    }
+
+    /// The part of a character that a kern after it goes on: all of it. An attribute that
+    /// changes inside a character splits it, and each part is shaped alone: with the kern on
+    /// the second half of its surrogate pair, 𠮷 (U+20BB7) drew as two missing glyphs. On the
+    /// whole of it Core Text adds the kern once, a surrogate pair, a variation or emoji
+    /// sequence and a letter with its marks alike (measured, iOS 18.5 and 27.2).
+    ///
+    /// Half-width ｶﾞ is one character of two glyphs, each with an advance, and would take the
+    /// kern twice: only its mark is kerned, which splits nothing.
+    private static func kernedPart(of character: NSRange, in text: NSString) -> NSRange {
+        let end = NSMaxRange(character) - 1
+        guard character.length > 1, [0xFF9E, 0xFF9F].contains(text.character(at: end)) else { return character }
+        return NSRange(location: end, length: 1)
     }
 
     private static func resolvedPadding(_ length: CSSLength, style: ComputedStyle, context: InlineFormattingContext) -> CGFloat {
