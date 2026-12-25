@@ -203,4 +203,51 @@ extension ConsumerTests {
             catch HTMLLayoutError.unsupported(let reasons) { #expect(reasons.contains(.verticalWritingMode)) }
         }
     }
+
+    @Test func offsetDisplayListPairsColumnsWithoutLosingPaint() async throws {
+        let text = "underlined words"
+        let html = "<html lang='en'><body><p><span style='text-decoration:underline'>\(text)</span></p><div style='border:2px solid #000;background-color:#dde'>box</div></body></html>"
+        let columnWidth: CGFloat = 180
+        let config = BrowserLayoutConfig(renderWidth: columnWidth - 20, renderHeight: 200, rootFontSize: 18,
+                                         contentInsets: UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
+        let document = HTMLLayoutDocument(html: html, css: [], configuration: config)
+        let session = try document.makePageSession()
+        try await session.finish()
+        let page = try #require(session.completedPages.first)
+        let column = DisplayListBuilder.build(for: page, sourceText: session.sourceText)
+        let trailing = column.offsetBy(dx: columnWidth, dy: 0)
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        #expect(trailing.selectionRects(for: range) == column.selectionRects(for: range).map { $0.offsetBy(dx: columnWidth, dy: 0) })
+
+        let spread = DisplayList(items: column.items + trailing.items)
+        func render(_ list: DisplayList) throws -> Data {
+            let context = try #require(CGContext(data: nil, width: Int(columnWidth * 2), height: 200,
+                                                 bitsPerComponent: 8, bytesPerRow: Int(columnWidth * 2) * 4,
+                                                 space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(UIColor.white.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: columnWidth * 2, height: 200))
+            list.draw(in: context)
+            let image = try #require(context.makeImage())
+            return try #require(image.dataProvider?.data) as Data
+        }
+        let spreadPixels = try render(spread)
+        let translatedPixels = try render(DisplayList(items: column.items + column.items.map { $0.offsetBy(dx: columnWidth, dy: 0) }))
+        #expect(spreadPixels == translatedPixels)
+        // Both halves drew ink, including the trailing column's underline.
+        let bytes = [UInt8](translatedPixels)
+        let rowBytes = Int(columnWidth * 2) * 4
+        func darkPixels(inColumns columns: Range<Int>) -> Int {
+            var count = 0
+            for y in 0..<200 {
+                for x in columns {
+                    let offset = y * rowBytes + x * 4
+                    if bytes[offset] < 100 && bytes[offset + 1] < 100 && bytes[offset + 2] < 100 { count += 1 }
+                }
+            }
+            return count
+        }
+        #expect(darkPixels(inColumns: 0..<Int(columnWidth)) > 100)
+        #expect(darkPixels(inColumns: Int(columnWidth)..<Int(columnWidth * 2)) == darkPixels(inColumns: 0..<Int(columnWidth)))
+    }
 }

@@ -169,6 +169,32 @@ public struct DisplayTextItem {
         self.sourceMapping = sourceMapping ?? .linear(shapedRange: sourceRange)
         self.renderedTextOverride = renderedTextOverride
     }
+
+    /// The same item moved by `(dx, dy)` in page-canvas points — for a host
+    /// that composes columns or spreads from single-column pages. Every
+    /// decoration, emphasis mark, 縦中横 column, paint transform and prepared
+    /// drawing resource is kept; `baselineY` moves along the axis it measures
+    /// (`dy` in horizontal writing, `dx` in vertical-rl).
+    public func offsetBy(dx: CGFloat, dy: CGFloat) -> DisplayTextItem {
+        var moved = DisplayTextItem(
+            sourceRange: sourceRange, nodeID: nodeID, linkTarget: linkTarget,
+            writingMode: writingMode,
+            rect: PageLocalRect(rawValue: rect.rawValue.offsetBy(dx: dx, dy: dy)),
+            baselineY: baselineY + (writingMode == .horizontal ? dy : dx),
+            font: font, color: color, text: text, ctLine: ctLine,
+            sourceMapping: sourceMapping, renderedTextOverride: renderedTextOverride
+        )
+        moved.paintTransform = paintTransform?.offsetBy(dx: dx, dy: dy)
+        moved.preparedDrawing = preparedDrawing
+        moved.isListCounter = isListCounter
+        moved.isAddedContent = isAddedContent
+        moved.combinedUpright = combinedUpright.map {
+            $0.rect.isNull ? $0 : CombinedUprightColumn(rect: $0.rect.offsetBy(dx: dx, dy: dy))
+        }
+        moved.textDecorations = textDecorations
+        moved.textEmphasis = textEmphasis
+        return moved
+    }
 }
 
 /// A bordered box: background fill + full four-edge border + radius.
@@ -261,6 +287,24 @@ public struct DisplayFillItem {
         resolved.hostDecoration = hostDecoration
         return resolved
     }
+
+    /// The same box moved by `(dx, dy)` in page-canvas points, keeping its
+    /// borders, background image and tiling, host decoration and paint transform.
+    public func offsetBy(dx: CGFloat, dy: CGFloat) -> DisplayFillItem {
+        var moved = DisplayFillItem(
+            rect: PageLocalRect(rawValue: rect.rawValue.offsetBy(dx: dx, dy: dy)),
+            color: color, cornerRadius: cornerRadius,
+            borderTop: borderTop, borderBottom: borderBottom,
+            borderLeft: borderLeft, borderRight: borderRight,
+            nodeID: nodeID, writingMode: writingMode, fragmentPosition: fragmentPosition,
+            isBackgroundPaint: isBackgroundPaint, followsTextColor: followsTextColor
+        )
+        moved.paintTransform = paintTransform?.offsetBy(dx: dx, dy: dy)
+        moved.backgroundImage = backgroundImage
+        moved.backgroundTiling = backgroundTiling?.offsetBy(dx: dx, dy: dy)
+        moved.hostDecoration = hostDecoration
+        return moved
+    }
 }
 
 public struct DisplayImageItem {
@@ -303,12 +347,44 @@ public struct DisplayImageItem {
         self.alt = alt
         self.isBackgroundPaint = isBackgroundPaint
     }
+
+    /// The same picture moved by `(dx, dy)` in page-canvas points, keeping its
+    /// `object-fit` / background tiling and paint transform.
+    public func offsetBy(dx: CGFloat, dy: CGFloat) -> DisplayImageItem {
+        var moved = DisplayImageItem(
+            source: source, image: image, sourceRange: sourceRange,
+            nodeID: nodeID, linkTarget: linkTarget, writingMode: writingMode,
+            rect: PageLocalRect(rawValue: rect.rawValue.offsetBy(dx: dx, dy: dy)),
+            alt: alt, isBackgroundPaint: isBackgroundPaint
+        )
+        moved.paintTransform = paintTransform?.offsetBy(dx: dx, dy: dy)
+        moved.tiling = tiling?.offsetBy(dx: dx, dy: dy)
+        return moved
+    }
+}
+
+extension DisplayItem {
+    /// The same item moved by `(dx, dy)` in page-canvas points.
+    public func offsetBy(dx: CGFloat, dy: CGFloat) -> DisplayItem {
+        switch self {
+        case .text(let item): return .text(item.offsetBy(dx: dx, dy: dy))
+        case .fill(let item): return .fill(item.offsetBy(dx: dx, dy: dy))
+        case .image(let item): return .image(item.offsetBy(dx: dx, dy: dy))
+        }
+    }
 }
 
 public struct DisplayList {
     public init(items: [DisplayItem]) { self.items = items }
     public let items: [DisplayItem]
     public static var empty: DisplayList { DisplayList(items: []) }
+
+    /// The same list with every item moved by `(dx, dy)` in page-canvas points,
+    /// so a single-column page can be placed beside another as a spread.
+    public func offsetBy(dx: CGFloat, dy: CGFloat) -> DisplayList {
+        guard dx != 0 || dy != 0 else { return self }
+        return DisplayList(items: items.map { $0.offsetBy(dx: dx, dy: dy) })
+    }
 
     /// Exact paint and interaction equality for a retained rendering surface.
     /// A viewport revision elsewhere in the document does not dirty this surface.
